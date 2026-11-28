@@ -63,6 +63,15 @@ class DialogueAnalyzer2Test {
         assertEquals(Role.FEMALE, roleAt(u, "Куда теперь"))
     }
 
+    // «— А от кого её охранять? — удивился заместитель герд Тамары»: говорит заместитель, а не Тамара (tolyos, 11.2026)
+    @Test fun nameInGenitiveAfterANounIsWhoseNotWho() {
+        val t = "– А от кого её охранять? – совершенно искренне удивился заместитель герд Тамары."
+        assertEquals(Role.MALE, roleAt(t, "А от кого"))
+        assertEquals("заместитель", DialogueAnalyzer2.analyze(t).spans.first { it.role == Role.MALE }.speaker)
+        val u = "– Ну и что? – сказал сын Петра."
+        assertEquals(null, DialogueAnalyzer2.analyze(u).spans.first { it.role == Role.MALE }.speaker)
+    }
+
     // «— Жаль… — кажется, Тамару мой отказ расстроил»: hers, not a man's by «расстроил» (tolyos, 11.2026)
     @Test fun nameInAnotherCaseBeforeAThingsVerb() {
         val t = "– Жаль… – кажется, Тамару мой отказ расстроил. – Хотя, наверное, ты прав."

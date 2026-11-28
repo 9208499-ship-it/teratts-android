@@ -403,6 +403,7 @@ object DialogueAnalyzer2 {
     private val BASE_NOUNS: Map<String, G> = mapOf(
         "старик" to G.M, "старуха" to G.F, "мальчик" to G.M, "девочка" to G.F, "девушка" to G.F,
         "женщина" to G.F, "мужчина" to G.M, "парень" to G.M, "юноша" to G.M, "ребёнок" to G.M,
+        "заместитель" to G.M, "заместительница" to G.F, "помощник" to G.M, "помощница" to G.F,
         "капитан" to G.M, "доктор" to G.M, "врач" to G.M, "солдат" to G.M, "командир" to G.M,
         "офицер" to G.M, "незнакомец" to G.M, "незнакомка" to G.F, "хозяин" to G.M, "хозяйка" to G.F,
         "бабушка" to G.F, "дедушка" to G.M, "дед" to G.M, "бабка" to G.F, "мать" to G.F, "отец" to G.M,
@@ -2078,7 +2079,7 @@ object DialogueAnalyzer2 {
         // not after a preposition ("на Рокута"); the first word counts when a verb follows it
         // ("Анита ещё раз посмотрела…", a name the text shows only at sentence starts)
         head.withIndex().firstOrNull { (k, w) ->
-            isNameWord(w) && head.getOrNull(k - 1)?.lowercase() !in prepositions && fits(w, tagG) &&
+            isNameWord(w) && head.getOrNull(k - 1)?.lowercase() !in prepositions && fits(w, tagG) && !possessor(head, k) &&
                 // "цитировать Гагарина": the object of a verb, not its subject
                 (tagG != null || head.getOrNull(k - 1)?.lowercase()?.let { pw -> pw.endsWith("ть") || pw.endsWith("ться") || pw.endsWith("ти") } != true) &&
                 (isProper(w) || (k == 0 && properByStem(w) && pastGender(w, true) == null &&
@@ -2095,6 +2096,24 @@ object DialogueAnalyzer2 {
         }
         if (head.take(6).any { it == "я" || it == "Я" }) return Hint(null, null, null, tagG, hero = true)
         return Hint(null, null, null, tagG)
+    }
+
+    /**
+     * «удивился заместитель герд Тамары», «сказал сын Петра»: a name in the genitive right after a noun is whose
+     * the speaker is, not who speaks (tolyos, 11.2026 — the line went to Тамара's female voice).
+     */
+    private fun possessor(head: List<String>, k: Int): Boolean {
+        val prev = head.getOrNull(k - 1) ?: return false
+        if (prev.isEmpty() || !prev[0].isLowerCase() || prev.lowercase() in prepositions || pastGender(prev, k - 1 == 0) != null) return false
+        val lw = head[k].lowercase().replace('ё', 'е')
+        if (lw.length < 4 || NameGender.known(lw)) return false
+        val stem = lw.dropLast(1)
+        val noms = when (lw.last()) {
+            'ы', 'и' -> listOf(stem + "а", stem + "я")
+            'а', 'я' -> listOf(stem, stem + "ь", stem + "й")
+            else -> return false
+        }
+        return noms.any { NameGender.known(it) }
     }
 
     /** [hint]: «Тамару мой отказ расстроил», «Оле этот ответ не понравился» — the name's own form and sex. */
