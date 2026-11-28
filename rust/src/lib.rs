@@ -78,7 +78,7 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_setPocket
 /// 1.81: Pocket's fast engine (q4k on ptts, libpocketq.so) — settings switch; Kotlin turns it on only when its files
 /// are downloaded and the processor fits.
 #[no_mangle]
-pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_setPocketFast(
+pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativeSetPocketFast(
     _env: JNIEnv,
     _class: JClass,
     on: jni::sys::jboolean,

@@ -32,7 +32,7 @@ object SupertonicTTS {
     private external fun setPocketSteps(value: Int)
     private external fun setPocketDenoise(on: Boolean)
     // 1.81: Pocket's fast engine (q4k on ptts, libpocketq.so)
-    private external fun setPocketFast(on: Boolean)
+    private external fun nativeSetPocketFast(on: Boolean)
     private external fun nativePocketFastSupported(): Boolean
 
     /** 1.81: the fast engine is chosen for the next engine start (AssetManager.modelDir sets it). */
@@ -142,7 +142,7 @@ object SupertonicTTS {
         Log.i("TeraMem", "engine loading, $leanSet")
         val before = taskIds()
         // one Pocket engine in memory — the chosen one (1.81)
-        try { setPocketFast(pocketFast) } catch (e: Throwable) { }
+        try { nativeSetPocketFast(pocketFast) } catch (e: Throwable) { }
         nativePtr = init(modelPath, libPath, threads, xnnThreads)
         try {
             android.os.Process.setThreadPriority(previousPriority)
