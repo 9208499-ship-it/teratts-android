@@ -1313,11 +1313,12 @@ private fun EngineSection() {
                     Text(stringResource(AppR.string.shtorm_variant_slow_delete, assets.shtormSlowSizeMb(context)))
                 }
             }
-            // 1.81: быстрый движок для медленной модели (q4k на ptts) — только на подходящих процессорах;
+            // 1.81–1.82: быстрый движок для выбранной модели Pocket (q4k на ptts) — только на подходящих процессорах;
             // выбран — в памяти только он; не запустился — программа говорит, что его нужно выключить
             val fastOk = remember { com.brahmadeo.supertonic.tts.SupertonicTTS.pocketFastSupported() }
-            if (variant == assets.VARIANT_SLOW && fastOk) {
-                var fastOn by remember { mutableStateOf(assets.shtormFastOn(context)) }
+            if (fastOk) {
+                // 1.82: для любой модели Pocket; своё на каждую (скачивается для выбранной)
+                var fastOn by remember(variant) { mutableStateOf(assets.shtormFastOn(context)) }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(stringResource(AppR.string.shtorm_fast_title), style = MaterialTheme.typography.bodyMedium)
