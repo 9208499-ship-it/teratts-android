@@ -201,6 +201,20 @@ object WordFixer {
         }
     }
 
+    /**
+     * Омографы (homosolver/homodict.json, ≈2200 слов): в словаре Silero их нет — ударение у них выбирается по
+     * предложению, — и исправление опечаток принимало их за ошибки: «самого» → «самогон» (tolyos, 1.83). Это слова.
+     */
+    @Volatile private var homographs: Set<String>? = null
+    private fun homographs(context: Context): Set<String> = homographs ?: synchronized(this) {
+        homographs ?: try {
+            val json = context.assets.open("homosolver/homodict.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val keys = HashSet<String>()
+            for (k in org.json.JSONObject(json).keys()) { keys.add(k); keys.add(k.replace('ё', 'е')) }
+            keys
+        } catch (e: Exception) { emptySet<String>() }.also { homographs = it }
+    }
+
     /** Can the words be put right: the Silero stress dictionary is there. */
     fun available(context: Context): Boolean = dictionary(context) != null
 
@@ -212,7 +226,8 @@ object WordFixer {
             val keep = LexiconManager.load(context).filter { !it.isRegex }.map { it.term.trim().lowercase() }.toHashSet()
             val fixes = ArrayList<Fix>()
             val (ne, hy) = lists(context)
-            val fixed = fix(text, { isWord(d, it) }, typos(context), keep, fixes, ne, hy)
+            val homo = homographs(context)
+            val fixed = fix(text, { isWord(d, it) || it in homo }, typos(context), keep, fixes, ne, hy)
             out?.addAll(fixes)
             // the book's journal: what was put right, once for each text (it is taken out again and again)
             if (fixes.isNotEmpty() && synchronized(logged) { logged.add(text.hashCode()) })

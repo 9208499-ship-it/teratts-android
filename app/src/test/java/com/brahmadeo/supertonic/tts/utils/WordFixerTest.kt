@@ -76,4 +76,11 @@ class WordFixerTest {
             fix("Наконецто, наконецто, коекто, ктонибудь, всетаки, болото.", typos = false))
         assertEquals("гдето", fix("гдето"))   // not in the list
     }
+
+    // «самого» нет в словаре Silero (омограф), а «самогон» есть: омограф считается словом и не «исправляется» (1.83)
+    @Test fun homographIsAWordNotATypo() {
+        val dict = setOf("самогон", "нашего", "знакомства")
+        val homo = setOf("самого")
+        assertEquals("с самого нашего знакомства", WordFixer.fix("с самого нашего знакомства", { it in dict || it in homo }, true))
+    }
 }
