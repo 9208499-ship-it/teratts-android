@@ -1,0 +1,99 @@
+//! C-интерфейс быстрого Pocket для основной библиотеки TeraTTS (rust/src/pocketq.rs загружает его через dlopen).
+//!
+//! pq_new(папка, потоки) → движок или NULL (pq_error — почему); pq_voice(движок, имя, pcm 24 кГц, n) — голос из
+//! записи (как клонирование у прежнего Pocket); pq_say(движок, текст, голос, температура, seed, &out, &n) — звук
+//! 24 кГц моно, буфер освобождается pq_free_pcm; pq_free(движок).
+use std::cell::RefCell;
+use std::ffi::{c_char, CStr, CString};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+use ptts::checkpoint::{Checkpoint, ResolveOptions};
+use ptts::preprocess::Normalize;
+use ptts::synth::{DeviceKind, Quant, SpeechOptions, Synth, SynthApi};
+
+thread_local! { static ERR: RefCell<CString> = RefCell::new(CString::default()); }
+fn set_err(msg: impl ToString) {
+    let s = CString::new(msg.to_string().replace('\0', " ")).unwrap_or_default();
+    ERR.with(|e| *e.borrow_mut() = s);
+}
+
+pub struct Pq { synth: Synth, rate: u32, prompt_rate: u32 }
+
+unsafe fn cstr<'a>(p: *const c_char) -> Option<&'a str> {
+    if p.is_null() { None } else { CStr::from_ptr(p).to_str().ok() }
+}
+
+/// Load the checkpoint folder `dir` (config.json, tokenizer.json, model.q4k.gguf).
+#[no_mangle]
+pub unsafe extern "C" fn pq_new(dir: *const c_char, threads: u32) -> *mut Pq {
+    let Some(dir) = cstr(dir) else { set_err("dir"); return std::ptr::null_mut() };
+    if threads > 0 { std::env::set_var("RAYON_NUM_THREADS", threads.to_string()); }
+    let r = catch_unwind(AssertUnwindSafe(|| -> Result<Pq, String> {
+        let quant = Quant::Q4k;
+        let art = Checkpoint::locate(dir, ResolveOptions { quant, weights: None }).map_err(|e| e.to_string())?;
+        let mut synth = art.builder(Normalize::OFF).device(DeviceKind::Cpu).quant(quant).temperature(0.3)
+            .build().map_err(|e| e.to_string())?;
+        art.register_voices(&mut synth);
+        let (rate, prompt_rate) = (synth.sample_rate(), synth.voice_prompt_sample_rate());
+        Ok(Pq { synth, rate, prompt_rate })
+    }));
+    match r {
+        Ok(Ok(p)) => Box::into_raw(Box::new(p)),
+        Ok(Err(e)) => { set_err(e); std::ptr::null_mut() }
+        Err(_) => { set_err("panic in pq_new"); std::ptr::null_mut() }
+    }
+}
+
+/// Sample rates: of the speech (out) and of the voice prompt pq_voice expects.
+#[no_mangle]
+pub unsafe extern "C" fn pq_rates(h: *const Pq, rate: *mut u32, prompt_rate: *mut u32) {
+    if let Some(p) = h.as_ref() { *rate = p.rate; *prompt_rate = p.prompt_rate; }
+}
+
+/// A voice from a recording: `pcm` (n samples, mono, at the prompt rate) under `name`.
+#[no_mangle]
+pub unsafe extern "C" fn pq_voice(h: *mut Pq, name: *const c_char, pcm: *const f32, n: usize) -> bool {
+    let (Some(p), Some(name)) = (h.as_mut(), cstr(name)) else { set_err("args"); return false };
+    if pcm.is_null() || n == 0 { set_err("empty voice"); return false; }
+    let samples = std::slice::from_raw_parts(pcm, n).to_vec();
+    match catch_unwind(AssertUnwindSafe(|| p.synth.add_voice_from_pcm(name, &samples))) {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => { set_err(e); false }
+        Err(_) => { set_err("panic in pq_voice"); false }
+    }
+}
+
+/// Speech for `text` (stress as U+0301) in the voice `voice`. `*out`/`*n`: the samples, freed by pq_free_pcm.
+#[no_mangle]
+pub unsafe extern "C" fn pq_say(h: *mut Pq, text: *const c_char, voice: *const c_char, temperature: f32, seed: u64,
+                                out: *mut *mut f32, n: *mut usize) -> bool {
+    let (Some(p), Some(text), Some(voice)) = (h.as_mut(), cstr(text), cstr(voice)) else { set_err("args"); return false };
+    let r = catch_unwind(AssertUnwindSafe(|| -> Result<Vec<f32>, String> {
+        let mut opts = SpeechOptions::default().voice(voice).temperature(temperature);
+        if seed != 0 { opts.seed = Some(seed); }
+        let mut stream = p.synth.stream_with(text, &opts).map_err(|e| e.to_string())?;
+        let mut pcm = Vec::new();
+        while let Some(chunk) = stream.next() { pcm.extend(chunk.map_err(|e| e.to_string())?); }
+        Ok(pcm)
+    }));
+    match r {
+        Ok(Ok(v)) => {
+            let mut b = v.into_boxed_slice();
+            *n = b.len(); *out = b.as_mut_ptr(); std::mem::forget(b); true
+        }
+        Ok(Err(e)) => { set_err(e); false }
+        Err(_) => { set_err("panic in pq_say"); false }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pq_free_pcm(p: *mut f32, n: usize) {
+    if !p.is_null() { drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, n))); }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pq_free(h: *mut Pq) { if !h.is_null() { drop(Box::from_raw(h)); } }
+
+/// The last error on this thread.
+#[no_mangle]
+pub extern "C" fn pq_error() -> *const c_char { ERR.with(|e| e.borrow().as_ptr()) }

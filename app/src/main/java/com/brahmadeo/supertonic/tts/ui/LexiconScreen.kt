@@ -1313,6 +1313,38 @@ private fun EngineSection() {
                     Text(stringResource(AppR.string.shtorm_variant_slow_delete, assets.shtormSlowSizeMb(context)))
                 }
             }
+            // 1.81: быстрый движок для медленной модели (q4k на ptts) — только на подходящих процессорах;
+            // выбран — в памяти только он; не запустился — программа говорит, что его нужно выключить
+            val fastOk = remember { com.brahmadeo.supertonic.tts.SupertonicTTS.pocketFastSupported() }
+            if (variant == assets.VARIANT_SLOW && fastOk) {
+                var fastOn by remember { mutableStateOf(assets.shtormFastOn(context)) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(AppR.string.shtorm_fast_title), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(if (assets.shtormFastReady(context)) AppR.string.shtorm_fast_desc else AppR.string.shtorm_fast_desc_download),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = fastOn, enabled = progress == null, onCheckedChange = { on ->
+                        error = null
+                        if (on && !assets.shtormFastReady(context)) progress = 0f
+                        scope.launch {
+                            try {
+                                assets.setShtormFast(context, on) { x -> scope.launch { progress = x } }
+                                restart()
+                            } catch (ex: Exception) {
+                                error = context.getString(AppR.string.engine_download_failed, ex.message ?: "?")
+                            }
+                            fastOn = assets.shtormFastOn(context)
+                            progress = null
+                        }
+                    })
+                }
+                if (!fastOn && assets.shtormFastReady(context) && progress == null) {
+                    TextButton(onClick = { assets.deleteShtormFast(context) }) {
+                        Text(stringResource(AppR.string.shtorm_fast_delete, assets.shtormFastSizeMb(context)))
+                    }
+                }
+            }
         }
         if (ready && engine == assets.ENGINE_SHTORM && variant == assets.VARIANT_FAST) {
             Text(stringResource(AppR.string.shtorm_precision_title), style = MaterialTheme.typography.bodyMedium,

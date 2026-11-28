@@ -54,6 +54,22 @@ jobs:
           linker = "x86_64-linux-android34-clang"
           EOF
 
+      # 1.81: быстрый движок Pocket — отдельная библиотека с инструкциями ARMv8.2 (dotprod, fp16); основная
+      # библиотека загружает её только на процессорах, где они есть (rust/src/pocketq.rs)
+      - name: Build Pocket fast engine (libpocketq.so)
+        env:
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C target-cpu=generic -C target-feature=+dotprod,+fp16 -C link-arg=-Wl,-z,max-page-size=16384"
+          CC_aarch64_linux_android: aarch64-linux-android34-clang
+          CXX_aarch64_linux_android: aarch64-linux-android34-clang++
+          AR_aarch64_linux_android: llvm-ar
+        run: |
+          mkdir -p rust-pocketq/.cargo && cp rust/.cargo/config.toml rust-pocketq/.cargo/config.toml
+          cd rust-pocketq
+          cargo build --release --lib --target aarch64-linux-android
+          mkdir -p ../app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/libpocketq.so ../app/src/main/jniLibs/arm64-v8a/
+          ls -la ../app/src/main/jniLibs/arm64-v8a/
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
 

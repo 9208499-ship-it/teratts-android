@@ -31,3 +31,7 @@ GEMINI.md
 # Build Artifacts
 app/release/
 
+
+# 1.81: быстрый движок Pocket
+rust-pocketq/target/
+rust-pocketq/.cargo/

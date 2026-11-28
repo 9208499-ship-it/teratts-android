@@ -713,4 +713,9 @@
     <string name="common_dict_use_desc">Stresses set the same way by at least three people. Your dictionary wins over it, it wins over the built-in one.</string>
     <string name="common_dict_status">Words in the community dictionary: %1$d</string>
     <string name="common_dict_status_none">The community dictionary is not downloaded yet</string>
+    <!-- 1.81: Pocket fast engine -->
+    <string name="shtorm_fast_title">Fast engine (q4k)</string>
+    <string name="shtorm_fast_desc">The same model, compressed, on a new engine: faster and cooler, sounds almost the same. Only the chosen engine is in memory.</string>
+    <string name="shtorm_fast_desc_download">The same model, compressed, on a new engine: faster, sounds almost the same. Download ≈ 179 MB.</string>
+    <string name="shtorm_fast_delete">Delete the fast engine (%1$d MB)</string>
 </resources>

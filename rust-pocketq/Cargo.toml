@@ -1,0 +1,23 @@
+# Быстрый Pocket (1.81): движок ptts (Phonon, gradium-ai/xn-ptts, MIT/Apache-2.0) с моделью Shtorm v2 slow в q4k.
+# Отдельная библиотека libpocketq.so: собирается с инструкциями ARMv8.2 (dotprod, fp16) и загружается основной
+# библиотекой только на телефонах, где они есть (иначе — прежний Pocket на ONNX).
+[package]
+name = "pocketq"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ptts = { version = "=0.8.0", features = ["hf"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+[dev-dependencies]
+hound = "3.5"

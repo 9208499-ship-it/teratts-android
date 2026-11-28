@@ -75,6 +75,26 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_setPocket
     crate::denoise::set_enabled(on != 0);
 }
 
+/// 1.81: Pocket's fast engine (q4k on ptts, libpocketq.so) — settings switch; Kotlin turns it on only when its files
+/// are downloaded and the processor fits.
+#[no_mangle]
+pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_setPocketFast(
+    _env: JNIEnv,
+    _class: JClass,
+    on: jni::sys::jboolean,
+) {
+    crate::pocketq::set_enabled(on != 0);
+}
+
+/// 1.81: can Pocket's fast engine run here (the processor has dotprod/fp16 and libpocketq.so loads)? For Settings.
+#[no_mangle]
+pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativePocketFastSupported(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jni::sys::jboolean {
+    crate::pocketq::available() as jni::sys::jboolean
+}
+
 /// Pocket TTS's quality: the flow head's steps for each frame (settings).
 #[no_mangle]
 pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_setPocketSteps(
@@ -160,6 +180,7 @@ mod tera;
 mod homo;
 mod stretch;
 mod pocket;
+mod pocketq;
 mod denoise;
 mod thermal;
 

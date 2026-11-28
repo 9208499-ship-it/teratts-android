@@ -288,7 +288,8 @@ fn f32_tensor(shape: Vec<usize>, data: Vec<f32>) -> Result<DynValue> {
 
 // ---- the engine -----------------------------------------------------------------------------
 
-pub struct Pocket {
+/// The ONNX graphs of the model (1.81: loaded when first needed — with the fast engine on they may never be).
+struct Graphs {
     encoder: Session,
     text: Session,
     main: Session,
@@ -297,6 +298,10 @@ pub struct Pocket {
     main_states: States,
     decoder_states: States,
     bpe: Bpe,
+}
+
+pub struct Pocket {
+    g: Option<Graphs>,
     voices: HashMap<String, (std::time::SystemTime, Array3<f32>)>,
     /// Noise of each frame: MyTTS settles on 0.3 (the upstream default 0.7 is livelier, less steady).
     pub temperature: f32,
@@ -309,6 +314,9 @@ pub struct Pocket {
     /// wanted; [denoiser_failed]: it would not load — not tried again.
     denoiser: Option<crate::denoise::Denoiser>,
     denoiser_failed: bool,
+    /// 1.81: the fast engine (pocketq.rs) when switched on in Settings (then the ONNX graphs are not loaded).
+    fast: Option<crate::pocketq::Fast>,
+    threads: usize,
 }
 
 /// The frames a phrase may take when read normally: its letters at 11 a second (book prose is
@@ -329,6 +337,21 @@ const MAIN_INT8: &str = "flow_lm_main_int8";
 
 impl Pocket {
     pub fn load(dir: &str, threads: usize) -> Result<Self> {
+        let mut p = Pocket { g: None, voices: HashMap::new(), temperature: 0.3, eos_threshold: -4.0, decode_steps: 1,
+            dir: dir.to_string(), denoiser: None, denoiser_failed: false, fast: None, threads };
+        // 1.81: one engine in memory — the one chosen. With the fast one on, the ONNX graphs (≈212 MB) are not loaded
+        // at all; if it fails, the user switches it off in Settings (no silent fallback: two engines would sit in memory)
+        if !crate::pocketq::enabled() { p.graphs()?; }
+        Ok(p)
+    }
+
+    /// The ONNX graphs, loaded on first use.
+    fn graphs(&mut self) -> Result<&mut Graphs> {
+        if self.g.is_none() { self.g = Some(Self::load_graphs(&self.dir, self.threads)?); }
+        Ok(self.g.as_mut().unwrap())
+    }
+
+    fn load_graphs(dir: &str, threads: usize) -> Result<Graphs> {
         let open = |name: &str| -> Result<Session> {
             let path = Path::new(dir).join(format!("{name}.onnx"));
             let t = std::time::Instant::now();
@@ -344,9 +367,7 @@ impl Pocket {
         let main_states = States::of(&main)?;
         let decoder_states = States::of(&decoder)?;
         let bpe = Bpe::load(&Path::new(dir).join("tokenizer.model"))?;
-        Ok(Pocket { encoder, text, main, flow, decoder, main_states, decoder_states, bpe,
-            voices: HashMap::new(), temperature: 0.3, eos_threshold: -4.0, decode_steps: 1,
-            dir: dir.to_string(), denoiser: None, denoiser_failed: false })
+        Ok(Graphs { encoder, text, main, flow, decoder, main_states, decoder_states, bpe })
     }
 
     /// Finished speech (24 kHz) cleaned by the speech-enhancement network, at its 48 kHz — if it is
@@ -381,7 +402,7 @@ impl Pocket {
         }
         let audio = read_voice(path)?;
         let n = audio.len();
-        let out = self.encoder.run(ort::inputs!{ "audio" => Tensor::from_array(Array::from_shape_vec((1, 1, n), audio)?)? })?;
+        let out = self.graphs()?.encoder.run(ort::inputs!{ "audio" => Tensor::from_array(Array::from_shape_vec((1, 1, n), audio)?)? })?;
         let (shape, data) = out["conditioning"].try_extract_tensor::<f32>()?;
         let dims: Vec<usize> = shape.iter().map(|&d| d as usize).collect();
         let frames = dims[dims.len() - 2];
@@ -418,12 +439,13 @@ impl Pocket {
 
     /// Speech for [text] (stress as U+0301) in the voice of the recording [voice], 24 kHz.
     pub fn say(&mut self, text: &str, voice: &str) -> Result<Vec<f32>> {
+        if crate::pocketq::enabled() { return self.say_fast(text, voice); }
         let (prepared, eos_extra) = Self::prepare(text);
-        let ids = self.bpe.encode(&prepared);
+        let ids = self.graphs()?.bpe.encode(&prepared);
         anyhow::ensure!(!ids.is_empty(), "empty text");
         let n = ids.len();
         let emb = {
-            let out = self.text.run(ort::inputs!{ "token_ids" => Tensor::from_array(Array::from_shape_vec((1, n), ids)?)? })?;
+            let out = self.graphs()?.text.run(ort::inputs!{ "token_ids" => Tensor::from_array(Array::from_shape_vec((1, n), ids)?)? })?;
             out["embeddings"].try_extract_tensor::<f32>()?.1.to_vec()
         };
         let cond_voice = self.voice(voice)?;
@@ -448,50 +470,80 @@ impl Pocket {
             }
         }
         // the decoder, 15 frames at a time (as the streaming runtime does)
-        self.decoder_states.reset()?;
+        let g = self.graphs()?;
+        g.decoder_states.reset()?;
         let frames = latents.len() / 32;
         let mut audio = Vec::with_capacity(frames * 1920);
         for start in (0..frames).step_by(15) {
             let k = (frames - start).min(15);
             let chunk = latents[start * 32..(start + k) * 32].to_vec();
-            let out = self.decoder_states.run(&mut self.decoder, vec![("latent".into(), f32_tensor(vec![1, k, 32], chunk)?)])?;
+            let out = g.decoder_states.run(&mut g.decoder, vec![("latent".into(), f32_tensor(vec![1, k, 32], chunk)?)])?;
             audio.extend_from_slice(&out[0]);
         }
         Ok(audio)
     }
 
+    /// 1.81: the fast engine (q4k on ptts). The same guard as the ONNX path: speech much longer than the text can
+    /// take (the model did not end it and repeated the last words) is said again with other noise; the second take
+    /// is used as it is. An error goes to the user (switch the fast engine off in Settings).
+    fn say_fast(&mut self, text: &str, voice: &str) -> Result<Vec<f32>> {
+        const OFF: &str = "Быстрый движок Pocket не запустился на этом телефоне — выключите его в настройках";
+        if self.fast.is_none() {
+            let dir = crate::pocketq::model_dir(&self.dir).ok_or_else(|| anyhow::anyhow!("{OFF}: нет файлов модели"))?;
+            if !crate::pocketq::available() { anyhow::bail!("{OFF}: процессор или библиотека не подходят"); }
+            self.fast = Some(crate::pocketq::Fast::load(&dir, self.threads).with_context(|| OFF)?);
+        }
+        let (prepared, eos_extra) = Self::prepare(text);
+        let limit_s = (speech_limit_frames(&prepared) + eos_extra + 1) as f32 / 12.5;
+        let t = std::time::Instant::now();
+        let temperature = self.temperature;
+        let fast = self.fast.as_mut().unwrap();
+        let mut out = Vec::new();
+        for attempt in 0..2u64 {
+            let seed = if attempt == 0 { 0 } else { rand::random::<u64>() | 1 };
+            out = fast.say(prepared.trim_start(), voice, temperature, seed).with_context(|| OFF)?;
+            let secs = out.len() as f32 / POCKET_RATE as f32;
+            if secs <= limit_s { break; }
+            if attempt == 0 { log::info!("pocketq: {secs:.1} s for a phrase of ≤{limit_s:.1} s, saying it again"); }
+        }
+        log::info!("pocketq: {:.2} s of speech in {} ms", out.len() as f32 / POCKET_RATE as f32, t.elapsed().as_millis());
+        Ok(out)
+    }
+
     /// The latent frames of one try, at most [cap]; true if the model ended the speech itself.
     fn generate(&mut self, voice: &Array3<f32>, emb: &[f32], n: usize, cap: usize, eos_extra: usize) -> Result<(Vec<f32>, bool)> {
-        self.main_states.reset()?;
+        let (temperature, eos_threshold, decode_steps) = (self.temperature, self.eos_threshold, self.decode_steps);
+        let g = self.graphs()?;
+        g.main_states.reset()?;
         let empty_seq = || f32_tensor(vec![1, 0, 32], Vec::new());
         // voice, then text, into the transformer's memory
         let vf = voice.shape()[1];
-        self.main_states.run(&mut self.main, vec![("sequence".into(), empty_seq()?),
+        g.main_states.run(&mut g.main, vec![("sequence".into(), empty_seq()?),
             ("text_embeddings".into(), f32_tensor(vec![1, vf, 1024], voice.iter().copied().collect())?)])?;
-        self.main_states.run(&mut self.main, vec![("sequence".into(), empty_seq()?),
+        g.main_states.run(&mut g.main, vec![("sequence".into(), empty_seq()?),
             ("text_embeddings".into(), f32_tensor(vec![1, n, 1024], emb.to_vec())?)])?;
 
-        let normal = Normal::new(0.0f32, self.temperature.max(0.0).sqrt()).unwrap();
+        let normal = Normal::new(0.0f32, temperature.max(0.0).sqrt()).unwrap();
         let mut rng = rand::thread_rng();
         let mut prev = vec![f32::NAN; 32]; // the first frame starts from "nothing"
         let mut latents: Vec<f32> = Vec::with_capacity(cap * 32);
         let (mut eos, mut extra) = (false, 0usize);
         for _ in 0..cap {
-            let out = self.main_states.run(&mut self.main, vec![("sequence".into(), f32_tensor(vec![1, 1, 32], prev.clone())?),
+            let out = g.main_states.run(&mut g.main, vec![("sequence".into(), f32_tensor(vec![1, 1, 32], prev.clone())?),
                 ("text_embeddings".into(), f32_tensor(vec![1, 0, 1024], Vec::new())?)])?;
             let (cond, eos_logit) = (&out[0], out[1][0]);
-            if !eos && eos_logit > self.eos_threshold { eos = true; }
+            if !eos && eos_logit > eos_threshold { eos = true; }
             if eos {
                 extra += 1;
                 if extra > eos_extra { break; }
             }
             // from noise to the frame's latent: the flow head's steps s → t over 0 → 1
             // (as upstream's decoding and PocketTTS.cpp: x += dir · (t − s))
-            let mut x: Vec<f32> = (0..32).map(|_| if self.temperature > 0.0 { normal.sample(&mut rng) } else { 0.0 }).collect();
-            let steps = self.decode_steps.clamp(1, 8);
+            let mut x: Vec<f32> = (0..32).map(|_| if temperature > 0.0 { normal.sample(&mut rng) } else { 0.0 }).collect();
+            let steps = decode_steps.clamp(1, 8);
             for j in 0..steps {
                 let (s, t) = (j as f32 / steps as f32, (j + 1) as f32 / steps as f32);
-                let flow = self.flow.run(ort::inputs!{
+                let flow = g.flow.run(ort::inputs!{
                     "c" => Tensor::from_array(Array::from_shape_vec(1024, cond.clone())?)?,
                     "s" => Tensor::from_array(Array::from_shape_vec((1, 1), vec![s])?)?,
                     "t" => Tensor::from_array(Array::from_shape_vec((1, 1), vec![t])?)?,

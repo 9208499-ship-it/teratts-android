@@ -374,6 +374,51 @@ object AssetManager {
         slowDir(context).deleteRecursively()
     }
 
+    // ---- 1.81: быстрый движок Pocket — та же медленная модель в q4k на движке ptts (libpocketq.so), ≈179 МБ ----
+    // Файлы в подпапке q4k медленной модели; выбран — грузится только он (ONNX-графы не загружаются).
+    private const val KEY_FAST = "shtorm_fast"
+    /** (имя на GitHub, имя в папке, размер, sha256) */
+    private val FAST_FILES = listOf(
+        listOf("q4k_config.json", "config.json", "1159", "1d18f271f05d9f8093be7b9dcab3810573a56265775e84c57d480f905fb88644"),
+        listOf("q4k_tokenizer.json", "tokenizer.json", "405108", "47c5f91ceae4a6a1c411c5ff1a1f03bd50ef9f763f74e9fcd8ab804bb6b1c2cd"),
+        listOf("model.q4k.gguf", "model.q4k.gguf", "178503392", "7ec5792f2f970ca7d8e385946d130fc938320dbbad5db7aebafd78ea3a59eed8"))
+    private fun fastDir(context: Context) = File(slowDir(context), "q4k")
+
+    fun shtormFastReady(context: Context) = FAST_FILES.all { File(fastDir(context), it[1]).length() == it[2].toLong() }
+
+    /** Выбран быстрый движок (и он скачан, и модель — медленная). */
+    fun shtormFastOn(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_FAST, false) &&
+        shtormFastReady(context) && shtormVariant(context) == VARIANT_SLOW
+
+    /** Включить (сначала скачать ≈179 МБ, с проверкой) или выключить быстрый движок. */
+    suspend fun setShtormFast(context: Context, on: Boolean, onProgress: (Float) -> Unit) {
+        if (on) withContext(Dispatchers.IO) {
+            val dir = fastDir(context).apply { mkdirs() }
+            val missing = FAST_FILES.filter { File(dir, it[1]).length() != it[2].toLong() }
+            val total = missing.sumOf { it[2].toLong() }.coerceAtLeast(1L)
+            var done = 0L
+            for (f in missing) {
+                val target = File(dir, f[1])
+                fetchCounting("$SHTORM_SLOW_URL/${f[0]}", target) { n -> onProgress(((done + n).toFloat() / total).coerceIn(0f, 0.99f)) }
+                if (target.length() != f[2].toLong() || sha256(target) != f[3]) {
+                    target.delete()
+                    throw java.io.IOException("файл ${f[1]} повреждён, попробуйте ещё раз")
+                }
+                done += f[2].toLong()
+            }
+            onProgress(1f)
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_FAST, on).apply()
+    }
+
+    /** Освободить место быстрого движка (он выключается). */
+    fun deleteShtormFast(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_FAST, false).apply()
+        fastDir(context).deleteRecursively()
+    }
+
+    fun shtormFastSizeMb(context: Context): Long = (fastDir(context).listFiles()?.sumOf { it.length() } ?: 0L) / (1024 * 1024)
+
     fun shtormSlowSizeMb(context: Context): Long = (slowDir(context).listFiles()?.sumOf { it.length() } ?: 0L) / (1024 * 1024)
 
     /** The cleaning network sits next to the fast model; the slow one's engine looks for it in its own folder. */
@@ -410,6 +455,7 @@ object AssetManager {
         // (the slow Pocket model: its own tempo and loudness of each voice, its own folder)
         val slow = shtorm && shtormVariant(context) == VARIANT_SLOW
         engineKey = if (slow) "shtorm2:" else if (shtorm) "shtorm:" else if (teacherOn(context)) "tt:" else ""
+        com.brahmadeo.supertonic.tts.SupertonicTTS.pocketFast = slow && shtormFastOn(context)
         if (slow) { denoiserInto(context, slowDir(context)); return slowDir(context) }
         return if (shtorm) shtormDir(context) else File(context.filesDir, "$MODEL_VERSION/onnx")
     }

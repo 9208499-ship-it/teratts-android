@@ -713,4 +713,9 @@
     <string name="common_dict_use_desc">Ударения, которые одинаково поставили не меньше трёх человек. Ваш словарь главнее народного, народный — главнее встроенного.</string>
     <string name="common_dict_status">В народном словаре слов: %1$d</string>
     <string name="common_dict_status_none">Народный словарь ещё не скачан</string>
+    <!-- 1.81: быстрый движок Pocket -->
+    <string name="shtorm_fast_title">Быстрый движок (q4k)</string>
+    <string name="shtorm_fast_desc">Та же модель в сжатом виде на новом движке: быстрее и меньше греет телефон, на слух почти то же. В памяти только выбранный движок.</string>
+    <string name="shtorm_fast_desc_download">Та же модель в сжатом виде на новом движке: быстрее, на слух почти то же. Скачать ≈ 179 МБ.</string>
+    <string name="shtorm_fast_delete">Удалить быстрый движок (%1$d МБ)</string>
 </resources>
