@@ -93,3 +93,34 @@ fun UpdateDialogHost() {
         }
     )
 }
+
+/**
+ * (1.78) Народный словарь: один раз — и после установки, и после обновления — спросить, можно ли делиться своими
+ * ударениями. Стоит рядом с [UpdateDialogHost] на каждом экране (книга, библиотека, настройки): при запуске
+ * программа сразу открывает книгу, и диалог главного окна оставался за ней невидимым. Пока висит предложение
+ * обновиться — ждёт.
+ */
+@Composable
+fun CommonDictAskHost() {
+    val context = LocalContext.current
+    val cd = com.brahmadeo.supertonic.tts.utils.CommonDictionary
+    if (Updater.found.value != null || !cd.askNow(context)) return
+    AlertDialog(
+        onDismissRequest = { },
+        title = { Text(stringResource(AppR.string.common_dict_ask_title)) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Text(stringResource(AppR.string.common_dict_ask_msg))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                cd.setSharing(context, true)
+                Thread({ try { cd.sync(context) } catch (e: Exception) { } }, "CommonDict").start()
+            }) { Text(stringResource(AppR.string.common_dict_ask_yes)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { cd.setSharing(context, false) }) { Text(stringResource(AppR.string.common_dict_ask_no)) }
+        }
+    )
+}

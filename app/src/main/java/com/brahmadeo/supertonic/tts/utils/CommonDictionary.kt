@@ -46,6 +46,15 @@ object CommonDictionary {
     private fun p(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun asked(c: Context) = p(c).getBoolean(K_ASKED, false)
+
+    // для диалога-вопроса (CommonDictAskHost): ответ сразу закрывает его на всех экранах
+    private val asking = androidx.compose.runtime.mutableStateOf<Boolean?>(null)
+
+    /** Показать ли сейчас вопрос: ещё не отвечали и программа уже готова (модели скачаны). */
+    fun askNow(c: Context): Boolean {
+        val v = asking.value ?: (!asked(c)).also { asking.value = it }
+        return v && AssetManager.isReady(c)
+    }
     fun sharing(c: Context) = p(c).getBoolean(K_SHARE, false)
     fun using(c: Context) = p(c).getBoolean(K_USE, true)
     fun size(): Int = words.size
@@ -54,6 +63,7 @@ object CommonDictionary {
     /** Ответ на вопрос (или переключатель в настройках). */
     fun setSharing(c: Context, on: Boolean) {
         p(c).edit().putBoolean(K_ASKED, true).putBoolean(K_SHARE, on).apply()
+        asking.value = false
     }
 
     fun setUsing(c: Context, on: Boolean) {

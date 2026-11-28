@@ -142,6 +142,7 @@ class EbookLibraryActivity : ComponentActivity() {
         setContent {
             SupertonicTheme {
                 com.brahmadeo.supertonic.tts.ui.UpdateDialogHost()
+                com.brahmadeo.supertonic.tts.ui.CommonDictAskHost()
                 // the home screen: system "Back" leaves the app (as from Moon+ Reader's bookshelf)
                 androidx.activity.compose.BackHandler(enabled = isHome) { leave() }
                 LibraryScreen(
