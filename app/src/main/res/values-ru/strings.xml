@@ -702,4 +702,15 @@
     <string name="role_bench_desc">Модели (.onnx) кладутся в папку программы командой adb push. Программа замерит одно окно текста (2048 токенов) на 2, 4 и всех ядрах. Чтение не меняется.</string>
     <string name="role_bench_starting">Начинаю…</string>
     <string name="role_bench_none">В папке программы нет файлов моделей (.onnx). Положите их туда с компьютера командой adb push:</string>
+    <!-- 1.78: народный словарь ударений -->
+    <string name="common_dict_ask_title">Народный словарь ударений</string>
+    <string name="common_dict_ask_msg">Ударения, которые вы ставите в своём словаре, могут помочь другим. Разрешите отправлять их в народный словарь?\n\nУходят только отдельные слова с ударением, без фраз и замен, анонимно: без имени, телефона и текстов книг. Слово попадает в народный словарь, только если такое же ударение поставили не меньше трёх человек.\n\nПередумаете — переключатель в настройках ударений.</string>
+    <string name="common_dict_ask_yes">Да, делиться</string>
+    <string name="common_dict_ask_no">Нет</string>
+    <string name="common_dict_share_title">Делиться своими ударениями</string>
+    <string name="common_dict_share_desc">Отдельные слова вашего словаря с ударением анонимно уходят в народный словарь. Фразы и замены не отправляются.</string>
+    <string name="common_dict_use_title">Пользоваться народным словарём</string>
+    <string name="common_dict_use_desc">Ударения, которые одинаково поставили не меньше трёх человек. Ваш словарь главнее народного, народный — главнее встроенного.</string>
+    <string name="common_dict_status">В народном словаре слов: %1$d</string>
+    <string name="common_dict_status_none">Народный словарь ещё не скачан</string>
 </resources>

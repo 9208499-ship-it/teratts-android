@@ -249,6 +249,8 @@ object AccentDictionaryManager {
 
     fun load(context: Context) {
         loadHomographs(context)
+        // (1.78) народный словарь — небольшой файл, читается сразу
+        CommonDictionary.load(context)
         if (isLoaded) return
         // Only the Silero dictionary is used now. An old one (Full, Standard…) left from earlier
         // versions put wrong stresses ("х+олста" for "холст+а") and one stress for both meanings
@@ -414,7 +416,9 @@ object AccentDictionaryManager {
         // flip us mid-iteration.
         val bin = binaryDict
         val map = entries
-        if (bin == null && map.isEmpty()) return text
+        val ru = lang.isEmpty() || lang.startsWith("ru")
+        // (1.78) народный словарь работает и без встроенного
+        if (bin == null && map.isEmpty() && !(ru && CommonDictionary.size() > 0)) return text
         val homo = homographs
 
         val matcher = wordPattern.matcher(text)
@@ -428,11 +432,9 @@ object AccentDictionaryManager {
             if ((lang.isEmpty() || lang.startsWith("ru")) && lower in homo) continue
             // Look up in whichever backend is live. The .sacc reader takes
             // UTF-8 bytes; the JSON HashMap is keyed by the lowercased String.
-            val dictHit = if (bin != null) {
-                bin.lookup(lower.toByteArray(Charsets.UTF_8))
-            } else {
-                map[lower]
-            }
+            // (1.78) народный словарь — после личного (тот уже поставил свои «+»), перед встроенным
+            val dictHit = (if (ru) CommonDictionary.lookup(lower) else null)
+                ?: (if (bin != null) bin.lookup(lower.toByteArray(Charsets.UTF_8)) else map[lower])
                 // one-syllable words are not in the dictionary — and with them the ё («рев» → «рёв»)
                 ?: (if (lang.isEmpty() || lang.startsWith("ru")) YoMono.lookup(lower) else null)
                 ?: continue

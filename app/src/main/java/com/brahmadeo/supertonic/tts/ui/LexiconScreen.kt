@@ -338,6 +338,9 @@ fun LexiconScreen(
                 }
             }
 
+            // (1.78) народный словарь: делиться своими ударениями и пользоваться общими
+            item { CommonDictCard() }
+
             // Sync-load toggle. Defaults OFF so the dictionary parses in the
             // background and the first sentence after a cold start may render
             // un-stressed; turning it ON makes Service.onCreate block until
@@ -2229,4 +2232,54 @@ fun LexiconEditDialog(
             }
         }
     )
+}
+
+/** (1.78) Народный словарь ударений: два переключателя и сколько в нём слов. */
+@Composable
+private fun CommonDictCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cd = com.brahmadeo.supertonic.tts.utils.CommonDictionary
+    var share by remember { mutableStateOf(cd.sharing(context)) }
+    var use by remember { mutableStateOf(cd.using(context)) }
+    val n = cd.size()
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.small
+    ) {
+        Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(AppR.string.common_dict_use_title), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(AppR.string.common_dict_use_desc), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = use, onCheckedChange = { v ->
+                    use = v
+                    cd.setUsing(context, v)
+                    if (v) Thread({ try { cd.sync(context) } catch (e: Exception) { } }, "CommonDict").start()
+                })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(AppR.string.common_dict_share_title), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(AppR.string.common_dict_share_desc), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = share, onCheckedChange = { v ->
+                    share = v
+                    cd.setSharing(context, v)
+                    if (v) Thread({ try { cd.sync(context) } catch (e: Exception) { } }, "CommonDict").start()
+                })
+            }
+            Text(
+                if (n > 0) stringResource(AppR.string.common_dict_status, n) else stringResource(AppR.string.common_dict_status_none),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
+    }
 }

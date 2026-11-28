@@ -230,6 +230,10 @@ class MainActivity : ComponentActivity() {
 
         // once a day: is a newer TeraTTS out on GitHub (offered on whatever screen is open)
         if (savedInstanceState == null) uiScope.launch { com.brahmadeo.supertonic.tts.utils.Updater.checkAtStart(applicationContext) }
+        // (1.78) народный словарь: скачать свежий (раз в сутки), отправить свои новые ударения (если делиться)
+        if (savedInstanceState == null) uiScope.launch(Dispatchers.IO) {
+            try { com.brahmadeo.supertonic.tts.utils.CommonDictionary.sync(applicationContext) } catch (e: Exception) { }
+        }
         // the prepared audio of deleted books (and, if turned on, of books read) is let go
         if (savedInstanceState == null) uiScope.launch(Dispatchers.IO) {
             try { com.brahmadeo.supertonic.tts.utils.BookPrep.cleanUp(applicationContext) } catch (e: Exception) { }
@@ -476,7 +480,7 @@ class MainActivity : ComponentActivity() {
         startKeepAlive()
         // a voice imported in the settings shows up in the list at once
         setupVoicesMap(viewModel.currentLang.value)
-        if (!offerCrashReport()) offerAccentDictionary()
+        if (!offerCrashReport() && !offerCommonDictionary()) offerAccentDictionary()
         // a book's saving cut short by the system (the app killed): go on with it
         com.brahmadeo.supertonic.tts.utils.ExportJob.revive(this, byUser = true)
     }
@@ -491,6 +495,26 @@ class MainActivity : ComponentActivity() {
                 com.brahmadeo.supertonic.tts.utils.CrashReport.share(this, report)
             }
             .setNegativeButton(R.string.dict_offer_later, null)
+            .show()
+        return true
+    }
+
+    /**
+     * (1.78) Народный словарь: один раз — и при установке, и после обновления — спросить, можно ли делиться своими
+     * ударениями. «Нет» — больше не спрашиваем (включить можно в настройках ударений).
+     */
+    private fun offerCommonDictionary(): Boolean {
+        val cd = com.brahmadeo.supertonic.tts.utils.CommonDictionary
+        if (cd.asked(this) || !com.brahmadeo.supertonic.tts.utils.AssetManager.isReady(this)) return false
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.common_dict_ask_title)
+            .setMessage(R.string.common_dict_ask_msg)
+            .setCancelable(false)
+            .setPositiveButton(R.string.common_dict_ask_yes) { _, _ ->
+                cd.setSharing(this, true)
+                uiScope.launch(Dispatchers.IO) { cd.sync(applicationContext) }
+            }
+            .setNegativeButton(R.string.common_dict_ask_no) { _, _ -> cd.setSharing(this, false) }
             .show()
         return true
     }

@@ -702,4 +702,15 @@
     <string name="role_bench_desc">Models (.onnx) go into the app folder with adb push. The app times one window of text (2048 tokens) with 2, 4 and all cores. Reading is not changed.</string>
     <string name="role_bench_starting">Starting…</string>
     <string name="role_bench_none">There are no model files (.onnx) in the app folder. Put them there from a computer with adb push:</string>
+    <!-- 1.78: community stress dictionary -->
+    <string name="common_dict_ask_title">Community stress dictionary</string>
+    <string name="common_dict_ask_msg">The stresses you set in your dictionary can help others. Allow sending them to the community dictionary?\n\nOnly single words with their stress are sent, no phrases or replacements, anonymously: no name, phone or book text. A word gets into the community dictionary only if at least three people set the same stress.\n\nChanged your mind? There is a switch in the stress settings.</string>
+    <string name="common_dict_ask_yes">Yes, share</string>
+    <string name="common_dict_ask_no">No</string>
+    <string name="common_dict_share_title">Share my stresses</string>
+    <string name="common_dict_share_desc">Single words of your dictionary with their stress go to the community dictionary anonymously. Phrases and replacements are not sent.</string>
+    <string name="common_dict_use_title">Use the community dictionary</string>
+    <string name="common_dict_use_desc">Stresses set the same way by at least three people. Your dictionary wins over it, it wins over the built-in one.</string>
+    <string name="common_dict_status">Words in the community dictionary: %1$d</string>
+    <string name="common_dict_status_none">The community dictionary is not downloaded yet</string>
 </resources>
