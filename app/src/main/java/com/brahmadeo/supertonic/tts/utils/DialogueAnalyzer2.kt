@@ -1790,6 +1790,11 @@ object DialogueAnalyzer2 {
         val last = t.dropLast(1).split(Regex("""(?<=[.!?…])\s+""")).last()
         val ws = WORD.findAll(last).map { normHyphen(it.value) }.toList()
         if (ws.isEmpty() || ws.size > 40) return null
+        // 1.87: «Раз Маша едет со мной, то уговорить её брата будет несложно:» — the narrator's own
+        // reasoning before his line, no speech verb: a name in it is talked about, not the one who
+        // speaks (the line went to her voice, though it says «я лично знаком»)
+        val lowLast = last.lowercase()
+        if (ws.any { it.lowercase() in FIRST_PERSON } && speechStems.none { lowLast.contains(it) }) return null
         // the last clause first: "Магик не ответил…, и Сеть на этот счёт выдала свой комментарий:"
         val lastClause = last.split(Regex(""",\s+(?:и|а|но)\s+|;\s+""")).last()
         if (lastClause.length < last.length) {
@@ -1976,6 +1981,7 @@ object DialogueAnalyzer2 {
         else -> w
     }
 
+    private val FIRST_PERSON = setOf("я", "мне", "меня", "мной", "мною")
     private val speechStems = listOf("сказа", "ответи", "спроси", "произн", "добави", "крикн", "закрича",
         "прошепт", "пробормот", "воскликн", "заяви", "проговори", "продолжи", "повтори", "попроси",
         "возрази", "шепну", "буркн", "огрызн", "отрезал", "сообщи", "объясни", "предложи", "велел", "приказа")

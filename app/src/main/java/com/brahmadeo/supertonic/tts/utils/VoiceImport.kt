@@ -351,6 +351,15 @@ object VoiceImport {
         VoiceLoudness.forget(context, f.name); VoiceTempo.forget(context, f.name)
     }
 
+    /** 1.87: a variant made from another voice's sample, saved as an own voice; returns its file name. */
+    fun saveVariant(context: Context, label: String, x: FloatArray, gender: String): String {
+        val f = target(context, label, ".wav")
+        writeWav(f, x)
+        VoiceLoudness.forget(context, f.name); VoiceTempo.forget(context, f.name); VoiceGender.set(context, f.name, gender)
+        VoiceLibrary.setName(context, f.name, label)
+        return f.name
+    }
+
     /** Removes an imported voice (it did not come out well). */
     fun delete(context: Context, name: String) {
         File(dir(context), name).delete()

@@ -2,6 +2,7 @@ package com.brahmadeo.supertonic.tts.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -195,6 +196,7 @@ fun LexiconScreen(
             item { EngineSection() }
             item { ImportVoiceRow() }
             item { OwnVoicesRow() }
+            item { VariantRow() }
             item { NoiseScaleRow() }
           }
           "reading" -> {
@@ -339,6 +341,8 @@ fun LexiconScreen(
                 }
             }
 
+            // 1.87: справка — как писать правила словаря
+            item { DictHelpRow() }
             // (1.78) народный словарь: делиться своими ударениями и пользоваться общими
             item { CommonDictCard() }
 
@@ -1515,6 +1519,194 @@ private fun SoundSection() {
     }
 }
 
+/** 1.87: «Справка по словарю» — как писать правила: ударение, ё, фраза, начало слова «*», регулярные выражения. */
+@Composable
+private fun DictHelpRow() {
+    var open by remember { mutableStateOf(false) }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { open = true },
+        shape = MaterialTheme.shapes.small
+    ) {
+        Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
+            Text(stringResource(AppR.string.dict_help_title), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(AppR.string.dict_help_desc), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(stringResource(AppR.string.dict_help_title)) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text(stringResource(AppR.string.dict_help_text), style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text(stringResource(AppR.string.voice_rating_done)) } }
+    )
+}
+
+/** 1.87: «Сделать вариант голоса» — for Pocket voices (recordings): a new voice from another's sample. */
+@Composable
+private fun VariantRow() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val dir = java.io.File(context.filesDir, "${com.brahmadeo.supertonic.tts.utils.AssetManager.MODEL_VERSION}/voice_styles")
+    val any = remember(ownVoicesTick.intValue) { dir.listFiles { f -> f.isFile && f.name.endsWith(".wav") }?.isNotEmpty() == true }
+    if (!any) return
+    var open by remember { mutableStateOf(false) }
+    if (open) {
+        val main = context.getSharedPreferences("SupertonicPrefs", android.content.Context.MODE_PRIVATE).getString("selected_voice", "") ?: ""
+        VariantDialog(main.substringBeforeLast('.') + ".wav") { open = false }
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp).clickable { open = true },
+        shape = MaterialTheme.shapes.small
+    ) {
+        Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
+            Text(stringResource(AppR.string.variant_open), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(AppR.string.variant_desc), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** A new Pocket voice from [start]'s sample (or another recording voice): pitch and timbre, listen, save. */
+@Composable
+private fun VariantDialog(start: String, onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val assets = com.brahmadeo.supertonic.tts.utils.AssetManager
+    val lib = com.brahmadeo.supertonic.tts.utils.VoiceLibrary
+    val vv = com.brahmadeo.supertonic.tts.utils.VoiceVariant
+    val scope = rememberCoroutineScope()
+    val dir = java.io.File(context.filesDir, "${assets.MODEL_VERSION}/voice_styles")
+    remember { lib.loadNames(context); 0 }
+    val sources = remember { (dir.listFiles { f -> f.isFile && f.name.endsWith(".wav") }?.map { it.name } ?: emptyList()).sorted() }
+    if (sources.isEmpty()) { onClose(); return }
+    var src by remember { mutableStateOf(start.takeIf { it in sources } ?: sources.first()) }
+    var preset by remember { mutableStateOf<String?>(null) }
+    var semis by remember { mutableStateOf(0f) }
+    var formant by remember { mutableStateOf(100f) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var pickSrc by remember { mutableStateOf(false) }
+    val presetNames = mapOf(
+        "female" to stringResource(AppR.string.variant_female), "male" to stringResource(AppR.string.variant_male),
+        "teen" to stringResource(AppR.string.variant_teen), "old" to stringResource(AppR.string.variant_old),
+        "deep" to stringResource(AppR.string.variant_deep))
+    val custom = stringResource(AppR.string.variant_custom)
+    var title by remember { mutableStateOf("") }
+    val autoTitle = "${lib.label(src)} (${preset?.let { presetNames[it] } ?: custom})".take(40)
+    val shtorm = assets.engine(context) == assets.ENGINE_SHTORM
+
+    /** The variant of the chosen sample (in the background). */
+    suspend fun made(): FloatArray = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        val (x, rate) = vv.readWav(java.io.File(dir, src).readBytes())
+        val y = vv.make(x, rate, semis, formant / 100f)
+        if (rate == 24000) y else vv.resample(y, rate / 24000f)
+    }
+    fun listen() {
+        busy = true; error = null
+        scope.launch {
+            try {
+                val y = made()
+                val pdir = java.io.File(context.cacheDir, "variant").apply { mkdirs() }
+                pdir.listFiles()?.forEach { it.delete() }
+                // a new name each time: the engine keeps a voice until its file changes
+                val f = java.io.File(pdir, "preview_${System.currentTimeMillis()}.wav")
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { writePcm16(f, y) }
+                context.startService(android.content.Intent(context, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java)
+                    .setAction(com.brahmadeo.supertonic.tts.service.PlaybackService.ACTION_PREVIEW)
+                    .putExtra("text", VOICE_CHECK_PHRASE).putExtra("voice", f.absolutePath).putExtra("speed", 1f))
+            } catch (e: Exception) {
+                error = context.getString(AppR.string.voice_import_failed, e.message ?: "?")
+            }
+            busy = false
+        }
+    }
+    fun save() {
+        busy = true; error = null
+        scope.launch {
+            try {
+                val y = made()
+                val label = title.trim().ifEmpty { autoTitle }
+                val g = when (preset) {
+                    "female" -> "f"; "male" -> "m"
+                    else -> com.brahmadeo.supertonic.tts.utils.VoiceGender.get(context, src)
+                }
+                val name = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.brahmadeo.supertonic.tts.utils.VoiceImport.saveVariant(context, label, y, g)
+                }
+                ownVoicesTick.intValue++
+                android.widget.Toast.makeText(context, context.getString(AppR.string.variant_saved, lib.label(name)),
+                    android.widget.Toast.LENGTH_LONG).show()
+                busy = false
+                onClose()
+            } catch (e: Exception) {
+                error = context.getString(AppR.string.voice_import_failed, e.message ?: "?")
+                busy = false
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text(stringResource(AppR.string.variant_open)) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text(stringResource(AppR.string.variant_hint), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text(stringResource(AppR.string.variant_source), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    androidx.compose.foundation.layout.Box {
+                        TextButton(onClick = { pickSrc = true }, enabled = !busy) { Text(lib.label(src)) }
+                        DropdownMenu(expanded = pickSrc, onDismissRequest = { pickSrc = false }) {
+                            for (v in sources) DropdownMenuItem(text = { Text(lib.label(v)) }, onClick = { src = v; pickSrc = false })
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    for (pr in vv.PRESETS) {
+                        FilterChip(selected = preset == pr.id, enabled = !busy,
+                            onClick = { preset = pr.id; semis = pr.semitones; formant = pr.formant * 100f },
+                            label = { Text(presetNames[pr.id] ?: pr.id) })
+                    }
+                }
+                Text(stringResource(AppR.string.variant_pitch, semis.toInt()), style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp))
+                Slider(value = semis, onValueChange = { semis = Math.round(it).toFloat(); preset = null },
+                    valueRange = -12f..12f, steps = 23, enabled = !busy)
+                Text(stringResource(AppR.string.variant_timbre, (formant - 100f).toInt()), style = MaterialTheme.typography.bodyMedium)
+                Slider(value = formant, onValueChange = { formant = Math.round(it).toFloat(); preset = null },
+                    valueRange = 80f..125f, enabled = !busy)
+                OutlinedTextField(value = title, onValueChange = { title = it.take(40) }, singleLine = true,
+                    label = { Text(stringResource(AppR.string.voice_name_label)) }, placeholder = { Text(autoTitle) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                if (!shtorm) Text(stringResource(AppR.string.voice_check_need_shtorm), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
+                if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            Row {
+                if (shtorm) TextButton(onClick = { listen() }, enabled = !busy) { Text(stringResource(AppR.string.voice_check_play)) }
+                TextButton(onClick = { save() }, enabled = !busy) { Text(stringResource(AppR.string.variant_save)) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose, enabled = !busy) { Text(stringResource(AppR.string.cancel_action)) } }
+    )
+}
+
+private fun writePcm16(f: java.io.File, x: FloatArray) {
+    val b = java.nio.ByteBuffer.allocate(44 + x.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    b.put("RIFF".toByteArray()); b.putInt(36 + x.size * 2); b.put("WAVE".toByteArray()); b.put("fmt ".toByteArray())
+    b.putInt(16); b.putShort(1); b.putShort(1); b.putInt(24000); b.putInt(48000); b.putShort(2); b.putShort(16)
+    b.put("data".toByteArray()); b.putInt(x.size * 2)
+    for (v in x) b.putShort((v.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+    f.writeBytes(b.array())
+}
+
 /** Bumped when an own voice is added or removed: the list of them is read again. */
 private val ownVoicesTick = mutableIntStateOf(0)
 
@@ -1762,6 +1954,9 @@ private fun VoiceCheckDialog(name: String, onClose: () -> Unit) {
                     Text(stringResource(AppR.string.voice_variants_none), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
                 }
+                var variantOf by remember { mutableStateOf(false) }
+                TextButton(onClick = { variantOf = true }) { Text(stringResource(AppR.string.variant_open)) }
+                if (variantOf) VariantDialog(name) { variantOf = false }
                 var tips by remember { mutableStateOf(false) }
                 TextButton(onClick = { tips = !tips }) { Text(stringResource(AppR.string.voice_tips_title)) }
                 if (tips) Text(stringResource(AppR.string.voice_tips_text), style = MaterialTheme.typography.bodySmall)
@@ -2431,7 +2626,8 @@ fun LexiconEditDialog(
             val enterReplacementMsg = stringResource(AppR.string.enter_replacement_msg)
             Row {
                 TextButton(onClick = {
-                    if (replacement.isNotBlank()) onTest(replacement) else error = enterReplacementMsg
+                    // 1.87: «настор+оженн*», «…$1» — слушать саму основу, без звёздочки и ссылок на группы
+                    if (replacement.isNotBlank()) onTest(replacement.trim().removeSuffix("*").replace(Regex("\\$\\d"), "")) else error = enterReplacementMsg
                 }) {
                     Text(stringResource(AppR.string.test_button))
                 }
@@ -2490,6 +2686,79 @@ private fun CommonDictCard() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp)
             )
+            // 1.87: посмотреть, что в народном словаре, и «не согласен»
+            var view by remember { mutableStateOf(false) }
+            if (n > 0) TextButton(onClick = { view = true }) { Text(stringResource(AppR.string.common_dict_view)) }
+            if (view) CommonDictDialog { view = false }
         }
     }
+}
+
+/** 1.87: the common dictionary — search, and «не согласен» sends a word to be checked again. */
+@Composable
+private fun CommonDictDialog(onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cd = com.brahmadeo.supertonic.tts.utils.CommonDictionary
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableIntStateOf(0) }
+    val all = remember(tick) { cd.all() }
+    var query by remember { mutableStateOf("") }
+    var asking by remember { mutableStateOf<String?>(null) }
+    val shown = remember(all, query) {
+        val q = query.trim().lowercase().replace('ё', 'е')
+        if (q.isEmpty()) all else all.filter { it.first.contains(q) }
+    }
+    val updated = cd.downloadedAt(context).takeIf { it > 0 }?.let {
+        java.text.SimpleDateFormat("d MMMM", java.util.Locale("ru")).format(java.util.Date(it))
+    } ?: "—"
+    /** «сл+ово» → «сло́во» (знак ударения над гласной). */
+    fun pretty(s: String) = buildString {
+        var i = 0
+        while (i < s.length) {
+            if (s[i] == '+' && i + 1 < s.length) { append(s[i + 1]); if (s[i + 1] != 'ё') append('\u0301'); i += 2 } else { append(s[i]); i++ }
+        }
+    }
+    asking?.let { w ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            text = { Text(stringResource(AppR.string.common_dict_dispute_ask, w)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = null
+                    scope.launch {
+                        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cd.dispute(context, w) }
+                        tick++
+                        android.widget.Toast.makeText(context, context.getString(
+                            if (ok) AppR.string.common_dict_dispute_sent else AppR.string.common_dict_dispute_local, w),
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }) { Text(stringResource(AppR.string.common_dict_dispute)) }
+            },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text(stringResource(AppR.string.cancel_action)) } }
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(AppR.string.common_dict_view_title, all.size)) },
+        text = {
+            Column {
+                Text(stringResource(AppR.string.common_dict_view_desc, updated), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
+                    label = { Text(stringResource(AppR.string.common_dict_search)) },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    items(shown, key = { it.first }) { (w, st) ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Text(pretty(st), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { asking = w }) {
+                                Text(stringResource(AppR.string.common_dict_dispute), style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(AppR.string.voice_rating_done)) } }
+    )
 }

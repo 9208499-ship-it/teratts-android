@@ -151,6 +151,9 @@
     <string name="section_playback">Playback</string>
     <string name="lexicon_master_title">Apply user lexicon</string>
     <string name="lexicon_master_desc">When on, the rules below rewrite text before the model sees it. Turn off to disable all custom rules at once without deleting them.</string>
+    <string name="dict_help_title">Dictionary help</string>
+    <string name="dict_help_desc">Stress, ё, all endings of a word at once, regular expressions</string>
+    <string name="dict_help_text">How it works. Each rule: what to find → what to put instead. A «+» goes before the stressed vowel.\n\n1. Stress in a word. Word: замок, replacement: зам+ок. Case is kept: «Замок» becomes «Зам+ок».\n\n2. The letter ё. Word: все равно, replacement: всё равн+о.\n\n3. All endings at once — an asterisk. Word: настороженн*, replacement: настор+оженн*. Works for every ending; the asterisk only at the end, the ending is taken from the text.\n\n4. A phrase. Word: у ворот, replacement: у вор+от. Phrases go before single words.\n\n5. Exact case. Turn off «ignore case» — the rule works only for the spelling as written.\n\n6. Regular expression (advanced). Turn on regex mode. $1, $2 — what was found in brackets. Example: \\bнастороженн(ый|ого|ые)\\b → настор+оженн$1. The asterisk (3) is simpler for most cases.\n\nOrder. Your dictionary first, then the common one, then Silero. Your rule always wins.\n\nCheck. The «Test» button in the rule window speaks the replacement.\n\nImport file (⋮ → Import): one rule per line — «word=replacement» or «word replacement»; «$» at the start — exact case only; a line with \\b, brackets or | is a regular expression; «#» — a comment.</string>
     <string name="sync_load_title">Block first synthesis until dictionary loads</string>
     <string name="sync_load_desc">Off: dictionary parses in the background after a cold start; the very first sentence may go without stress marks. On: the service waits ~5-10 s on first launch so every sentence is stressed from the start. Recommended only if the first sentence really matters (short automation TTS, single-word readouts).</string>
     <string name="punct_tight_qe_title">Tight ?/!</string>
@@ -717,6 +720,14 @@
     <string name="common_dict_use_desc">Stresses set the same way by at least three people. Your dictionary wins over it, it wins over the built-in one.</string>
     <string name="common_dict_status">Words in the community dictionary: %1$d</string>
     <string name="common_dict_status_none">The community dictionary is not downloaded yet</string>
+    <string name="common_dict_view">View the dictionary</string>
+    <string name="common_dict_view_title">Common dictionary: %1$d words</string>
+    <string name="common_dict_view_desc">Updated %1$s. A word gets here when at least three people independently set the same stress (or the editor checked it). Found a mistake — «Disagree»: it stops being used for you at once and goes to be checked again.</string>
+    <string name="common_dict_search">Search</string>
+    <string name="common_dict_dispute">Disagree</string>
+    <string name="common_dict_dispute_ask">Is «%1$s» stressed wrongly? It will stop being used for you and go to be checked again.</string>
+    <string name="common_dict_dispute_sent">«%1$s» sent to be checked again</string>
+    <string name="common_dict_dispute_local">«%1$s» is no longer used for you; could not send it (no connection)</string>
     <!-- 1.81: Pocket fast engine -->
     <string name="shtorm_fast_title">Fast engine (q4k)</string>
     <string name="shtorm_fast_desc">The same model, compressed, on a new engine: faster and cooler, sounds almost the same. Only the chosen engine is in memory.</string>
@@ -730,6 +741,20 @@
     <string name="voice_import_ready">The voice “%1$s” is ready: its variants are in “Own voices”, tap it</string>
     <string name="voice_variants_none">No variants for this voice: they are kept since version 1.86. To choose a piece of the recording, import it again.</string>
     <string name="voice_name_label">Voice name</string>
+    <string name="variant_open">Make a voice variant</string>
+    <string name="variant_desc">A new Pocket voice from another one's sample: higher/lower, younger/older. E.g. a female one from a male one — for reading by roles</string>
+    <string name="variant_hint">Pocket copies the timbre of the sample, so a variant costs nothing: the sample is changed once. Pocket hears «Timbre» best; «Pitch» helps it.</string>
+    <string name="variant_source">From voice</string>
+    <string name="variant_female">Female from male</string>
+    <string name="variant_male">Male from female</string>
+    <string name="variant_teen">Teenager</string>
+    <string name="variant_old">Elderly</string>
+    <string name="variant_deep">Lower, deeper</string>
+    <string name="variant_custom">variant</string>
+    <string name="variant_pitch">Pitch: %1$d semitones</string>
+    <string name="variant_timbre">Timbre: %1$d %%</string>
+    <string name="variant_save">Save</string>
+    <string name="variant_saved">Voice «%1$s» saved — it is in the voice list and in «Own voices»</string>
     <string name="voice_tips_title">What makes a good voice</string>
     <string name="voice_tips_text">1. A clean recording above all: no music, background (street, TV, fan) or echo. The model copies everything it hears.\n2. One voice: one person speaks in the piece.\n3. Manner: the voice reads the way it speaks in the recording. Even narration suits books best.\n4. No overload: rasp on loud parts stays.\n5. Length: the model takes 6–10 s in a row. Give the whole file (up to 30 min) — the app finds the best pieces.\n6. Format hardly matters: MP3 from 128 kbit/s (better 192–320), m4a, flac, wav. A heavily compressed recording (a call, a voice message) gives a muffled voice.\n7. Microphone close to the speaker: a podcast or studio recording beats one from across the room.</string>
     <!-- 1.85: «Звучание» -->

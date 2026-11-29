@@ -90,4 +90,11 @@ class DialogueAnalyzer2Test {
         assertEquals(Role.MALE, roleAt(t, "Получается"))
         assertEquals("Я", DialogueAnalyzer2.analyze(t).spans.first { it.role == Role.MALE }.speaker)
     }
+
+    /** 1.87: the narrator's reasoning before his line names someone — the line is still his. */
+    @Test fun narratorReasoningBeforeLineIsNotIntroduction() {
+        val t = "Я наконец решился. Раз Маша едет со мной, то уговорить её брата будет несложно:\n\n" +
+            "– Передай Пете, что он ошибается. Я лично знаком с директором и даже оказал ему услугу."
+        assertEquals(Role.MALE, roleAt(t, "Передай"))
+    }
 }

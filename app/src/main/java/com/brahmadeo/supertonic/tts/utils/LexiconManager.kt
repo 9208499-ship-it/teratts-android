@@ -38,7 +38,11 @@ object LexiconManager {
      * phone's regex engine.
      */
     private class Rule(val pattern: Pattern?, val words: List<String>, val ignoreCase: Boolean,
-                       val quoted: String, val replacement: String)
+                       val quoted: String, val replacement: String,
+                       /** 1.87: «настороженн*» — every word with this start, its ending kept (group 1) */
+                       val stem: Boolean = false,
+                       /** 1.87: a regex whose replacement takes the found groups ($1, $2 …) */
+                       val groups: Boolean = false)
     @Volatile private var isLoaded = false
     // Master switch: when false, apply() is a no-op even if rules exist.
     // Default ON so existing users keep their behavior; persisted per-device.
@@ -183,10 +187,13 @@ object LexiconManager {
                 if (f.size != 2) continue
                 f[0] to f[1]
             }
-            val term = left.replace("+", "").replace("́", "").trim()
+            // 1.87: a regular expression («\bнастороженн(ый|ого)?\b=настор+оженн$1») is kept as one:
+            // its «+» is the regex's own, not a stress mark
+            val regex = left.any { it == '\\' || it == '(' || it == '[' || it == '|' }
+            val term = if (regex) left.trim() else left.replace("+", "").replace("́", "").trim()
             val rep = right.trim()
             if (term.isEmpty() || rep.isEmpty() || term == rep) continue
-            out.add(LexiconItem(term = term, replacement = rep, ignoreCase = !strict))
+            out.add(LexiconItem(term = term, replacement = rep, ignoreCase = !strict, isRegex = regex))
         }
         return out
     }
@@ -222,13 +229,34 @@ object LexiconManager {
         for (rule in compiledRules) {
             if (rule == null) continue
             try {
-                processed = if (rule.pattern != null) rule.pattern.matcher(processed).replaceAll(rule.quoted)
+                processed = if (rule.stem || rule.groups) replaceFound(processed, rule)
+                else if (rule.pattern != null) rule.pattern.matcher(processed).replaceAll(rule.quoted)
                 else replacePlain(processed, rule.words, rule.ignoreCase, rule.replacement)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
         }
         return processed
+    }
+
+    private val groupRef = Regex("\\$(\\d)")
+
+    /**
+     * 1.87: a word-start rule (the start → the replacement, the ending as found) or a regex with $1…:
+     * each find replaced, keeping its case as plain rules do («Настороженного» → «Настор+оженного»).
+     */
+    private fun replaceFound(text: String, rule: Rule): String {
+        val m = rule.pattern!!.matcher(text)
+        if (!m.find()) return text
+        val sb = StringBuilder(text.length + 16)
+        var last = 0
+        do {
+            val with = if (rule.stem) rule.replacement + (m.group(1) ?: "")
+                else groupRef.replace(rule.replacement) { r -> m.group(r.groupValues[1].toInt()) ?: "" }
+            sb.append(text, last, m.start()).append(if (rule.ignoreCase) keepCase(m.group(), with) else with)
+            last = m.end()
+        } while (m.find())
+        return sb.append(text, last, text.length).toString()
     }
 
     private fun wordChar(c: Char) = c.isLetterOrDigit() || c == '_' || c == '\u0301' || c == '+'
@@ -332,7 +360,19 @@ object LexiconManager {
                 (if (odd.isNotEmpty()) " (characters: ${odd.joinToString(" ")})" else "") + (if (item.ignoreCase) "" else ", case as written"))
             // a plain word or phrase: found by hand (the text it meets is cleaned the same way:
             // TextNormalizer makes every dash between letters a hyphen, Russian letters Russian)
-            val words = plainTerm(item.term).split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val plain = plainTerm(item.term)
+            // 1.87: «настороженн*=настор+оженн*» — every word that starts so; the ending stays as it is
+            if (plain.endsWith("*") && plain.count { it == '*' } == 1 && plain.none { it.isWhitespace() } && plain.length > 2) {
+                val start = plain.dropLast(1)
+                val flags = if (item.ignoreCase) Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE else 0
+                return try {
+                    Rule(Pattern.compile("(?<![\\p{L}\\p{Nd}_+\\u0301])" + Pattern.quote(start) + "([\\p{L}\\u0301+]*)", flags),
+                        emptyList(), item.ignoreCase, "", item.replacement.trim().removeSuffix("*"), stem = true)
+                } catch (e: Exception) {
+                    android.util.Log.w("TeraLexicon", "rule not compiled: ${item.term}: ${e.message}"); null
+                }
+            }
+            val words = plain.split(Regex("\\s+")).filter { it.isNotEmpty() }
             return if (words.isEmpty()) null else Rule(null, words, item.ignoreCase, "", item.replacement)
         }
         var flags = 0
@@ -340,7 +380,12 @@ object LexiconManager {
         val quoted = Matcher.quoteReplacement(item.replacement)
         for (extra in intArrayOf(Pattern.UNICODE_CHARACTER_CLASS, 0)) {
             try {
-                return Rule(Pattern.compile(item.term, flags or extra), emptyList(), item.ignoreCase, quoted, item.replacement)
+                val p = Pattern.compile(item.term, flags or extra)
+                // 1.87: $1, $2 … in the replacement are the found groups (they were put in as written);
+                // a «$» that is not one of them stays a plain «$»
+                val refs = groupRef.findAll(item.replacement).map { it.groupValues[1].toInt() }.toList()
+                val groups = refs.isNotEmpty() && refs.all { it <= p.matcher("").groupCount() }
+                return Rule(p, emptyList(), item.ignoreCase, quoted, item.replacement, groups = groups)
             } catch (e: Exception) {
                 if (extra == 0) android.util.Log.w("TeraLexicon", "rule not compiled: ${item.term}: ${e.message}")
             }

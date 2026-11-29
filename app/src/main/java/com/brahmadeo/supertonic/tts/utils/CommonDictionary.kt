@@ -79,7 +79,7 @@ object CommonDictionary {
         val f = File(c.applicationContext.filesDir, FILE)
         if (!f.exists()) return
         try {
-            words = parse(f.readText(Charsets.UTF_8))
+            words = parse(f.readText(Charsets.UTF_8)) - disputed(c)
             Log.i(TAG, "loaded ${words.size} words")
         } catch (e: Exception) {
             Log.w(TAG, "load: ${e.message}")
@@ -178,7 +178,7 @@ object CommonDictionary {
             val tmp = File(c.filesDir, "$FILE.part")
             tmp.writeText(text, Charsets.UTF_8)
             tmp.renameTo(f)
-            words = m
+            words = m - disputed(c)
             sp.edit().putLong(K_DOWNLOADED, now).putString(K_ETAG, con.getHeaderField("ETag")).apply()
             Log.i(TAG, "downloaded ${m.size} words")
         } finally {
@@ -218,5 +218,41 @@ object CommonDictionary {
         }
         sp.edit().putLong(K_UPLOADED, now).apply()
         Log.i(TAG, "shared ${pending.size} words")
+    }
+
+    // ---- 1.87: просмотр народного словаря и «не согласен» ----
+    private const val K_DISPUTED = "disputed"
+
+    /** Все слова словаря: слово → ударение, по алфавиту. */
+    fun all(): List<Pair<String, String>> = words.entries.sortedBy { it.key }.map { it.key to it.value }
+
+    /** Слова, с которыми этот человек уже не согласился (не показываются в чтении до перепроверки). */
+    fun disputed(c: Context): Set<String> = p(c).getStringSet(K_DISPUTED, null)?.toSet() ?: emptySet()
+
+    /**
+     * «Не согласен» со словом: отправить на перепроверку (адрес — рядом с адресом приёма слов) и у себя сразу
+     * не применять. Возвращает true, если сборщик принял. Вызывать не из главного потока.
+     */
+    fun dispute(c: Context, word: String): Boolean {
+        val sp = p(c)
+        sp.edit().putStringSet(K_DISPUTED, disputed(c) + word).apply()
+        words = words - word
+        val submit = sp.getString(K_SUBMIT, null) ?: return false
+        val url = submit.substringBeforeLast("/v1/") + "/v1/dispute"
+        val body = JSONObject().put("v", 1).put("install", installId(c)).put("words", JSONArray().put(word))
+        val con = URL(url).openConnection() as HttpURLConnection
+        return try {
+            con.requestMethod = "POST"
+            con.doOutput = true
+            con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            con.setRequestProperty("User-Agent", "TeraTTS")
+            con.connectTimeout = 15000; con.readTimeout = 30000
+            con.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            con.responseCode == 200
+        } catch (e: Exception) {
+            Log.w(TAG, "dispute: ${e.message}"); false
+        } finally {
+            con.disconnect()
+        }
     }
 }
