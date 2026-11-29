@@ -1583,44 +1583,75 @@ private fun OwnVoicesRow() {
     }
 }
 
+/**
+ * 1.86: the import runs outside the screen. Before, it ran in the row's own scope: scrolling the
+ * list (the row left it) or leaving the screen during a long recording cancelled it — «Голос не
+ * добавлен», and then the voice turned up anyway, as the decoding went on.
+ */
+private val importScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+/** How far the import has got (0..1); null — none is running. */
+private val importProgress = mutableStateOf<Float?>(null)
+/** A recording made a voice: its check window is shown when the row is on screen. */
+private val importedVoice = mutableStateOf<String?>(null)
+
 /** Your own voice: a recording (for Shtorm), a Supertonic .json or the two TeraTTS .npy files. */
 @Composable
 private fun ImportVoiceRow() {
     val context = androidx.compose.ui.platform.LocalContext.current
     var checking by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    val progress = importProgress.value
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
-        // decoding and resampling up to two minutes of a recording takes seconds: in the background
-        android.widget.Toast.makeText(context, context.getString(AppR.string.voice_importing), android.widget.Toast.LENGTH_SHORT).show()
-        scope.launch {
+        if (importProgress.value != null) return@rememberLauncherForActivityResult
+        val app = context.applicationContext
+        // the file stays readable even if the screen is closed meanwhile
+        for (u in uris) try {
+            app.contentResolver.takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) { }
+        android.widget.Toast.makeText(app, app.getString(AppR.string.voice_importing), android.widget.Toast.LENGTH_SHORT).show()
+        importProgress.value = 0f
+        importScope.launch {
             val msg = try {
                 val name = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    com.brahmadeo.supertonic.tts.utils.VoiceImport.import(context, uris)
+                    com.brahmadeo.supertonic.tts.utils.VoiceImport.import(app, uris) { p -> importProgress.value = p }
                 }
                 ownVoicesTick.intValue++
-                // a recording: listen to it at once, another piece of it can be taken
-                if (name.endsWith(".wav")) { checking = name; null }
-                else context.getString(AppR.string.voice_import_done, name.removeSuffix(".json"))
+                // a recording: listen to it at once, choose among its pieces
+                if (name.endsWith(".wav")) {
+                    importedVoice.value = name
+                    app.getString(AppR.string.voice_import_ready, name.removePrefix("my_").removeSuffix(".wav"))
+                } else app.getString(AppR.string.voice_import_done, name.removeSuffix(".json"))
             } catch (e: Exception) {
-                context.getString(AppR.string.voice_import_failed, e.message ?: "?")
+                app.getString(AppR.string.voice_import_failed, e.message ?: "?")
+            } finally {
+                importProgress.value = null
+                for (u in uris) try {
+                    app.contentResolver.releasePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Exception) { }
             }
-            msg?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
+            android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show()
         }
     }
+    val ready = importedVoice.value
+    LaunchedEffect(ready) { if (ready != null) { checking = ready; importedVoice.value = null } }
     checking?.let { name -> VoiceCheckDialog(name) { checking = null; ownVoicesTick.intValue++ } }
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 2.dp)
-            .clickable { launcher.launch(arrayOf("*/*")) },
+            .clickable(enabled = progress == null) { launcher.launch(arrayOf("*/*")) },
         shape = MaterialTheme.shapes.small
     ) {
         Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
             Text(text = stringResource(AppR.string.voice_import_title), style = MaterialTheme.typography.titleSmall)
+            if (progress != null) {
+                Text(stringResource(AppR.string.voice_import_progress, (progress * 100).toInt()),
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp))
+            }
             Text(
                 text = stringResource(AppR.string.voice_import_desc),
                 style = MaterialTheme.typography.bodySmall,
@@ -1683,8 +1714,8 @@ private fun VoiceCheckDialog(name: String, onClose: () -> Unit) {
                         modifier = Modifier.padding(top = 6.dp))
                 }
                 // 1.84: лучшие куски всей записи — выбрать на слух
-                val variants = remember(name) { vi.variantsOf(name) }
-                var chosen by remember(name) { mutableStateOf(vi.chosenVariant(name)) }
+                val variants = remember(name) { vi.variantsOf(context, name) }
+                var chosen by remember(name) { mutableStateOf(vi.chosenVariant(context, name)) }
                 if (variants.size > 1) {
                     Text(stringResource(AppR.string.voice_variants_title), style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 12.dp))
@@ -1709,6 +1740,11 @@ private fun VoiceCheckDialog(name: String, onClose: () -> Unit) {
                                 i + 1, "%d:%02d".format(mm, ss)), style = MaterialTheme.typography.bodySmall)
                         }
                     }
+                }
+                else if (!vi.canRecut(name)) {
+                    // made before 1.86 (the variants were not kept) or from a short recording
+                    Text(stringResource(AppR.string.voice_variants_none), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
                 }
                 var tips by remember { mutableStateOf(false) }
                 TextButton(onClick = { tips = !tips }) { Text(stringResource(AppR.string.voice_tips_title)) }

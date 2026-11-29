@@ -58,7 +58,7 @@ object VoiceImport {
      * Decodes [uri] buffer by buffer, mono, at its own rate: [onPcm](samples, rate) for each; stops when
      * it returns false. Nothing of the recording is kept here.
      */
-    private fun stream(context: Context, uri: Uri, onPcm: (FloatArray, Int) -> Boolean) {
+    private fun stream(context: Context, uri: Uri, onDuration: (Double) -> Unit = {}, onPcm: (FloatArray, Int) -> Boolean) {
         val ex = android.media.MediaExtractor()
         context.contentResolver.openFileDescriptor(uri, "r")?.use { ex.setDataSource(it.fileDescriptor) }
             ?: throw Failure("файл не читается")
@@ -70,6 +70,8 @@ object VoiceImport {
             val format = ex.getTrackFormat(track)
             var rate = format.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
             var channels = format.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+            if (format.containsKey(android.media.MediaFormat.KEY_DURATION))
+                onDuration(format.getLong(android.media.MediaFormat.KEY_DURATION) / 1e6)
             val codec = android.media.MediaCodec.createDecoderByType(format.getString(android.media.MediaFormat.KEY_MIME)!!)
             codec.configure(format, null, null, 0)
             codec.start()
@@ -125,29 +127,32 @@ object VoiceImport {
     /** Pass 1: the 20 ms windows of the whole recording (loudness and loudest sample), its rate. */
     private class Scan(val w: FloatArray, val pk: FloatArray, val rate: Int)
 
-    private fun scan(context: Context, uri: Uri): Scan {
+    private fun scan(context: Context, uri: Uri, progress: (Float) -> Unit): Scan {
         val w = ArrayList<Float>(); val pk = ArrayList<Float>()
         var rate = 0; var win = 0; var acc = 0.0; var m = 0f; var k = 0; var total = 0L
-        stream(context, uri) { x, r ->
+        var len = SCAN_SEC.toDouble(); var shown = -1
+        stream(context, uri, { d -> if (d > 1) len = minOf(d, SCAN_SEC.toDouble()) }) { x, r ->
             if (rate == 0) { rate = r; win = (r / 50).coerceAtLeast(1) }
             for (v in x) {
                 acc += v * v.toDouble(); m = maxOf(m, kotlin.math.abs(v)); k++
                 if (k == win) { w.add(kotlin.math.sqrt(acc / win).toFloat()); pk.add(m); acc = 0.0; m = 0f; k = 0 }
             }
             total += x.size
+            val pc = (100 * total / rate / len).toInt().coerceIn(0, 100)
+            if (pc != shown) { shown = pc; progress(0.75f * pc / 100f) }
             total < SCAN_SEC.toLong() * rate
         }
         return Scan(w.toFloatArray(), pk.toFloatArray(), rate)
     }
 
     /** Pass 2: the pieces [ps] (with 0.2 s around each) cut out of the recording, at its own rate. */
-    private fun extract(context: Context, uri: Uri, ps: List<VoicePrep.Piece>, rate: Int): List<FloatArray> {
+    private fun extract(context: Context, uri: Uri, ps: List<VoicePrep.Piece>, rate: Int, progress: (Float) -> Unit): List<FloatArray> {
         val win = (rate / 50).coerceAtLeast(1)
         val margin = rate / 5
         val ranges = ps.map { p -> maxOf(0L, p.s.toLong() * win - margin) until (p.e.toLong() * win + margin) }
         val bufs = ps.map { ArrayList<Float>() }
         val end = ranges.maxOf { it.last }
-        var pos = 0L
+        var pos = 0L; var shown = -1
         stream(context, uri) { x, _ ->
             for ((j, r) in ranges.withIndex()) {
                 if (pos + x.size <= r.first || pos > r.last) continue
@@ -155,6 +160,8 @@ object VoiceImport {
                 for (i in from until to) bufs[j].add(x[i])
             }
             pos += x.size
+            val pc = (100 * pos / (end + 1)).toInt().coerceIn(0, 100)
+            if (pc != shown) { shown = pc; progress(0.75f + 0.25f * pc / 100f) }
             pos <= end
         }
         return bufs.map { it.toFloatArray() }
@@ -163,12 +170,12 @@ object VoiceImport {
     /** A recording's best pieces made voices (24 kHz), best first; with what was found in the first one. */
     private class Pieces(val clips: List<FloatArray>, val at: List<Float>, val report: VoicePrep.Report)
 
-    private fun pieces(context: Context, uri: Uri): Pieces? {
-        val sc = scan(context, uri)
+    private fun pieces(context: Context, uri: Uri, progress: (Float) -> Unit): Pieces? {
+        val sc = scan(context, uri, progress)
         if (sc.rate <= 0) return null
         val ps = VoicePrep.candidates(sc.w, sc.pk)
         if (ps.isEmpty()) return null
-        val raw = extract(context, uri, ps, sc.rate)
+        val raw = extract(context, uri, ps, sc.rate, progress)
         val clips = ArrayList<FloatArray>(); val at = ArrayList<Float>(); var report: VoicePrep.Report? = null
         for ((p, x) in ps.zip(raw)) {
             if (x.isEmpty()) continue
@@ -295,7 +302,7 @@ object VoiceImport {
 
     /** What cannot be mended in the voice [name]'s recording (empty: all is well, or not known). */
     fun notes(context: Context, name: String): List<String> {
-        val (r, secs) = synchronized(found) { found[name] } ?: return emptyList()
+        val (r, secs) = synchronized(found) { found[name] } ?: savedReport(context, name) ?: return emptyList()
         val n = ArrayList<String>()
         if (r.clipped) n.add(context.getString(com.brahmadeo.supertonic.tts.R.string.voice_note_clipped))
         if (r.muffled) n.add(context.getString(com.brahmadeo.supertonic.tts.R.string.voice_note_muffled))
@@ -349,47 +356,86 @@ object VoiceImport {
         File(dir(context), name).delete()
         VoiceLoudness.forget(context, name); VoiceTempo.forget(context, name); VoiceGender.set(context, name, "")
         if (last?.second?.name == name) last = null
-        if (variants?.file?.name == name) variants = null
+        variantDir(context, name).deleteRecursively()
     }
 
-    /** Forgets the recording kept for [recut] and the variants. */
-    fun done() { last = null; variants = null }
+    /** Forgets the recording kept for [recut] (the variants stay: they are on disk). */
+    fun done() { last = null }
 
-    // ---- 1.84: варианты голоса из разных мест записи ----
-    private class Variants(val file: File, val clips: List<FloatArray>, val at: List<Float>) { @Volatile var chosen = 0 }
-    @Volatile private var variants: Variants? = null
+    // ---- 1.86: варианты голоса хранятся на диске (files/voice_variants/<голос>/) ----
+    // В 1.84 они были только в памяти: пропадали, когда окно закрыто или телефон выгрузил программу.
+    // Около 0,5 МБ на вариант (10 с, 24 кГц, 16 бит), до 6 вариантов на голос.
+
+    private fun variantDir(context: Context, name: String) = File(context.filesDir, "voice_variants/$name")
+
+    private fun saveVariants(context: Context, name: String, clips: List<FloatArray>, at: List<Float>, report: VoicePrep.Report) {
+        val d = variantDir(context, name)
+        d.deleteRecursively(); d.mkdirs()
+        for ((i, c) in clips.withIndex()) writeWav(File(d, "v$i.wav"), c)
+        File(d, "report.txt").writeText("${report.clipped},${report.muffled},${report.snrDb}")
+        File(d, "chosen.txt").writeText("0")
+        File(d, "at.txt").writeText(at.joinToString(","))   // last: without it the variants are not shown
+    }
+
+    /** Variant folders of voices that are gone (deleted outside this screen). */
+    private fun sweep(context: Context) {
+        File(context.filesDir, "voice_variants").listFiles()?.forEach { d ->
+            if (!File(dir(context), d.name).exists()) d.deleteRecursively()
+        }
+    }
+
+    private fun savedReport(context: Context, name: String): Pair<VoicePrep.Report, Float>? = try {
+        val p = File(variantDir(context, name), "report.txt").readText().split(',')
+        val voice = File(dir(context), name)
+        VoicePrep.Report(p[0].toBoolean(), p[1].toBoolean(), p[2].toFloat()) to ((voice.length() - 44) / 2f / RATE)
+    } catch (_: Exception) { null }
 
     /** Where in the recording each variant of the voice [name] starts (seconds), best first; empty — none. */
-    fun variantsOf(name: String): List<Float> = variants?.takeIf { it.file.name == name }?.at ?: emptyList()
+    fun variantsOf(context: Context, name: String): List<Float> {
+        val d = variantDir(context, name)
+        val at = try { File(d, "at.txt").readText().split(',').mapNotNull { it.trim().toFloatOrNull() } }
+            catch (_: Exception) { return emptyList() }
+        val missing = at.indices.firstOrNull { !File(d, "v$it.wav").isFile } ?: at.size
+        return at.take(missing)
+    }
 
-    fun chosenVariant(name: String): Int = variants?.takeIf { it.file.name == name }?.chosen ?: 0
+    fun chosenVariant(context: Context, name: String): Int =
+        try { File(variantDir(context, name), "chosen.txt").readText().trim().toInt() } catch (_: Exception) { 0 }
 
-    /** The voice [name] made from variant [i] of the recording just imported. */
+    /** The voice [name] made from variant [i] of its recording. */
     fun chooseVariant(context: Context, name: String, i: Int) {
-        val v = variants?.takeIf { it.file.name == name } ?: throw Failure("запись уже закрыта, импортируйте её заново")
-        val clip = v.clips.getOrNull(i) ?: return
-        writeWav(v.file, clip)
-        v.chosen = i
-        synchronized(found) { found[name]?.let { found[name] = it.first to VoicePrep.seconds(clip) } }
-        VoiceLoudness.forget(context, v.file.name); VoiceTempo.forget(context, v.file.name)
+        val d = variantDir(context, name)
+        val src = File(d, "v$i.wav")
+        if (!src.isFile) throw Failure("вариант не найден, импортируйте запись заново")
+        val f = File(dir(context), name)
+        val part = File(f.path + ".part")
+        src.copyTo(part, overwrite = true)
+        if (!part.renameTo(f)) throw Failure("не удалось сохранить")
+        File(d, "chosen.txt").writeText(i.toString())
+        val secs = (src.length() - 44) / 2f / RATE
+        synchronized(found) { found[name]?.let { found[name] = it.first to secs } }
+        VoiceLoudness.forget(context, name); VoiceTempo.forget(context, name)
     }
 
     /** Adds the voice; returns its file name ("my_name.json"). Throws [Failure] with a reason. */
-    fun import(context: Context, uris: List<Uri>): String {
+    fun import(context: Context, uris: List<Uri>, progress: (Float) -> Unit = {}): String {
         if (uris.isEmpty()) throw Failure("файлы не выбраны")
+        try { sweep(context) } catch (_: Exception) { }
         val named = uris.map { nameOf(context, it) to it }
         // a recording: a voice for Shtorm
         val audio = named.firstOrNull { (n, _) -> AUDIO.any { n.endsWith(it, true) } }
         if (audio != null) {
             // 1.84: лучшие куски всей записи — выбирать на слух; не вышло — как раньше (первые 2 минуты)
-            val pc = try { pieces(context, audio.second) } catch (e: Failure) { throw e } catch (e: Exception) { null }
+            val pc = try { pieces(context, audio.second, progress) } catch (e: Failure) { throw e } catch (e: Exception) { null }
             if (pc != null) {
                 val f = target(context, audio.first, ".wav")
                 writeWav(f, pc.clips[0])
                 synchronized(found) { found[f.name] = pc.report to VoicePrep.seconds(pc.clips[0]) }
                 VoiceLoudness.forget(context, f.name); VoiceTempo.forget(context, f.name); VoiceGender.set(context, f.name, "")
                 last = null
-                variants = Variants(f, pc.clips, pc.at)
+                // without room for them on the phone the voice is still added, only without a choice
+                try { saveVariants(context, f.name, pc.clips, pc.at, pc.report) }
+                catch (e: Exception) { variantDir(context, f.name).deleteRecursively() }
                 return f.name
             }
             val d = try { decode(context, audio.second) } catch (e: Failure) { throw e }

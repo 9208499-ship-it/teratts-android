@@ -722,6 +722,9 @@
     <string name="voice_variants_title">The best pieces of the recording — tap to listen, choose the one that sounds best:</string>
     <string name="voice_variant_best">Variant %1$d — the cleanest (from %2$s)</string>
     <string name="voice_variant_n">Variant %1$d (from %2$s)</string>
+    <string name="voice_import_progress">Looking for the best pieces of the recording… %1$d %% — you may leave the screen, the import goes on</string>
+    <string name="voice_import_ready">The voice “%1$s” is ready: its variants are in “Own voices”, tap it</string>
+    <string name="voice_variants_none">No variants for this voice: they are kept since version 1.86. To choose a piece of the recording, import it again.</string>
     <string name="voice_tips_title">What makes a good voice</string>
     <string name="voice_tips_text">1. A clean recording above all: no music, background (street, TV, fan) or echo. The model copies everything it hears.\n2. One voice: one person speaks in the piece.\n3. Manner: the voice reads the way it speaks in the recording. Even narration suits books best.\n4. No overload: rasp on loud parts stays.\n5. Length: the model takes 6–10 s in a row. Give the whole file (up to 30 min) — the app finds the best pieces.\n6. Format hardly matters: MP3 from 128 kbit/s (better 192–320), m4a, flac, wav. A heavily compressed recording (a call, a voice message) gives a muffled voice.\n7. Microphone close to the speaker: a podcast or studio recording beats one from across the room.</string>
     <!-- 1.85: «Звучание» -->
