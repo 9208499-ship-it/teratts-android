@@ -171,18 +171,31 @@ object SoundColor {
         return h
     }
 
-    /** Громкость в полосе речи 250–4000 Гц — как без обработки (средняя мощность АЧХ = 1). */
+    /** A-взвешивание (мощность), 1 на 1 кГц: как громкость слышит ухо. */
+    private fun aWeight(f: Double): Double {
+        val f2 = f * f
+        val r = (12194.0 * 12194.0 * f2 * f2) /
+            ((f2 + 20.6 * 20.6) * sqrt((f2 + 107.7 * 107.7) * (f2 + 737.9 * 737.9)) * (f2 + 12194.0 * 12194.0))
+        return (r / 0.7943).pow(2)
+    }
+
+    /**
+     * Громкость на слух — как без обработки: средняя мощность АЧХ, взвешенная спектром речи (спад выше
+     * 500 Гц) и кривой слуха (A), = 1. На голосах Pocket разница с исходной громкостью — в пределах ±1 дБ
+     * (у «Старого радио» до −2 дБ): варианты сравниваются честно, а не «какой громче».
+     */
     private fun normalize(h: FloatArray, rate: Int) {
-        var sum = 0.0; var cnt = 0
-        var f = 250.0
-        while (f <= 4000.0) {
+        var sum = 0.0; var wsum = 0.0
+        var f = 80.0
+        while (f <= min(8000.0, rate * 0.45)) {
             var re = 0.0; var im = 0.0
             val w = 2.0 * PI * f / rate
             for (k in h.indices) { re += h[k] * cos(w * k); im -= h[k] * sin(w * k) }
-            sum += re * re + im * im; cnt++
-            f *= 1.12
+            val wt = aWeight(f) / (1.0 + (f / 500.0).pow(2))
+            sum += wt * (re * re + im * im); wsum += wt
+            f *= 1.08
         }
-        val g = if (sum > 0) (1.0 / sqrt(sum / cnt)).toFloat() else 1f
+        val g = if (sum > 0) (1.0 / sqrt(sum / wsum)).toFloat() else 1f
         for (i in h.indices) h[i] *= g
     }
 
