@@ -724,4 +724,26 @@
     <string name="voice_variant_n">Variant %1$d (from %2$s)</string>
     <string name="voice_tips_title">What makes a good voice</string>
     <string name="voice_tips_text">1. A clean recording above all: no music, background (street, TV, fan) or echo. The model copies everything it hears.\n2. One voice: one person speaks in the piece.\n3. Manner: the voice reads the way it speaks in the recording. Even narration suits books best.\n4. No overload: rasp on loud parts stays.\n5. Length: the model takes 6–10 s in a row. Give the whole file (up to 30 min) — the app finds the best pieces.\n6. Format hardly matters: MP3 from 128 kbit/s (better 192–320), m4a, flac, wav. A heavily compressed recording (a call, a voice message) gives a muffled voice.\n7. Microphone close to the speaker: a podcast or studio recording beats one from across the room.</string>
+    <!-- 1.85: «Звучание» -->
+    <string name="sound_title">Sound</string>
+    <string name="sound_desc">Colours the finished voice, like an equalizer or ViperFX convolver: in the player, in saved files and when other apps read with TeraTTS. The voice sample is not changed. The choice is also in the reading sheet, to compare on the go</string>
+    <string name="sound_none">No processing</string>
+    <string name="sound_iriver">Clarity (iRiver)</string>
+    <string name="sound_warm">Warm</string>
+    <string name="sound_soft">Soft for headphones</string>
+    <string name="sound_clear">Intelligible</string>
+    <string name="sound_speaker">Phone speaker</string>
+    <string name="sound_radio">Old radio</string>
+    <string name="sound_own">Own impulse: %1$s</string>
+    <string name="sound_iriver_hint">Like the iRiver E30 enhancer: no low rumble, brighter, clearer speech</string>
+    <string name="sound_warm_hint">A little more low end and a softer top, for calm evening listening</string>
+    <string name="sound_soft_hint">Takes the harshness and hiss off «s», «sh» in bright headphones</string>
+    <string name="sound_clear_hint">For the street, car, noise: no lows, the speech clarity band lifted</string>
+    <string name="sound_speaker_hint">No lows a small speaker cannot play: no rattle, sounds louder</string>
+    <string name="sound_radio_hint">A narrow band like an old receiver, for the mood</string>
+    <string name="sound_own_hint">Your WAV impulse (as for ViperFX or ffmpeg afir)</string>
+    <string name="sound_strength">Strength: %1$d %%</string>
+    <string name="sound_pick">Load own impulse (WAV)</string>
+    <string name="sound_own_done">Impulse «%1$s» loaded and chosen</string>
+    <string name="sound_own_failed">Impulse not loaded: %1$s</string>
 </resources>

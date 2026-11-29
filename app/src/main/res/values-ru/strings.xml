@@ -724,4 +724,26 @@
     <string name="voice_variant_n">Вариант %1$d (с %2$s)</string>
     <string name="voice_tips_title">Что влияет на качество голоса</string>
     <string name="voice_tips_text">1. Чистота записи — главное: без музыки, фона (улица, телевизор, вентилятор) и эха. Модель копирует всё, что слышит.\n2. Один голос: в куске говорит один человек.\n3. Подача: какой голос в записи, таким и будет читать. Для книг лучше ровное повествование.\n4. Без перегрузки: если запись хрипит на громких местах, хрип останется.\n5. Длина: модель берёт 6–10 секунд подряд. Можно дать весь файл (до 30 минут) — программа сама найдёт лучшие куски.\n6. Формат не важен: MP3 от 128 кбит/с (лучше 192–320), m4a, flac, wav. Сильно пережатая запись (звонок, голосовое сообщение) даст глухой голос.\n7. Микрофон близко к говорящему: подкаст или студийная запись лучше записи с другого конца комнаты.</string>
+    <!-- 1.85: «Звучание» -->
+    <string name="sound_title">Звучание</string>
+    <string name="sound_desc">Окраска готового голоса, как эквалайзер или конвольвер в ViperFX: в плеере, в сохраняемых файлах и при чтении в других программах. Образец голоса не меняется. Выбор есть и в окне чтения — можно сравнивать на ходу</string>
+    <string name="sound_none">Без обработки</string>
+    <string name="sound_iriver">Чёткость (iRiver)</string>
+    <string name="sound_warm">Тёплое</string>
+    <string name="sound_soft">Мягкое для наушников</string>
+    <string name="sound_clear">Разборчивое</string>
+    <string name="sound_speaker">Динамик телефона</string>
+    <string name="sound_radio">Старое радио</string>
+    <string name="sound_own">Свой импульс: %1$s</string>
+    <string name="sound_iriver_hint">Как улучшайзер плеера iRiver E30: без гула внизу, ярче и разборчивее речь</string>
+    <string name="sound_warm_hint">Чуть больше низов и мягче верх — для спокойного вечернего слушания</string>
+    <string name="sound_soft_hint">Убирает резкость и свист на «с», «ш» в ярких наушниках</string>
+    <string name="sound_clear_hint">Для улицы, машины, шума: без низов, подняты частоты разборчивости речи</string>
+    <string name="sound_speaker_hint">Без низов, которые маленький динамик не тянет, — не хрипит и звучит громче</string>
+    <string name="sound_radio_hint">Узкая полоса, как у старого приёмника, — для настроения</string>
+    <string name="sound_own_hint">Ваш WAV-импульс (как для ViperFX или ffmpeg afir)</string>
+    <string name="sound_strength">Сила: %1$d %%</string>
+    <string name="sound_pick">Загрузить свой импульс (WAV)</string>
+    <string name="sound_own_done">Импульс «%1$s» загружен и выбран</string>
+    <string name="sound_own_failed">Импульс не загружен: %1$s</string>
 </resources>

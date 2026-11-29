@@ -513,10 +513,13 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
             } catch (_: Throwable) {
                 // Best-effort.
             }
-            for (data in ttsChannel) {
+            // 1.85: «Звучание» — и для других программ (Moon+ Reader и т. п.)
+            val color = com.brahmadeo.supertonic.tts.utils.SoundColor.stream(applicationContext, SupertonicTTS.getAudioSampleRate())
+            for (raw in ttsChannel) {
                 // stopped: the rest is drained, not played — leaving the loop stranded the engine in a
                 // full channel's send (a reader's stop() during a long paragraph locked the engine for good)
                 if (SupertonicTTS.isCancelled()) continue
+                val data = color?.process(raw) ?: raw
                 var offset = 0
                 while (offset < data.size) {
                     val length = 4096.coerceAtMost(data.size - offset)

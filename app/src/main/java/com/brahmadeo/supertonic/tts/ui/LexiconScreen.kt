@@ -226,6 +226,7 @@ fun LexiconScreen(
             }
             item { EnglishWordsRow() }
             item { MusicSection() }
+            item { SoundSection() }
             item {
                 Text(
                     text = stringResource(AppR.string.section_playback),
@@ -1450,6 +1451,64 @@ private fun MusicSection() {
                     value = volume,
                     onValueChange = { volume = Math.round(it).toFloat(); music.setVolume(context, volume.toInt()) },
                     valueRange = 0f..60f
+                )
+            }
+        }
+    }
+}
+
+/** 1.85: «Звучание» — окраска готового голоса: вариант (с пояснением), сила, свой WAV-импульс. */
+@Composable
+private fun SoundSection() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val sc = com.brahmadeo.supertonic.tts.utils.SoundColor
+    var chosen by remember { mutableStateOf(sc.preset(context)) }
+    var choices by remember { mutableStateOf(sc.choices(context)) }
+    var strength by remember { mutableStateOf(sc.strength(context).toFloat()) }
+    val scope = rememberCoroutineScope()
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val msg = try {
+                val name = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sc.importOwn(context, uri) }
+                choices = sc.choices(context); chosen = sc.preset(context)
+                context.getString(AppR.string.sound_own_done, name)
+            } catch (e: Exception) {
+                context.getString(AppR.string.sound_own_failed, e.message ?: "?")
+            }
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(stringResource(AppR.string.sound_title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(AppR.string.sound_desc), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(modifier = Modifier.padding(start = 12.dp, top = 4.dp)) {
+            for (id in choices) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clickable { chosen = id; sc.setPreset(context, id) }
+                ) {
+                    RadioButton(selected = chosen == id, onClick = { chosen = id; sc.setPreset(context, id) })
+                    Column {
+                        Text(sc.label(context, id), style = MaterialTheme.typography.bodyMedium)
+                        val h = sc.hint(context, id)
+                        if (h.isNotEmpty()) Text(h, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            TextButton(onClick = { launcher.launch(arrayOf("audio/*", "audio/wav", "audio/x-wav")) }) {
+                Text(stringResource(AppR.string.sound_pick))
+            }
+            if (chosen != sc.NONE) {
+                Text(stringResource(AppR.string.sound_strength, strength.toInt()), style = MaterialTheme.typography.bodyMedium)
+                Slider(
+                    value = strength,
+                    onValueChange = { strength = (Math.round(it / 5f) * 5).toFloat(); sc.setStrength(context, strength.toInt()) },
+                    valueRange = 0f..100f
                 )
             }
         }

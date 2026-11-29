@@ -561,6 +561,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             com.brahmadeo.supertonic.tts.utils.VoiceTempo.observe(this@PlaybackService, voice, prepared, pcm, previewSpeed, SupertonicTTS.getAudioSampleRate())
             if (!isActive || pcm.isEmpty()) return@launch
             val rate = SupertonicTTS.getAudioSampleRate()
+            val heard = com.brahmadeo.supertonic.tts.utils.SoundColor.stream(this@PlaybackService, rate)?.process(pcm) ?: pcm
             val track = try {
                 AudioTrack.Builder()
                     .setAudioAttributes(AudioAttributes.Builder()
@@ -576,7 +577,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             } catch (e: Exception) { Log.e(TAG, "preview track", e); return@launch }
             previewTrack = track
             try {
-                track.write(pcm, 0, pcm.size)
+                track.write(heard, 0, heard.size)
                 track.play()
                 delay(pcm.size / 2 * 1000L / rate + 300)
             } catch (_: Exception) {
@@ -2017,6 +2018,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
      * between paragraphs in the old design.
      */
     private fun ensureAudioTrack(rate: Int) {
+        colorKey = ""   // 1.85: новое чтение — обработка без хвоста прошлого
         synchronized(this) {
             val existing = audioTrack
             val isHealthy = existing != null &&
@@ -2070,10 +2072,21 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
      * Cancel + pause are polled at the chunk granularity. Pause uses
      * Thread.sleep because this is invoked off the coroutine context.
      */
-    private fun writeToTrackBlocking(data: ByteArray, stopped: () -> Boolean): Boolean {
+    /** 1.85: «Звучание» в плеере — пересобирается при смене настройки или частоты (и с новым чтением). */
+    @Volatile private var colorKey = ""
+    private var colorStream: com.brahmadeo.supertonic.tts.utils.SoundColor.Stream? = null
+
+    private fun colored(data: ByteArray): ByteArray {
+        val key = "${com.brahmadeo.supertonic.tts.utils.SoundColor.version}@$lastTrackRate"
+        if (key != colorKey) { colorStream = com.brahmadeo.supertonic.tts.utils.SoundColor.stream(this, lastTrackRate); colorKey = key }
+        return colorStream?.process(data) ?: data
+    }
+
+    private fun writeToTrackBlocking(raw: ByteArray, stopped: () -> Boolean): Boolean {
         val t = audioTrack ?: return false
         if (t.state != AudioTrack.STATE_INITIALIZED) return false
         if (stopped()) return false
+        val data = colored(raw)
 
         var offset = 0
         while (offset < data.size) {
@@ -2554,6 +2567,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         // background music under the voice, if asked for on saving (each chapter starts it afresh, fading in)
         val music = if (com.brahmadeo.supertonic.tts.utils.BackgroundMusic.ready(this) && com.brahmadeo.supertonic.tts.utils.BackgroundMusic.exportChoice(this))
             com.brahmadeo.supertonic.tts.utils.MusicStream.open(this, SupertonicTTS.getAudioSampleRate()) else null
+        // 1.85: «Звучание» — и в файле
+        val color = com.brahmadeo.supertonic.tts.utils.SoundColor.stream(this, SupertonicTTS.getAudioSampleRate())
         var complete = false
         try {
             for ((index, sentence) in sentences.withIndex()) {
@@ -2561,7 +2576,10 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 progress(index + 1, sentences.size)
                 val normalizedText = textNormalizer.normalize(sentence, lang, isAdvancedEnabled)
                 val audioData = SupertonicTTS.generateAudio(normalizedText, lang, stylePath, voiceSpeed, 0.0f, steps, gain, null)
-                if (audioData != null && audioData.isNotEmpty()) { music?.mixInto(audioData); writer.write(audioData) }
+                if (audioData != null && audioData.isNotEmpty()) {
+                    val out = color?.process(audioData) ?: audioData
+                    music?.mixInto(out); writer.write(out)
+                }
                 else if (SupertonicTTS.isCancelled()) break
             }
             complete = currentCoroutineContext().isActive && !SupertonicTTS.isCancelled()
@@ -2635,6 +2653,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         }
         val (writer, made) = com.brahmadeo.supertonic.tts.utils.AudioFileWriter.open(File(tmpDir, "chapter.m4a"), index.rate)
         val reader = com.brahmadeo.supertonic.tts.utils.BookPrep.Reader(index)
+        val color = com.brahmadeo.supertonic.tts.utils.SoundColor.stream(this, index.rate)   // 1.85: «Звучание» — и в файле
         var complete = false
         try {
             var i = 0
@@ -2642,7 +2661,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 if (!currentCoroutineContext().isActive || SupertonicTTS.isCancelled()) break
                 val parts = reader.phrase(i) ?: break
                 for ((_, pcm) in parts) {
-                    val audio = if (asIs) pcm else SupertonicTTS.stretch(pcm, speed)
+                    val plain = if (asIs) pcm else SupertonicTTS.stretch(pcm, speed)
+                    val audio = color?.process(plain) ?: plain
                     music?.mixInto(audio)
                     writer.write(audio)
                 }

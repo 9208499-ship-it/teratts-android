@@ -308,6 +308,24 @@ internal fun ReadingSheet(
                 Text(stringResource(AppR.string.roles_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 Switch(checked = roles, onCheckedChange = { roles = it; onRoles(it) })
             }
+            // ---- 1.85: «Звучание» at hand — switched while listening, to compare by ear ----
+            run {
+                val sc = com.brahmadeo.supertonic.tts.utils.SoundColor
+                var sound by remember { mutableStateOf(sc.preset(context)) }
+                var open by remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text(stringResource(AppR.string.sound_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    androidx.compose.foundation.layout.Box {
+                        TextButton(onClick = { open = true }) { Text(sc.label(context, sound), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                            for (id in sc.choices(context)) androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(sc.label(context, id)) },
+                                onClick = { sound = id; sc.setPreset(context, id); open = false }
+                            )
+                        }
+                    }
+                }
+            }
             // ---- the background music (when music is chosen in the settings): on / off at hand ----
             val music = com.brahmadeo.supertonic.tts.utils.BackgroundMusic
             if (remember { music.track(context) != null }) {
