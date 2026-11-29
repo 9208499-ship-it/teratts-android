@@ -124,6 +124,8 @@ object RoleCast {
         val mainHero = order.firstOrNull { it != DialogueAnalyzer2.SYSTEM && genders[it] == male }
         val mainHeroine = order.firstOrNull { it != DialogueAnalyzer2.SYSTEM && genders[it] == female }
         if (!RolePrefs.charactersEnabled(context)) return Cast(emptyMap(), mainHero, mainHeroine)
+        // 1.86: «Только два голоса» — своих голосов персонажам нет (и ничего не запоминается для книги)
+        if (RolePrefs.enabled(context) && RolePrefs.twoVoices(context)) return Cast(emptyMap(), mainHero, mainHeroine)
 
         val available = RolePrefs.availableVoices(context)
         val rating = RolePrefs.ratings(context, available)

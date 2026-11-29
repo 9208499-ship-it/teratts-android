@@ -1539,6 +1539,29 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 else -> null
             } ?: narratorStyle
         } else narratorStyle
+        // 1.86: «Только два голоса» — рассказчик и мужчины первым, женщины вторым; всё остальное выше
+        // (свои голоса персонажей, рассказчик по полу, «не голос рассказчика») тогда не действует
+        val two = if (rolesOn && com.brahmadeo.supertonic.tts.utils.RolePrefs.twoVoices(this@PlaybackService)) {
+            val a = com.brahmadeo.supertonic.tts.utils.RolePrefs.twoVoice(this@PlaybackService, false).takeIf { it.isNotEmpty() }
+                ?.let { com.brahmadeo.supertonic.tts.utils.RolePrefs.pathOf(this@PlaybackService, it) } ?: stylePath
+            val b = com.brahmadeo.supertonic.tts.utils.RolePrefs.pathOf(this@PlaybackService, com.brahmadeo.supertonic.tts.utils.RolePrefs.twoVoice(this@PlaybackService, true)) ?: a
+            Log.i(TAG, "roles: two voices — ${java.io.File(a).name} / ${java.io.File(b).name}")
+            a to b
+        } else null
+        fun twoStyle(pc: com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.Piece, voices: Pair<String, String>): String {
+            val female = when (pc.role) {
+                com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.Role.FEMALE -> true
+                com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.Role.MALE, com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.Role.NARRATOR -> false
+                // a line whose sex the text does not tell: the speaker's, as the book has it
+                else -> pc.speaker?.let { sp ->
+                    (roster?.genders?.get(sp) ?: roleResult?.characters?.firstOrNull { it.name == sp }?.role) ==
+                        com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.Role.FEMALE
+                } ?: false
+            }
+            return if (female) voices.second else voices.first
+        }
+        // the voice the others are matched to in pace and loudness
+        val refStyle = two?.first ?: narratorStyle
         if (narratorStyle != narratorStyle0 || chapterStyle != narratorStyle)
             Log.i(TAG, "roles: told in the first person — narration in ${java.io.File(chapterStyle).name} (narrator ${java.io.File(narratorStyle0).name})")
         // The hero speaks in the narrator's voice — unless the line is plainly the other sex's: a
@@ -1560,7 +1583,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     listOf(com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.Piece(sentences[index], com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.Role.NARRATOR, null, com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.Manner.NORMAL))
                 }
             },
-            style = { pc ->
+            style = { pc -> two?.let { twoStyle(pc, it) } ?: run {
                 // first-person books: the hero ("уточнил я") speaks in the narrator's voice
                 // (the main hero's voice from the settings, but not for a line plainly of the other sex)
                 if (pc.speaker == com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.HERO) {
@@ -1587,18 +1610,18 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.Role.SPEECH -> speechStyle
                     else -> chapterStyle
                 }
-            },
+            } },
             // character's own pace × how this line is said (выпалил / протянул)
             // × the voice's own tempo: a slow voice (made from a recording) is sped up to the others
             speed = { pc, pieceStyle, live ->
                 (live * (pc.speaker?.let { charSpeed[it] } ?: 1f) *
                     com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.mannerSpeed(pc.manner) *
-                    com.brahmadeo.supertonic.tts.utils.VoiceTempo.factor(this@PlaybackService, pieceStyle, narratorStyle)).coerceIn(0.5f, 2.5f)
+                    com.brahmadeo.supertonic.tts.utils.VoiceTempo.factor(this@PlaybackService, pieceStyle, refStyle)).coerceIn(0.5f, 2.5f)
             },
             // every voice as loud as the main one (voices differ by a lot), then how the line is said
             gain = { pc, pieceStyle ->
                 VOLUME_BOOST_FACTOR * com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.mannerGain(pc.manner) *
-                    com.brahmadeo.supertonic.tts.utils.VoiceLoudness.factor(this@PlaybackService, pieceStyle, narratorStyle)
+                    com.brahmadeo.supertonic.tts.utils.VoiceLoudness.factor(this@PlaybackService, pieceStyle, refStyle)
             }
         )
     }

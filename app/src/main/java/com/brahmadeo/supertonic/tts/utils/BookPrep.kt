@@ -306,6 +306,9 @@ object BookPrep {
         r.heroVoice(context, true).takeIf { it.isNotEmpty() }?.let { list.add("голос главной героини" to it) }
         // 1.52: a first-person book's narration in the teller's voice (only when off: chapters made before stay good)
         if (!r.tellerVoice(context)) list.add("повествование от первого лица" to "голосом рассказчика")
+        // 1.86: «Только два голоса» (only when on: chapters made before stay good)
+        if (r.enabled(context) && r.twoVoices(context))
+            list.add("только два голоса" to "${r.twoVoice(context, false)}/${r.twoVoice(context, true)}")
         if (p.shtormDenoise != p.DENOISE_OFF) list.add("очистка звука" to true)
         return list.map { (k, v) -> k to v.toString() }
     }

@@ -357,6 +357,7 @@ object VoiceImport {
         VoiceLoudness.forget(context, name); VoiceTempo.forget(context, name); VoiceGender.set(context, name, "")
         if (last?.second?.name == name) last = null
         variantDir(context, name).deleteRecursively()
+        VoiceLibrary.setName(context, name, "")
     }
 
     /** Forgets the recording kept for [recut] (the variants stay: they are on disk). */

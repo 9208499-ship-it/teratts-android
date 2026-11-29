@@ -212,6 +212,10 @@
     <string name="keep_ready_desc">The engine stays in memory with a “Running…” notification: instant start and reliable screen-off reading on Huawei. Off: memory is freed 3 minutes after reading and the system may close the process.</string>
     <string name="roles_title">Reading by roles</string>
     <string name="roles_desc">Built-in reader: author text by the narrator, male and female lines in their own voices. Gender comes from the author words (said, he or she) and from names the book itself reveals.</string>
+    <string name="roles_two_title">Only two voices</string>
+    <string name="roles_two_desc">The narrator and men in the first voice, women in the second. Characters get no voices of their own. The sex of lines is found as usual and can be corrected in the Characters window. Switch it off and the previous settings are back.</string>
+    <string name="roles_two_m">Male voice (and narrator)</string>
+    <string name="roles_two_f">Female voice</string>
     <string name="roles_characters_title">A voice for every character</string>
     <string name="roles_characters_desc">Characters (Peter, Lena, the old man, the computer…) get different voices automatically and keep them to the end of the book: the more lines, the earlier one picks, favourite voices (rating below) first. Their pace follows the text: old people slower, «blurted out» faster, «whispered» quieter. Off: voices by gender only.</string>
     <string name="roles_teller_title">First-person books: the narration in a voice of the hero\'s sex</string>
@@ -725,6 +729,7 @@
     <string name="voice_import_progress">Looking for the best pieces of the recording… %1$d %% — you may leave the screen, the import goes on</string>
     <string name="voice_import_ready">The voice “%1$s” is ready: its variants are in “Own voices”, tap it</string>
     <string name="voice_variants_none">No variants for this voice: they are kept since version 1.86. To choose a piece of the recording, import it again.</string>
+    <string name="voice_name_label">Voice name</string>
     <string name="voice_tips_title">What makes a good voice</string>
     <string name="voice_tips_text">1. A clean recording above all: no music, background (street, TV, fan) or echo. The model copies everything it hears.\n2. One voice: one person speaks in the piece.\n3. Manner: the voice reads the way it speaks in the recording. Even narration suits books best.\n4. No overload: rasp on loud parts stays.\n5. Length: the model takes 6–10 s in a row. Give the whole file (up to 30 min) — the app finds the best pieces.\n6. Format hardly matters: MP3 from 128 kbit/s (better 192–320), m4a, flac, wav. A heavily compressed recording (a call, a voice message) gives a muffled voice.\n7. Microphone close to the speaker: a podcast or studio recording beats one from across the room.</string>
     <!-- 1.85: «Звучание» -->

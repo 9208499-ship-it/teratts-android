@@ -1526,6 +1526,7 @@ private val ownVoicesTick = mutableIntStateOf(0)
 private fun OwnVoicesRow() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val tick = ownVoicesTick.intValue
+    remember { com.brahmadeo.supertonic.tts.utils.VoiceLibrary.loadNames(context); 0 }
     val dir = java.io.File(context.filesDir, "${com.brahmadeo.supertonic.tts.utils.AssetManager.MODEL_VERSION}/voice_styles")
     val own = remember(tick) {
         (dir.listFiles { f -> f.isFile && f.name.startsWith("my_") && (f.name.endsWith(".wav") || f.name.endsWith(".json")) }
@@ -1538,7 +1539,7 @@ private fun OwnVoicesRow() {
     deleting?.let { name ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            text = { Text(stringResource(AppR.string.own_voice_delete_confirm, name.removePrefix("my_").substringBeforeLast('.'))) },
+            text = { Text(stringResource(AppR.string.own_voice_delete_confirm, com.brahmadeo.supertonic.tts.utils.VoiceLibrary.label(name))) },
             confirmButton = {
                 TextButton(onClick = {
                     com.brahmadeo.supertonic.tts.utils.VoiceImport.delete(context, name)
@@ -1568,7 +1569,7 @@ private fun OwnVoicesRow() {
                         .padding(vertical = 2.dp)
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(name.removePrefix("my_").substringBeforeLast('.'), style = MaterialTheme.typography.bodyMedium)
+                        Text(com.brahmadeo.supertonic.tts.utils.VoiceLibrary.label(name), style = MaterialTheme.typography.bodyMedium)
                         Text(stringResource(if (recording) AppR.string.own_voice_tag_pocket else AppR.string.own_voice_tag_tera),
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -1680,7 +1681,10 @@ private fun VoiceCheckDialog(name: String, onClose: () -> Unit) {
     var gender by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.VoiceGender.get(context, name)) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val label = name.removeSuffix(".wav")
+    remember { com.brahmadeo.supertonic.tts.utils.VoiceLibrary.loadNames(context); 0 }
+    // 1.86: своё короткое название вместо имени файла записи
+    var title by remember(name) { mutableStateOf(com.brahmadeo.supertonic.tts.utils.VoiceLibrary.ownName(name) ?: name.removePrefix("my_").removeSuffix(".wav")) }
+    val label = title.ifBlank { name.removeSuffix(".wav") }
     fun play() {
         val path = java.io.File(context.filesDir, "${assets.MODEL_VERSION}/voice_styles/$name").absolutePath
         try {
@@ -1689,13 +1693,25 @@ private fun VoiceCheckDialog(name: String, onClose: () -> Unit) {
                 .putExtra("text", VOICE_CHECK_PHRASE).putExtra("voice", path).putExtra("speed", 1f))
         } catch (_: Exception) { }
     }
-    fun close() { vi.done(); onClose() }
+    fun close() {
+        // the name is kept when the window closes (not for a voice just deleted)
+        if (java.io.File(context.filesDir, "${assets.MODEL_VERSION}/voice_styles/$name").exists())
+            com.brahmadeo.supertonic.tts.utils.VoiceLibrary.setName(context, name, if (title.trim() == name.removePrefix("my_").removeSuffix(".wav")) "" else title)
+        vi.done(); onClose()
+    }
     LaunchedEffect(name) { if (engine == assets.ENGINE_SHTORM) play() }
     AlertDialog(
         onDismissRequest = { close() },
         title = { Text(stringResource(AppR.string.voice_check_title, label)) },
         text = {
             Column {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { v -> title = v.take(40) },
+                    label = { Text(stringResource(AppR.string.voice_name_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                )
                 if (engine == assets.ENGINE_SHTORM) {
                     Text(stringResource(AppR.string.voice_check_desc), style = MaterialTheme.typography.bodyMedium)
                 } else {
@@ -1963,6 +1979,9 @@ private fun RolesSection() {
     var mainCount by remember { mutableStateOf(prefs.mainCount(context).toFloat()) }
     var perCharacter by remember { mutableStateOf(prefs.charactersEnabled(context)) }
     var teller by remember { mutableStateOf(prefs.tellerVoice(context)) }
+    var two by remember { mutableStateOf(prefs.twoVoices(context)) }
+    var twoM by remember { mutableStateOf(prefs.twoVoice(context, false)) }
+    var twoF by remember { mutableStateOf(prefs.twoVoice(context, true)) }
     var evenLoudness by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.VoiceLoudness.enabled(context)) }
     var evenTempo by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.VoiceTempo.enabled(context)) }
     val voices = remember { prefs.availableVoices(context) }
@@ -1974,6 +1993,38 @@ private fun RolesSection() {
             onToggle = { enabled = it; prefs.setEnabled(context, it) }
         )
         if (enabled) {
+            // 1.86: «Только два голоса» — свои настройки; выключил — всё остальное как было
+            PunctuationToggleRow(
+                title = stringResource(AppR.string.roles_two_title),
+                description = stringResource(AppR.string.roles_two_desc),
+                checked = two,
+                onToggle = { two = it; prefs.setTwoVoices(context, it) }
+            )
+        }
+        if (enabled && two) {
+            RoleVoicePicker(stringResource(AppR.string.roles_two_m), twoM, voices,
+                mainLabel = stringResource(AppR.string.roles_narrator_main)) { twoM = it; prefs.setTwoVoice(context, false, it) }
+            RoleVoicePicker(stringResource(AppR.string.roles_two_f), twoF, voices) { twoF = it; prefs.setTwoVoice(context, true, it) }
+            PunctuationToggleRow(
+                title = stringResource(AppR.string.roles_loudness_title),
+                description = stringResource(AppR.string.roles_loudness_desc),
+                checked = evenLoudness,
+                onToggle = { evenLoudness = it; com.brahmadeo.supertonic.tts.utils.VoiceLoudness.setEnabled(context, it) }
+            )
+            PunctuationToggleRow(
+                title = stringResource(AppR.string.roles_tempo_title),
+                description = stringResource(AppR.string.roles_tempo_desc),
+                checked = evenTempo,
+                onToggle = { evenTempo = it; com.brahmadeo.supertonic.tts.utils.VoiceTempo.setEnabled(context, it) }
+            )
+            TextButton(
+                onClick = {
+                    context.startActivity(android.content.Intent(context, com.brahmadeo.supertonic.tts.CharactersActivity::class.java))
+                },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            ) { Text(stringResource(AppR.string.characters_open)) }
+        }
+        if (enabled && !two) {
             PunctuationToggleRow(
                 title = stringResource(AppR.string.roles_characters_title),
                 description = stringResource(AppR.string.roles_characters_desc),

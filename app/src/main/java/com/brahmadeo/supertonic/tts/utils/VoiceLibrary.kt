@@ -57,16 +57,53 @@ object VoiceLibrary {
         "lib_f20_aurora-belle.json" to "Aurora Belle — неземной, британский (ж)",
     )
 
-    /** What a voice is called in the lists: the library ones by name and manner, others by file name. */
+    /** What a voice is called in the lists: the name the user gave it, the library ones by name and manner, others by file name. */
     fun label(file: String): String {
+        own[stem(file)]?.let { return it }
         val f = if (file.endsWith(".json")) file else "${file.removeSuffix(".wav")}.json"
         return NAMES[f] ?: file.removeSuffix(".json").removeSuffix(".wav")
+    }
+
+    // ---- 1.86: своё название голоса (файл остаётся прежним — на него ссылаются настройки ролей и книг) ----
+    private const val NAMES_PREFS = "TeraVoiceNames"
+    @Volatile private var own: Map<String, String> = emptyMap()
+    @Volatile private var ownLoaded = false
+
+    private fun stem(file: String) = file.removeSuffix(".json").removeSuffix(".wav")
+
+    private fun reloadNames(context: Context) {
+        own = context.getSharedPreferences(NAMES_PREFS, Context.MODE_PRIVATE).all
+            .mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }.toMap()
+        ownLoaded = true
+    }
+
+    /** Reads the names the user gave (once per run). */
+    fun loadNames(context: Context) { if (!ownLoaded) reloadNames(context) }
+
+    /** The name the user gave the voice [file], or null. */
+    fun ownName(file: String): String? = own[stem(file)]
+
+    /** Names the voice [file] [name]; empty — back to the file name. Two voices never share a name (the lists are keyed by it). */
+    fun setName(context: Context, file: String, name: String) {
+        loadNames(context)
+        val key = stem(file)
+        val base = name.trim().replace(Regex("\\s+"), " ").take(40)
+        val e = context.getSharedPreferences(NAMES_PREFS, Context.MODE_PRIVATE).edit()
+        if (base.isEmpty()) e.remove(key) else {
+            val taken = own.filterKeys { it != key }.values.toSet() + NAMES.values
+            var n = base; var k = 2
+            while (n in taken) { n = "$base $k"; k++ }
+            e.putString(key, n)
+        }
+        e.commit()
+        reloadNames(context)
     }
 
     @Volatile private var done = false
 
     /** Copies the bundled voices that are not yet there (a few ms once they are). */
     fun install(context: Context) {
+        loadNames(context)
         if (done) return
         try {
             val dir = File(context.filesDir, "${AssetManager.MODEL_VERSION}/voice_styles").apply { mkdirs() }

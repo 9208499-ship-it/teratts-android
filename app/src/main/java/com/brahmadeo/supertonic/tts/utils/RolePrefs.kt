@@ -17,6 +17,9 @@ object RolePrefs {
     private const val KEY_HERO_M = "roles_hero_voice"
     private const val KEY_HERO_F = "roles_heroine_voice"
     private const val KEY_TELLER = "roles_teller_voice"
+    private const val KEY_TWO = "roles_two_voices"
+    private const val KEY_TWO_M = "roles_two_voice_m"
+    private const val KEY_TWO_F = "roles_two_voice_f"
     private const val RATING_PREFS = "TeraVoiceRating"
 
     /**
@@ -48,6 +51,24 @@ object RolePrefs {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CHARACTERS, on).apply()
 
     /** A book told in the first person: its narration in the teller's voice and sex (default on), see RoleCast.teller. */
+    /**
+     * 1.86: «Только два голоса» — рассказчик и мужчины одним голосом, женщины другим; персонажам свои
+     * голоса не раздаются. Отдельные настройки: выключил — всё как было.
+     */
+    fun twoVoices(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_TWO, false)
+
+    fun setTwoVoices(context: Context, on: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_TWO, on).apply()
+
+    /** The two voices' files: [female] false — the narrator's and men's ("" = the main voice), true — women's. */
+    fun twoVoice(context: Context, female: Boolean): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(if (female) KEY_TWO_F else KEY_TWO_M, null) ?: if (female) femaleVoice(context) else ""
+
+    fun setTwoVoice(context: Context, female: Boolean, file: String) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(if (female) KEY_TWO_F else KEY_TWO_M, file).apply()
+
     fun tellerVoice(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_TELLER, true)
 
