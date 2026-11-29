@@ -49,6 +49,138 @@ object VoiceImport {
     private val AUDIO = listOf(".wav", ".m4a", ".mp3", ".ogg", ".opus", ".flac", ".aac", ".3gp", ".amr", ".webm", ".mp4")
     private const val RATE = 24000
 
+    // ---- 1.84: по всей записи (до 30 минут) — лучшие куски на выбор, на слух ----
+
+    /** Longest stretch looked through (decoding an hour of MP3 on a phone takes too long). */
+    private const val SCAN_SEC = 30 * 60
+
+    /**
+     * Decodes [uri] buffer by buffer, mono, at its own rate: [onPcm](samples, rate) for each; stops when
+     * it returns false. Nothing of the recording is kept here.
+     */
+    private fun stream(context: Context, uri: Uri, onPcm: (FloatArray, Int) -> Boolean) {
+        val ex = android.media.MediaExtractor()
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { ex.setDataSource(it.fileDescriptor) }
+            ?: throw Failure("файл не читается")
+        try {
+            val track = (0 until ex.trackCount).firstOrNull {
+                ex.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: throw Failure("в файле нет звука")
+            ex.selectTrack(track)
+            val format = ex.getTrackFormat(track)
+            var rate = format.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+            var channels = format.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+            val codec = android.media.MediaCodec.createDecoderByType(format.getString(android.media.MediaFormat.KEY_MIME)!!)
+            codec.configure(format, null, null, 0)
+            codec.start()
+            val info = android.media.MediaCodec.BufferInfo()
+            var inputDone = false
+            var pcmFloat = false
+            try {
+                while (true) {
+                    if (!inputDone) {
+                        val i = codec.dequeueInputBuffer(10_000)
+                        if (i >= 0) {
+                            val buf = codec.getInputBuffer(i)!!
+                            val n = ex.readSampleData(buf, 0)
+                            if (n < 0) {
+                                codec.queueInputBuffer(i, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                codec.queueInputBuffer(i, 0, n, ex.sampleTime, 0)
+                                ex.advance()
+                            }
+                        }
+                    }
+                    val o = codec.dequeueOutputBuffer(info, 10_000)
+                    if (o == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        val f = codec.outputFormat
+                        rate = f.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+                        channels = f.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+                        pcmFloat = f.containsKey(android.media.MediaFormat.KEY_PCM_ENCODING) &&
+                            f.getInteger(android.media.MediaFormat.KEY_PCM_ENCODING) == android.media.AudioFormat.ENCODING_PCM_FLOAT
+                    } else if (o >= 0) {
+                        val buf = codec.getOutputBuffer(o)!!.order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                        buf.position(info.offset); buf.limit(info.offset + info.size)
+                        val ch = channels.coerceAtLeast(1)
+                        val frames = if (pcmFloat) info.size / 4 / ch else info.size / 2 / ch
+                        val mono = FloatArray(frames) { _ ->
+                            var a = 0f
+                            for (c in 0 until ch) a += if (pcmFloat) buf.float else buf.short / 32768f
+                            a / ch
+                        }
+                        codec.releaseOutputBuffer(o, false)
+                        val more = mono.isEmpty() || onPcm(mono, rate)
+                        if (!more || info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                    }
+                }
+            } finally {
+                codec.stop(); codec.release()
+            }
+        } finally {
+            ex.release()
+        }
+    }
+
+    /** Pass 1: the 20 ms windows of the whole recording (loudness and loudest sample), its rate. */
+    private class Scan(val w: FloatArray, val pk: FloatArray, val rate: Int)
+
+    private fun scan(context: Context, uri: Uri): Scan {
+        val w = ArrayList<Float>(); val pk = ArrayList<Float>()
+        var rate = 0; var win = 0; var acc = 0.0; var m = 0f; var k = 0; var total = 0L
+        stream(context, uri) { x, r ->
+            if (rate == 0) { rate = r; win = (r / 50).coerceAtLeast(1) }
+            for (v in x) {
+                acc += v * v.toDouble(); m = maxOf(m, kotlin.math.abs(v)); k++
+                if (k == win) { w.add(kotlin.math.sqrt(acc / win).toFloat()); pk.add(m); acc = 0.0; m = 0f; k = 0 }
+            }
+            total += x.size
+            total < SCAN_SEC.toLong() * rate
+        }
+        return Scan(w.toFloatArray(), pk.toFloatArray(), rate)
+    }
+
+    /** Pass 2: the pieces [ps] (with 0.2 s around each) cut out of the recording, at its own rate. */
+    private fun extract(context: Context, uri: Uri, ps: List<VoicePrep.Piece>, rate: Int): List<FloatArray> {
+        val win = (rate / 50).coerceAtLeast(1)
+        val margin = rate / 5
+        val ranges = ps.map { p -> maxOf(0L, p.s.toLong() * win - margin) until (p.e.toLong() * win + margin) }
+        val bufs = ps.map { ArrayList<Float>() }
+        val end = ranges.maxOf { it.last }
+        var pos = 0L
+        stream(context, uri) { x, _ ->
+            for ((j, r) in ranges.withIndex()) {
+                if (pos + x.size <= r.first || pos > r.last) continue
+                val from = maxOf(0L, r.first - pos).toInt(); val to = minOf(x.size.toLong(), r.last + 1 - pos).toInt()
+                for (i in from until to) bufs[j].add(x[i])
+            }
+            pos += x.size
+            pos <= end
+        }
+        return bufs.map { it.toFloatArray() }
+    }
+
+    /** A recording's best pieces made voices (24 kHz), best first; with what was found in the first one. */
+    private class Pieces(val clips: List<FloatArray>, val at: List<Float>, val report: VoicePrep.Report)
+
+    private fun pieces(context: Context, uri: Uri): Pieces? {
+        val sc = scan(context, uri)
+        if (sc.rate <= 0) return null
+        val ps = VoicePrep.candidates(sc.w, sc.pk)
+        if (ps.isEmpty()) return null
+        val raw = extract(context, uri, ps, sc.rate)
+        val clips = ArrayList<FloatArray>(); val at = ArrayList<Float>(); var report: VoicePrep.Report? = null
+        for ((p, x) in ps.zip(raw)) {
+            if (x.isEmpty()) continue
+            val (fixed, runs) = VoicePrep.declip(x)
+            val y = resample(fixed, sc.rate, RATE)
+            val clip = try { VoicePrep.finish(y) } catch (e: VoicePrep.Failure) { continue }
+            if (report == null) report = VoicePrep.check(y, sc.rate, runs)
+            clips.add(clip); at.add(p.startSec)
+        }
+        return if (clips.isEmpty() || report == null) null else Pieces(clips, at, report)
+    }
+
     /** A decoded recording: 24 kHz mono, its own rate, the overloaded peaks repaired in it. */
     private class Decoded(val x: FloatArray, val rate: Int, val clipRuns: Int)
 
@@ -217,10 +349,30 @@ object VoiceImport {
         File(dir(context), name).delete()
         VoiceLoudness.forget(context, name); VoiceTempo.forget(context, name); VoiceGender.set(context, name, "")
         if (last?.second?.name == name) last = null
+        if (variants?.file?.name == name) variants = null
     }
 
-    /** Forgets the recording kept for [recut]. */
-    fun done() { last = null }
+    /** Forgets the recording kept for [recut] and the variants. */
+    fun done() { last = null; variants = null }
+
+    // ---- 1.84: варианты голоса из разных мест записи ----
+    private class Variants(val file: File, val clips: List<FloatArray>, val at: List<Float>) { @Volatile var chosen = 0 }
+    @Volatile private var variants: Variants? = null
+
+    /** Where in the recording each variant of the voice [name] starts (seconds), best first; empty — none. */
+    fun variantsOf(name: String): List<Float> = variants?.takeIf { it.file.name == name }?.at ?: emptyList()
+
+    fun chosenVariant(name: String): Int = variants?.takeIf { it.file.name == name }?.chosen ?: 0
+
+    /** The voice [name] made from variant [i] of the recording just imported. */
+    fun chooseVariant(context: Context, name: String, i: Int) {
+        val v = variants?.takeIf { it.file.name == name } ?: throw Failure("запись уже закрыта, импортируйте её заново")
+        val clip = v.clips.getOrNull(i) ?: return
+        writeWav(v.file, clip)
+        v.chosen = i
+        synchronized(found) { found[name]?.let { found[name] = it.first to VoicePrep.seconds(clip) } }
+        VoiceLoudness.forget(context, v.file.name); VoiceTempo.forget(context, v.file.name)
+    }
 
     /** Adds the voice; returns its file name ("my_name.json"). Throws [Failure] with a reason. */
     fun import(context: Context, uris: List<Uri>): String {
@@ -229,6 +381,17 @@ object VoiceImport {
         // a recording: a voice for Shtorm
         val audio = named.firstOrNull { (n, _) -> AUDIO.any { n.endsWith(it, true) } }
         if (audio != null) {
+            // 1.84: лучшие куски всей записи — выбирать на слух; не вышло — как раньше (первые 2 минуты)
+            val pc = try { pieces(context, audio.second) } catch (e: Failure) { throw e } catch (e: Exception) { null }
+            if (pc != null) {
+                val f = target(context, audio.first, ".wav")
+                writeWav(f, pc.clips[0])
+                synchronized(found) { found[f.name] = pc.report to VoicePrep.seconds(pc.clips[0]) }
+                VoiceLoudness.forget(context, f.name); VoiceTempo.forget(context, f.name); VoiceGender.set(context, f.name, "")
+                last = null
+                variants = Variants(f, pc.clips, pc.at)
+                return f.name
+            }
             val d = try { decode(context, audio.second) } catch (e: Failure) { throw e }
                 catch (e: Exception) { throw Failure("запись не читается: ${e.message}") }
             // what cannot be mended is told; overload, the rumble, long hesitations and the level are mended

@@ -108,6 +108,13 @@ object VoicePrep {
         sqrt(a / WIN).toFloat()
     }
 
+    /** The loudest sample of each 20 ms window. */
+    private fun peaks(x: FloatArray): FloatArray = FloatArray(x.size / WIN) { i ->
+        var m = 0f
+        for (k in i * WIN until (i + 1) * WIN) m = maxOf(m, abs(x[k]))
+        m
+    }
+
     private fun percentile(v: FloatArray, p: Float): Float {
         if (v.isEmpty()) return 0f
         val s = v.sortedArray()
@@ -216,14 +223,12 @@ object VoicePrep {
     }
 
     /** How good a piece is: its speech over its pauses (dB), less overload, more for its length. */
-    private fun score(x: FloatArray, w: FloatArray, thr: Float, s: Int, e: Int, floor: Float): Float {
+    private fun score(pk: FloatArray, w: FloatArray, thr: Float, s: Int, e: Int, floor: Float): Float {
         var sp = 0.0; var ns = 0; var q = 0.0; var nq = 0; var clip = 0
         for (i in s until e) {
             val v = w[i].toDouble() * w[i]
             if (w[i] >= thr) { sp += v; ns++ } else { q += v; nq++ }
-            var m = 0f
-            for (k in i * WIN until (i + 1) * WIN) m = maxOf(m, abs(x[k]))
-            if (m >= 0.985f) clip++
+            if (pk[i] >= 0.985f) clip++
         }
         if (ns == 0) return -1000f
         val noise = if (nq > 0) q / nq else floor.toDouble() * floor
@@ -255,14 +260,53 @@ object VoicePrep {
                 val full = st.filter { it + MIN_WIN <= w.size }.ifEmpty { listOf(first) }
                 val len = full.associateWith { b -> endOf(w, thr, b) - b }
                 val longest = len.values.maxOrNull() ?: 0
+                val pk = peaks(x)
                 full.filter { len[it]!! >= longest * 0.95 }
-                    .maxByOrNull { b -> score(x, w, thr, b, b + len[b]!!, floor) }!!
+                    .maxByOrNull { b -> score(pk, w, thr, b, b + len[b]!!, floor) }!!
             }
         }
         val e = endOf(w, thr, s)
         val clip = x.copyOfRange(s * WIN, minOf(x.size, e * WIN))
         if (clip.size < RATE * 3) throw Failure("нужно хотя бы 3 секунды чистой речи")
         return level(clip)
+    }
+
+    // ---- 1.84: the best pieces of the whole recording (owner's idea: choose the voice by ear) ----
+
+    /** A piece of the recording: from window [s] to [e] (20 ms windows), how good it is. */
+    class Piece(val s: Int, val e: Int, val score: Float) {
+        val startSec get() = s / 50f
+        val seconds get() = (e - s) / 50f
+    }
+
+    /**
+     * Up to [n] of the best pieces (6–10 s, from a phrase's beginning to a pause) of a whole recording,
+     * given only its 20 ms windows: loudness [w] (RMS) and loudest sample [pk] — so an hour-long file
+     * need not be held in memory. Best first; they do not overlap and lie at least [gapSec] apart, so
+     * the choice is between different places of the recording, not the same phrase shifted.
+     */
+    fun candidates(w: FloatArray, pk: FloatArray, n: Int = 6, gapSec: Float = 5f): List<Piece> {
+        if (w.isEmpty() || (w.maxOrNull() ?: 0f) < 1e-3f) return emptyList()
+        val thr = threshold(w)
+        val floor = percentile(w, 0.1f)
+        val all = starts(w, thr).filter { it + MIN_WIN * 4 / 5 <= w.size }.mapNotNull { b ->
+            val e = endOf(w, thr, b)
+            if (e - b < MIN_WIN * 4 / 5) null else Piece(b, e, score(pk, w, thr, b, e, floor))
+        }.sortedByDescending { it.score }
+        val gap = (gapSec * 50).toInt()
+        val out = ArrayList<Piece>()
+        for (p in all) {
+            if (out.size >= n) break
+            if (out.all { q -> p.e + gap <= q.s || q.e + gap <= p.s }) out.add(p)
+        }
+        return out
+    }
+
+    /** A piece cut out of the recording (24 kHz) made a voice: long pauses shortened, levelled. */
+    fun finish(clip: FloatArray): FloatArray {
+        val c = clean(clip)
+        if (c.size < RATE * 3) throw Failure("нужно хотя бы 3 секунды чистой речи")
+        return level(c)
     }
 
     /** Speech at −20 dBFS (RMS of its loud windows), peaks no higher than −1 dB; 10 ms fades. */

@@ -1623,6 +1623,37 @@ private fun VoiceCheckDialog(name: String, onClose: () -> Unit) {
                     Text("• $n", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(top = 6.dp))
                 }
+                // 1.84: лучшие куски всей записи — выбрать на слух
+                val variants = remember(name) { vi.variantsOf(name) }
+                var chosen by remember(name) { mutableStateOf(vi.chosenVariant(name)) }
+                if (variants.size > 1) {
+                    Text(stringResource(AppR.string.voice_variants_title), style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 12.dp))
+                    for ((i, at) in variants.withIndex()) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) {
+                                busy = true; error = null
+                                scope.launch {
+                                    try {
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vi.chooseVariant(context, name, i) }
+                                        chosen = i
+                                        if (engine == assets.ENGINE_SHTORM) play()
+                                    } catch (e: Exception) {
+                                        error = context.getString(AppR.string.voice_import_failed, e.message ?: "?")
+                                    }
+                                    busy = false
+                                }
+                            }.padding(vertical = 2.dp)) {
+                            RadioButton(selected = chosen == i, onClick = null, enabled = !busy)
+                            val mm = (at / 60).toInt(); val ss = (at % 60).toInt()
+                            Text(stringResource(if (i == 0) AppR.string.voice_variant_best else AppR.string.voice_variant_n,
+                                i + 1, "%d:%02d".format(mm, ss)), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                var tips by remember { mutableStateOf(false) }
+                TextButton(onClick = { tips = !tips }) { Text(stringResource(AppR.string.voice_tips_title)) }
+                if (tips) Text(stringResource(AppR.string.voice_tips_text), style = MaterialTheme.typography.bodySmall)
                 if (vi.canRecut(name)) {
                     Text(stringResource(AppR.string.voice_check_part), style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 12.dp))
