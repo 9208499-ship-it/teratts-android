@@ -1481,8 +1481,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         // a line whose speaker is unknown is still a line: never the narrator's voice
         // The narrator's voice (by default the main voice — often the same as the male
         // lines' one, ru_m5) belongs to the narrator and the hero. Other characters
-        // used to get it too: a man without his own voice ("Ньютон", the 7th by lines in
-        // «Неучтённый») spoke exactly like the hero. Now they get another voice of their gender.
+        // used to get it too: a man without his own voice ("Нестор", the 7th by lines in
+        // одной из книг) spoke exactly like the hero. Now they get another voice of their gender.
         val narratorFile = java.io.File(narratorStyle).name
         fun notNarrator(style: String, female: Boolean): String =
             if (!rolesOn || java.io.File(style).name != narratorFile) style
@@ -1565,7 +1565,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         if (narratorStyle != narratorStyle0 || chapterStyle != narratorStyle)
             Log.i(TAG, "roles: told in the first person — narration in ${java.io.File(chapterStyle).name} (narrator ${java.io.File(narratorStyle0).name})")
         // The hero speaks in the narrator's voice — unless the line is plainly the other sex's: a
-        // book told by several people ("Неучтённый‑3": a chapter told by a grandmother) read
+        // book told by several people ("одной из книг": a chapter told by a grandmother) read
         // her lines in the man's narrator voice
         val chapterFile = java.io.File(chapterStyle).name
         val narratorMale = com.brahmadeo.supertonic.tts.utils.CharacterVoices.isMaleVoice(chapterFile)
@@ -1596,7 +1596,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 }
                 // a character's own voice — unless it was given by the app and is of the other sex than
                 // this line plainly is (as for the hero above): the voice given once by a guess outvoted
-                // a woman's line found right (Астра, 11.2026); one chosen by hand always stays
+                // a woman's line found right (тест, 11.2026); one chosen by hand always stays
                 else pc.speaker?.let { sp ->
                     charVoice[sp]?.takeIf { v ->
                         sp in charManual || java.io.File(v).name.let { f ->

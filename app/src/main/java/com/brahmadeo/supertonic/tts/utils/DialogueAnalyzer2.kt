@@ -28,7 +28,7 @@ object DialogueAnalyzer2 {
     /** A speaking character: canonical name, gender, how many lines, suggested speed. */
     data class Character(val name: String, val role: Role, val lines: Int, val speed: Float, val traits: List<String>)
 
-    /** [aliases]: names found to be one person ("Сноук" → "Лорк", the hero's own name → [HERO]). */
+    /** [aliases]: names found to be one person ("Борис" → "Олег", the hero's own name → [HERO]). */
     class Result(val spans: List<Span>, val characters: List<Character>, val aliases: Map<String, String> = emptyMap())
 
     /** A line as the rules saw it (for the role model): its paragraph, speech and author words; [kind] 0 — no
@@ -206,7 +206,7 @@ object DialogueAnalyzer2 {
                 forms += if (female == true) listOf(st + "и", st + "ью") else listOf(st + "я", st + "ю", st + "ем", st + "е")
             }
             n.last() !in vowels -> {
-                // fleeting vowel: Павел → Павла, Ленивец → Ленивца («Где-то там…»: "Ленивца" was a character of its own)
+                // fleeting vowel: Павел → Павла, Кот → Кота («Где-то там…»: "Кота" was a character of its own)
                 val stems = linkedSetOf(n)
                 if (n.length > 4 && Regex(".*[^аеиоуыэюя](ел|ек|ок|ец)$").matches(n)) stems += n.dropLast(2) + n.last()
                 for (st in stems) forms += listOf(st + "а", st + "у", st + (if (st.last() in "цжшчщ") "ем" else "ом"), st + "е")
@@ -224,25 +224,25 @@ object DialogueAnalyzer2 {
     private val dashes = setOf('—', '–', '-', '―')
     // a dash between the speech and the author's words; a space left out is forgiven for the long
     // dashes — "— Я вернусь,— сказала она", "— Я вернусь, —сказала она" (both went to one voice,
-    // the remark with the line, Астра 11.2026); a hyphen needs both spaces («кто-то» is one word)
+    // the remark with the line, тест 11.2026); a hyphen needs both spaces («кто-то» is one word)
     private val SPACED_DASH = Regex("""[\s\u00A0\u202F][—–―-][\s\u00A0\u202F]|(?<=[,.!?…])[—–―][\s\u00A0\u202F]?|[\s\u00A0\u202F][—–―](?=\p{Ll})""")
     /** A dash opening a line inside a paragraph: after ":" or the end of a sentence, before a capital or a quote. */
     private val INNER_DASH_LINE = Regex("""(?<=[:.!?…])[\s\u00A0\u202F]+[—–―][\s\u00A0\u202F]+(?=[«"„“\p{Lu}])""")
     private val WORD = Regex("""\d+[‑-][а-яё]+|[А-Яа-яЁё]+""")
-    /** After a speech verb, the one spoken to: "сказал я Ленивцу", "ответила ему Маше", "обратился к Глену". */
+    /** After a speech verb, the one spoken to: "сказал я Коту", "ответила ему Маше", "обратился к Глебу". */
     private val TO_WHOM = Regex("""(?:[Сс]казал|[Оо]тветил|[Сс]просил|[Бб]росил|[Кк]рикнул|[Пп]рошептал|[Шш]епнул|[Пп]редложил|[Оо]братил(?:ся|ась))(?:а|и)?\s+(?:я\s+|он\s+|она\s+|мы\s+)?(?:к\s+)?([А-ЯЁ][а-яё]+)""")
     /** "начал свой рассказ", "стала рассказывать": the speaker's next line is the story going on. */
     private val STORY_START = Regex("""(?iu)(?:начал[аи]?|продолжил[аи]?)\s+(?:сво[йёю]\s+)?(?:рассказ|повествование|историю)|(?:стал[аи]?|начал[аи]?)\s+рассказывать""")
-    /** «…» introduced as someone's thought or voice: "мысль выглянувшего Ленивца:", "голос Глена:". */
+    /** «…» introduced as someone's thought or voice: "мысль выглянувшего Кота:", "голос Глеба:". */
     private val THOUGHT_OF = Regex("""(?:[Мм]ысл[ьи]|[Гг]олос|[Сс]лова|[Оо]твет|[Вв]опрос)(?:\s+[а-яё\-]+){0,8}\s+([А-ЯЁ][а-яё]+)\s*:\s*$""")
     /** Titles that stand before a name ("начальник Рафт"): such a speaker is that person in the chapter. */
     private val TITLES = setOf("начальник", "командир", "капитан", "ректор", "маг", "страж", "стражник", "лейтенант", "генерал",
         "сержант", "офицер", "профессор", "доктор", "учитель", "мастер", "старейшина", "вождь", "король", "королева", "князь",
         "княгиня", "граф", "графиня", "барон", "баронесса", "лорд", "леди", "господин", "госпожа", "майор", "полковник", "адмирал",
         "мистер", "миссис", "мисс", "сэр", "мсье", "месье", "мадам", "мадемуазель", "фрау", "герр", "пан", "пани", "синьор", "синьора")
-    /** A speaker telling his name: «Зовут меня Лениавес», «меня зовут Глен», «моё имя — Рох». */
+    /** A speaker telling his name: «Зовут меня Котофей», «меня зовут Глеб», «моё имя — Рох». */
     private val SELF_NAME = Regex("""(?iu:меня\s+зовут|зовут\s+меня|мо[её]\s+имя|имя\s+мо[её])\s*[-–—:,]?\s*([А-ЯЁ][а-яё]+)""")
-    /** «Я — Глен» at the start of a line (only a name already known counts). */
+    /** «Я — Глеб» at the start of a line (only a name already known counts). */
     private val SELF_I_AM = Regex("""^\s*[-–—]?\s*(?:Я|я)\s*[-–—]\s*([А-ЯЁ][а-яё]+)""")
 
     /** First-person narration: "— … — уточнил я". The hero speaks in the narrator's voice. */
@@ -448,7 +448,7 @@ object DialogueAnalyzer2 {
     fun analyze(text: String, prior: Prior? = null): Result {
         val proper = MID_CAPS.findAll(text).map { normHyphen(it.value) }.toHashSet()
         properTL.set(proper)
-        // stems of those names: "Анита" seen only at sentence starts, but "Аните", "Аниту" inside them
+        // stems of those names: "Анна" seen only at sentence starts, but "Анне", "Анну" inside them
         stemTL.set(proper.filter { it.length >= 4 }.flatMap { listOf(it.dropLast(1), it.dropLast(2)) }.toHashSet())
         // the book's own speaker nouns: found in this text, and the whole book's (a chapter may show
         // «ответил корнол» once — the book shows it forty times)
@@ -554,9 +554,9 @@ object DialogueAnalyzer2 {
             val c = nameVotes.getOrPut(n) { IntArray(2) }
             if (g == G.M) c[0]++ else c[1]++
         }
-        // ...and from the narration: "Капитан Рокута протянул…", "Анита посмотрела…" — the name
-        // just before its verb, and a title before a name ("капитан Рокута" is a man though
-        // "-а" names are mostly women's). Without this a man named Рокута got a woman's voice.
+        // ...and from the narration: "Капитан Никита протянул…", "Анна посмотрела…" — the name
+        // just before its verb, and a title before a name ("капитан Никита" is a man though
+        // "-а" names are mostly women's). Without this a man named Никита got a woman's voice.
         for (p in parsed) {
             val ws = words(text, p.start, p.end)
             for (i in ws.indices) {
@@ -573,7 +573,7 @@ object DialogueAnalyzer2 {
                     in maleTitles -> c[0] += 2
                     in femaleTitles -> c[1] += 2
                 }
-                // the verb right after the name (one adverb may stand between: "Анита тихо сказала")
+                // the verb right after the name (one adverb may stand between: "Анна тихо сказала")
                 val g = pastGender(ws.getOrNull(i + 1) ?: "", false) ?: pastGender(ws.getOrNull(i + 2) ?: "", false)
                 if (g == G.M) c[0]++ else if (g == G.F) c[1]++
             }
@@ -599,7 +599,7 @@ object DialogueAnalyzer2 {
         fun canon(w: String): String? = nameOf[normHyphen(w).lowercase().replace('ё', 'е')]
         val heroNames = HashSet<String>()              // the hero's own name, if the others use it
         val aliasOut = LinkedHashMap<String, String>() // merges found here (Result.aliases)
-        // a case form other than the name itself ("Лорка", "Аггиусу"): never the subject
+        // a case form other than the name itself ("Олега", "Августу"): never the subject
         fun oblique(w: String): Boolean {
             val c = canon(w) ?: return false
             val lw = normHyphen(w).lowercase().replace('ё', 'е')
@@ -644,7 +644,7 @@ object DialogueAnalyzer2 {
                     (isProper(it) || it.lowercase() in diminutives || diminutives.values.any { v -> it.lowercase() in v })
             }
         }
-        /** "сказал я Ленивцу:", "обратился к Глену:" — the one spoken to, named after the speech verb. */
+        /** "сказал я Коту:", "обратился к Глебу:" — the one spoken to, named after the speech verb. */
         fun toWhom(par: String): String? {
             for (m in TO_WHOM.findAll(par)) {
                 val w = m.groupValues[1]
@@ -668,7 +668,7 @@ object DialogueAnalyzer2 {
             }
             for (w in authorWords) {
                 val c = canon(w) ?: continue
-                // "откуда он про этого Скарфа знает" — the hero's name in the author words is not "to him"
+                // "откуда он про этого Фрола знает" — the hero's name in the author words is not "to him"
                 if (c == HERO) continue
                 if (oblique(w)) return c   // an oblique form ("сказал Петру"; the hero's name in the nominative is not one)
             }
@@ -702,7 +702,7 @@ object DialogueAnalyzer2 {
         var pendingQuoteSpeaker: String? = null        // set by "В голове прозвучало:" for the next «…»
         var pendingFromIntro = false                   // true only for an introduction ending with ":"
         var lastAddressee: String? = null              // who the previous line spoke to — likely answers next
-        var introAddr: String? = null                  // "…и сказал Ленивцу:" — the one the next line is said to
+        var introAddr: String? = null                  // "…и сказал Коту:" — the one the next line is said to
         var goOnNext: String? = null                   // "…и начал свой рассказ." — who speaks on in the next line
         var heroAttributed = 0                         // "сказал я": the book is told in the first person
         var systemSeen = false
@@ -723,7 +723,7 @@ object DialogueAnalyzer2 {
 
         // The hero's own name. In a first-person book the others call the hero by name
         // ("— Алексей, …" — "— Да, — ответил я"); as a character of his own that name got a
-        // voice other than the narrator's, so the hero spoke in two voices («Неучтённый‑3»).
+        // voice other than the narrator's, so the hero spoke in two voices (одной из книг).
         run {
             val heroTags = parsed.count { q -> !q.quoted && q.speech.isNotEmpty() &&
                 authorPieces(text, q).any { (a, b) -> hintAt(words(text, a, b)).hero } }
@@ -736,8 +736,8 @@ object DialogueAnalyzer2 {
                     val body = q.speech.joinToString(" ") { (a, b, _) -> text.substring(a, b) }
                     val addr = addresseeIn(body, emptyList()) ?: continue
                     if (!addr.first().isUpperCase() || addr == SYSTEM) continue
-                    // "— Скажите, мистер Астлей, … — сказал я": the hero speaks to him — he is not the hero
-                    // («Игрок»: Астлей was taken for the hero's own name and spoke in the narrator's voice)
+                    // "— Скажите, мистер Эдвард, … — сказал я": the hero speaks to him — he is not the hero
+                    // («Игрок»: Эдвард was taken for the hero's own name and spoke in the narrator's voice)
                     val own = explicitAt(i)
                     // (but "— Андрей, — представился я": a name alone is the hero telling his own name)
                     if (own == HERO) { if (WORD.findAll(body).count() > 2) notHero[addr] = (notHero[addr] ?: 0) + 1; continue }
@@ -751,7 +751,7 @@ object DialogueAnalyzer2 {
                 for ((n, c) in toHero) if (c >= 2 && c >= 2 * (toSelf[n] ?: 0) + 1 && !((notHero[n] ?: 0) >= 2 && (notHero[n] ?: 0) * 2 >= c)) heroNames.add(n)
             }
             prior?.aliases?.forEach { (from, to) -> if (to == HERO) heroNames.add(from) }
-            // his surname too: "Алексей Скарф" — "господин Скарф" is the hero as well
+            // his surname too: "Алексей Фрол" — "господин Фрол" is the hero as well
             if (heroNames.isNotEmpty()) {
                 val more = HashSet<String>()
                 for (n in heroNames) Regex("""(?<![А-Яа-яЁё])""" + Regex.escape(n) + """\s+(\p{Lu}[\p{Ll}]{2,})(?![А-Яа-яЁё])""").findAll(text).forEach { m ->
@@ -773,7 +773,7 @@ object DialogueAnalyzer2 {
                 // narration: remember who was mentioned; a long passage ends the exchange
                 for (w in words(text, p.start, p.end)) {
                     val n = canon(w) ?: continue
-                    // "Алексей подошёл к ней … — Леита, …? — спросил он": the hero, by his name
+                    // "Алексей подошёл к ней … — Лиза, …? — спросил он": the hero, by his name
                     if (n == HERO) { if (!oblique(w)) lastMentioned[heroGender ?: G.M] = HERO; continue }
                     val g = nameGender[n] ?: continue
                     lastMentioned[g] = n
@@ -782,7 +782,7 @@ object DialogueAnalyzer2 {
                 pendingQuoteSpeaker = introSpeaker(text.substring(p.start, p.end))
                 pendingFromIntro = pendingQuoteSpeaker != null
                 introHint = if (pendingQuoteSpeaker == null) speakerIntro(text.substring(p.start, p.end), ::oblique, ::wordGender) else null
-                // "…и сказал Ленивцу:" — the one spoken to (he answers the line that follows)
+                // "…и сказал Коту:" — the one spoken to (he answers the line that follows)
                 introAddr = if (text.substring(p.start, p.end).trimEnd().endsWith(":")) toWhom(text.substring(p.start, p.end)) else null
                 // first person outside quoted thoughts (another character's «мне…» is not the narrator)
                 if (firstPersonSingular.containsMatchIn(text.substring(p.start, p.end).replace(Regex("""«[^»]*»|"[^"]*"|„[^“]*“"""), " ")) ||
@@ -812,8 +812,8 @@ object DialogueAnalyzer2 {
                 (authors.isEmpty() && introHint != null)
             introHint = null
             beatHint = null
-            // "После чего Аггиус встал… и задал свой вопрос:" before a line whose own author words name
-            // nobody ("— …? — и, увидев пожимающего плечами Лорка, продолжил, — …")
+            // "После чего Август встал… и задал свой вопрос:" before a line whose own author words name
+            // nobody ("— …? — и, увидев пожимающего плечами Олега, продолжил, — …")
             val introSubject = introBefore?.takeIf { it.name != null || it.noun != null }
             val h = if (ownHint != null && introSubject != null && ownHint.name == null && ownHint.noun == null && !ownHint.hero && ownHint.pronoun == null)
                 introSubject else ownHint ?: fromIntro
@@ -840,7 +840,7 @@ object DialogueAnalyzer2 {
                 addresseeIn(speechText, authors.flatMap { (a, b) -> words(text, a, b) })
                     ?: (if (authors.isEmpty()) introAddrBefore else null)
             } else null
-            var thoughtOwner: String? = null   // "мысль … Ленивца:" — named in the oblique case, yet the speaker
+            var thoughtOwner: String? = null   // "мысль … Кота:" — named in the oblique case, yet the speaker
             if (forced != null) {
                 speaker = if (forced == FORCE_UNKNOWN) null else forced
                 gender = genderOf(speaker)
@@ -849,19 +849,19 @@ object DialogueAnalyzer2 {
                 // previous one ("В голове прозвучало:"), or recognisable by its content
                 val intro = authors.firstOrNull()?.let { (a, b) -> introSpeaker(text.substring(a, b)) }
                 val bySubject = h?.let { it.name ?: it.noun ?: if (it.hero) HERO else null }
-                // "пришла мысль выглянувшего из-за ноги Ленивца: «Хорошая еда»" — whose thought it is
+                // "пришла мысль выглянувшего из-за ноги Кота: «Хорошая еда»" — whose thought it is
                 val thoughtOf = authors.firstOrNull()?.let { (a, b) ->
                     THOUGHT_OF.find(text.substring(a, b))?.groupValues?.get(1)?.let { w -> canon(w)?.takeIf { it != HERO && oblique(w) } }
                 }
                 thoughtOwner = thoughtOf
-                // a name as the subject ("— рапортовала Леита … в голосе …") is stronger than "a voice"
+                // a name as the subject ("— рапортовала Лиза … в голосе …") is stronger than "a voice"
                 speaker = h?.name?.let { canon(it) ?: it }?.takeIf { authors.isNotEmpty() } ?: intro ?: thoughtOf ?: bySubject
                 if (speaker == null && authors.isEmpty() && fromIntro == null) {
                     val body = p.speech.joinToString(" ") { (a, b, _) -> text.substring(a, b) }
                     speaker = when {
                         // introduced right before ("я задал вопрос:", "В голове прозвучало:")
                         pendingFromIntro && pendingQuoteSpeaker != null -> pendingQuoteSpeaker
-                        // «Сеть, Магик, озвучьте…» is said TO them: in a first-person book, by the hero
+                        // «Сеть, Маг, озвучьте…» is said TO them: in a first-person book, by the hero
                         !third && addresseeIn(body, emptyList()) != null -> HERO
                         !third && firstPersonSingular.containsMatchIn(body) -> HERO     // the hero thinking: narrator's voice
                         // «Да». «Да». — both voices answered the same
@@ -944,7 +944,7 @@ object DialogueAnalyzer2 {
                         // (only after a whole line: between two parts of one line it says nothing of who)
                         val goesOn = p.speech.size == 1 &&
                             authors.any { (a, b) -> words(text, a, b).take(6).any { w -> continueStems.any { w.lowercase().startsWith(it) } } }
-                        // the one just spoken to answers ("— Ньютон, что ты выяснил? / — Да, Алексей, …, — перешёл на официальный тон")
+                        // the one just spoken to answers ("— Нестор, что ты выяснил? / — Да, Алексей, …, — перешёл на официальный тон")
                         val askedFits = lastAddressee?.takeIf { it != prev && it != HERO && (genderOf(it) == null || genderOf(it) == gender) }
                         speaker = when {
                             // "…кивнул он и начал свой рассказ. / — Ну, … — Он немного помолчал." — his story goes on
@@ -975,7 +975,7 @@ object DialogueAnalyzer2 {
                 if (speaker != null) {
                     // his story goes on (set just above)
                 } else if (addressee != null && addressee != HERO && heroNear && !replyToHero && (asked == null || pi - lastSpeechPi > 1)) {
-                    // a first-person book, the hero in the scene: "— Ньютон, что ты выяснил?",
+                    // a first-person book, the hero in the scene: "— Нестор, что ты выяснил?",
                     // "— Ника, уведомляй меня" — the hero calls on someone (it went to whoever
                     // spoke before: a woman's voice for the hero's orders)
                     speaker = HERO
@@ -988,7 +988,7 @@ object DialogueAnalyzer2 {
                     val distinct = run.distinct()
                     if (distinct.size >= 2 && run.size >= 2) {
                         // the one before the last speaker — not the last one again when they
-                        // spoke twice running (Лорк, Лорк → Аггиус, not Лорк for ever)
+                        // spoke twice running (Олег, Олег → Август, not Олег for ever)
                         // (straight after a line; after narration the same one may go on: "— …, — сказал искин.
                         // Если бы у искина было чувство удивления… — Работы проводились параллельно…")
                         speaker = if (pi - lastSpeechPi == 1) run.lastOrNull { it != run.last() } else run[run.size - 2]
@@ -1032,7 +1032,7 @@ object DialogueAnalyzer2 {
                 }
             }
             // a bare line nobody could be named for: in a talk of a man and a woman they take
-            // turns ("— Вы кто? — спросил он." / «Я по объявлению», — ответила Анита. / "— Понятно…"
+            // turns ("— Вы кто? — спросил он." / «Я по объявлению», — ответила Анна. / "— Понятно…"
             // is his, not the book's main character's)
             if (forced == null && speaker == null && gender == null && (authors.isEmpty() || h == null) && !p.quoted && fromIntro == null) {
                 val n = genderRun.size
@@ -1049,13 +1049,13 @@ object DialogueAnalyzer2 {
                     gender = expectG
                 } else if (speaker == null && gender == null) gender = expectG
             }
-            // a guessed speaker named in the line itself ("— План такой: Леита и Рахута завтра…")
+            // a guessed speaker named in the line itself ("— План такой: Лиза и Рахута завтра…")
             // is not the one saying it
             if (forced == null && !attributed && !p.quoted && speaker != null && speaker != HERO && speaker != SYSTEM &&
                 !samePerson(addressee, speaker) &&
                 // (the first part of the paragraph: "— Список будет через минуту. — … — Ника, чей голос…?" names her in the hero's part)
                 WORD.findAll(text.substring(p.speech[0].first, p.speech[0].second)).any { canon(it.value) == speaker } &&
-                // "…лейтенант … — Рек Згимешь", "меня зовут Рек": introducing oneself
+                // "…лейтенант … — Ник Стрельцов", "меня зовут Рек": introducing oneself
                 !Regex("""(?iu)(зовут|представ|[—–-]\s*\p{Lu})""").containsMatchIn(speechText)) {
                 speaker = (if (heroNear) HERO else null) ?: run.lastOrNull { it != speaker && it != run.lastOrNull() }
                 gender = null
@@ -1122,7 +1122,7 @@ object DialogueAnalyzer2 {
             }
             // one paragraph, two turns, each with its own remark: "— Ты готова? — спросил он. — Да, —
             // сказала она." — «Да» took his voice: the paragraph's one sex was given to every line in it
-            // (Астра, 11.2026). A new turn begins where the author's words close a sentence before the
+            // (тест, 11.2026). A new turn begins where the author's words close a sentence before the
             // next line («…спросил он. — Да»); "— Я вернусь, — сказала она, — завтра" stays one turn.
             // A later turn whose remark says the other sex gets that sex (and who of it is in the talk).
             if (forced == null && !p.quoted && p.speech.size >= 2 && spans.size == p.pieces.size) {
@@ -1157,11 +1157,11 @@ object DialogueAnalyzer2 {
                        ownHint.name != null -> 4; ownHint.noun != null -> 3; ownHint.hero -> 2; ownHint.pronoun != null -> 1; else -> 0 },
                 p.quoted, speaker))
             out.addAll(spans)
-            // "— Задачу принял, — уведомил Декстер. А вслед за ним отчитался и Ньютон:" — the next line is Ньютон's
+            // "— Задачу принял, — уведомил Декстер. А вслед за ним отчитался и Нестор:" — the next line is Нестор's
             if (!p.quoted && authors.isNotEmpty() && text.substring(p.start, p.end).trimEnd().endsWith(":"))
                 introHint = speakerIntro(text.substring(authors.last().first, authors.last().second), ::oblique, ::wordGender)
             // …and to whom the next line is said (after a «thought» too: "«Параноики живут дольше», – усмехнулся я
-            // и сказал Ленивцу:" — the next line is said to Ленивец, his answer after it is his)
+            // и сказал Коту:" — the next line is said to Кот, his answer after it is his)
             if (authors.isNotEmpty() && text.substring(p.start, p.end).trimEnd().endsWith(":"))
                 introAddr = toWhom(text.substring(authors.last().first, authors.last().second))
             // "— …, — кивнул он и начал свой рассказ." — the next line is his story going on
@@ -1195,7 +1195,7 @@ object DialogueAnalyzer2 {
         }
 
         // One person, one name: the case forms the attribution picked up ("помоги Нике" →
-        // "Нике", "голос Леиты", "словах Магика") join the name they are forms of — as separate
+        // "Нике", "голос Лизы", "словах Мага") join the name they are forms of — as separate
         // "characters" they got a voice of the wrong gender. Capitalised ordinary words that
         // are never capitalised inside a sentence ("Пока", "Нужно", "Задав", "Великими") are no
         // one at all: their lines become lines of an unknown speaker.
@@ -1252,15 +1252,15 @@ object DialogueAnalyzer2 {
             }
         }
 
-        // One person, one name, part 2: first name and surname ("Лорк Сноук", "Ниин Мак" — the
-        // text says "Лорк" here and "Сноук" there) and a short form of a long name ("Йон" —
+        // One person, one name, part 2: first name and surname ("Олег Борис", "Ниин Мак" — the
+        // text says "Олег" here and "Борис" there) and a short form of a long name ("Йон" —
         // "Йонилаудиус"); and the whole book's merges for a chapter that does not show them.
         // As two characters they got two voices: one man speaking in two voices.
         run {
             val merge = LinkedHashMap<String, String>()
             prior?.aliases?.forEach { (from, to) -> if (to != HERO && from in lineCount) merge[from] = to }
-            // one who tells his name: «Зовут меня Лениавес Рыжий», said by the one the hero calls
-            // Ленивец — one creature under two names, read in two voices («Где-то там…», tolyos).
+            // one who tells his name: «Зовут меня Котофей Рыжий», said by the one the hero calls
+            // Кот — one creature under two names, read in two voices («Где-то там…», tolyos).
             // Kept for the whole book (the name he was called by speaks on in later chapters).
             val introduced = LinkedHashMap<String, String>()
             for (sp in out) {
@@ -1278,7 +1278,7 @@ object DialogueAnalyzer2 {
             // a title with a name after it ("начальник Рафт"): one person in this chapter, when it is
             // the only name the title stands with here (only here: "командир" is another man elsewhere)
             val local = HashSet<String>()
-            // (titles only, not kin: "мать Леиты" is her mother; the title and the name in the same case:
+            // (titles only, not kin: "мать Лизы" is her mother; the title and the name in the same case:
             // "начальник Рафт", "начальника Рафта" — "начальник Флика" is Флик's chief)
             for (t in lineCount.keys.filter { it in TITLES }) {
                 val names = Regex("(?<![А-Яа-яЁё])" + Regex.escape(t) + "([а-яё]{0,3})\\s+([А-ЯЁ][а-яё]+)", RegexOption.IGNORE_CASE)
@@ -1288,9 +1288,9 @@ object DialogueAnalyzer2 {
                 if (to !in lineCount || (genderOf(t) != null && genderOf(to) != null && genderOf(t) != genderOf(to))) continue
                 merge[t] = to; local += t
             }
-            // a kind of creature and its name: «корнол» is Лениавес («Город древних», tolyos). Only the
+            // a kind of creature and its name: «корнол» is Котофей («Город древних», tolyos). Only the
             // book's own nouns (not «девушка», «старик»: other people in other chapters), and only one
-            // name: the text says it («к корнолу, назвавшемуся Лениавесом»), or it is nearly always
+            // name: the text says it («к корнолу, назвавшемуся Котофейом»), or it is nearly always
             // that name around the noun — of the same sex, and never «корнол и Эрея» (those are two)
             val ownNouns = ownNounsTL.get() ?: emptySet()
             val nounSpeakers = lineCount.keys.filter { it in ownNouns && it !in merge }
@@ -1379,18 +1379,18 @@ object DialogueAnalyzer2 {
             // a family's surname («Элизабет Беннет», «Джейн Беннет», «миссис Беннет»; «Алексей Турбин», «Николка
             // Турбин»): it is not one person's other name — merged, a whole family spoke in one voice
             val family = HashSet(familyTL.get() ?: emptySet<String>())
-            // (first names only: «Профессор Лэнгдон», «Капитан …» are titles of the one man)
+            // (first names only: «Профессор Смит», «Капитан …» are titles of the one man)
             // a common noun too («Посол Нагель» — «посол» stands in the text in small letters): no first name
             val lowerWords = HashMap<String, Int>()
             val wanted = people.map { it.lowercase() }.toHashSet()
             run { val m = cyr.toPattern().matcher(text); while (m.find()) { val v = m.group(); if (v[0].isLowerCase() && v in wanted) lowerWords.merge(v, 1, Int::plus) } }
             fun titleWord(w: String) = w.lowercase().let { it in speakerNouns || it in maleTitles || it in femaleTitles || it in TITLES || it in HONOR ||
                 (lowerWords[it] ?: 0) >= 2 }
-            // two first names, each seen twice with the surname («Соломон Лэнгдон» once is no family)
+            // two first names, each seen twice with the surname («Соломон Смит» once is no family)
             for (b in people) if (b !in family && people.count { a -> a != b && !titleWord(a) && pairCount(a, b) >= 2 } >= 2) family += b
             for (a in people) for (b in people) {
                 if (a == b || a in merge || b in merge) continue
-                // "Лорк Сноук", "Лев Николаевич Мышкин" (a patronymic between the name and the surname)
+                // "Олег Борис", "Лев Николаевич Мышкин" (a patronymic between the name and the surname)
                 val pair = b !in family && hasPair(a, b)
                 val short = b.startsWith(a) && b.length >= a.length + 4 && genderOf(a) == genderOf(b)
                 // "Саша" and "Александр" (when the text does not say they are of different sex)
@@ -1431,9 +1431,9 @@ object DialogueAnalyzer2 {
         // Two people talking: a line nobody was found for is the one whose turn it is. In a run of
         // dash lines between the same two people the turns alternate, and the lines that are known
         // (on either side — the first line of a talk is often named only by the reply: "— …
-        // — поторопил Аггиус Лорка") say whose turn each one is. A line calling one of them by name
+        // — поторопил Август Олега") say whose turn each one is. A line calling one of them by name
         // is the other's. Only gaps are filled, a known speaker is never changed, and a talk whose
-        // known lines do not alternate is left as it is. (Неучтённый‑3: «— А знаешь, Лорк, …» and
+        // known lines do not alternate is left as it is. (одной из книг: «— А знаешь, Олег, …» and
         // the line after it were read in the common voice — one man speaking in two voices.)
         run {
             val starts = IntArray(paragraphs.size) { paragraphs[it].first }
@@ -1502,7 +1502,7 @@ object DialogueAnalyzer2 {
                         ?.let { turnSpans[block[it]]!!.firstOrNull()?.let { i -> out[i].role } } else null
                     val candG = if (cand == HERO) when (heroRole) { Role.MALE -> G.M; Role.FEMALE -> G.F; else -> null } else genderOf(cand)
                     if (lineG != null && candG != null && lineG != candG) continue
-                    // "— Лорк, …", "— Сноук, …" (his other name): not his own line
+                    // "— Олег, …", "— Борис, …" (his other name): not his own line
                     val (pa, pb) = paragraphs[block[t]]
                     val callsCand = WORD.findAll(text.substring(pa, pb)).any { m ->
                         val c = canon(m.value) ?: m.value
@@ -1714,7 +1714,7 @@ object DialogueAnalyzer2 {
         return b2 in prepositions && adjEndings.any { b1.endsWith(it) }
     }
 
-    /** A name the text uses in another case form inside sentences ("Анита" ← "Аните"). */
+    /** A name the text uses in another case form inside sentences ("Анна" ← "Анне"). */
     private fun properByStem(w: String): Boolean {
         if (w.length < 4) return false
         val st = stemTL.get() ?: return false
@@ -1751,7 +1751,7 @@ object DialogueAnalyzer2 {
             .replace(Regex("""в голову пришл[а-яё]*|пришл[а-яё]* (?:ей |ему |мне )?в голову|(?:на ум )?пришл[а-яё]* на ум"""), " ")
         // "я задал вопрос:", "отдал мысленный приказ:" — the hero speaks or thinks (not "я услышал:")
         val ws0 = WORD.findAll(lastSentence).map { it.value }.toList()
-        // "Анита от неожиданности ответила первое, что пришло в голову:" — a person answers aloud
+        // "Анна от неожиданности ответила первое, что пришло в голову:" — a person answers aloud
         // (a name as the first word was not seen as "someone named", and the line went to the hero
         // or to the voice in the head)
         val subj = hint(ws0.map { normHyphen(it) })
@@ -1795,7 +1795,7 @@ object DialogueAnalyzer2 {
         // speaks (the line went to her voice, though it says «я лично знаком»)
         val lowLast = last.lowercase()
         if (ws.any { it.lowercase() in FIRST_PERSON } && speechStems.none { lowLast.contains(it) }) return null
-        // the last clause first: "Магик не ответил…, и Сеть на этот счёт выдала свой комментарий:"
+        // the last clause first: "Маг не ответил…, и Сеть на этот счёт выдала свой комментарий:"
         val lastClause = last.split(Regex(""",\s+(?:и|а|но)\s+|;\s+""")).last()
         if (lastClause.length < last.length) {
             val cw = WORD.findAll(lastClause).map { normHyphen(it.value) }.toList()
@@ -1882,7 +1882,7 @@ object DialogueAnalyzer2 {
     /** The sex the author words give their speaker: their first past-tense verb («спросила она», «ответил Пётр»); for RoleModel (1.56). */
     fun remarkSex(author: String): Role? {
         val ws = WORD.findAll(author).map { it.value }.toList()
-        // «Тамару мой отказ расстроил»: her sex, not the verb's
+        // «Веру мой отказ расстроил»: her sex, not the verb's
         return when (experiencer(ws.take(16))?.verbGender ?: ws.withIndex().firstNotNullOfOrNull { (i, w) -> pastGender(w, i == 0) }) {
             G.M -> Role.MALE; G.F -> Role.FEMALE; null -> null
         }
@@ -2015,7 +2015,7 @@ object DialogueAnalyzer2 {
                      intro: Boolean = false): Hint {
         val head = ws.take(16)
         // the subject agrees with its verb: "продолжил … глава поселка, пока женщина покидала"
-        // is not the woman's line; "Лорка" (an oblique form: "увидев … Лорка, продолжил") is
+        // is not the woman's line; "Олега" (an oblique form: "увидев … Олега, продолжил") is
         // not who speaks
         fun fits(w: String, g: G?): Boolean {
             if (oblique(w)) return false
@@ -2026,8 +2026,8 @@ object DialogueAnalyzer2 {
         val voiceIdx = head.indexOfFirst { it.lowercase() == "голос" }
         val owner = if (voiceIdx >= 0) head.getOrNull(voiceIdx + 1) else null
         var firstVerbG: G? = null
-        // «один из бойцов Первого Легиона указал», «спросила одна из девушек»: someone of a group speaks,
-        // not «Легиона» (a capital word of the group's name) — only the sex is known (tolyos, 11.2026)
+        // «один из бойцов Первого Полка указал», «спросила одна из девушек»: someone of a group speaks,
+        // not «Полка» (a capital word of the group's name) — only the sex is known (tolyos, 11.2026)
         run {
             val v = head.withIndex().firstOrNull { (i, w) -> pastGender(w, i == 0) != null }?.index ?: -1
             val k = head.indices.firstOrNull { k -> head[k].lowercase().replace('ё', 'е') in ONE_OF &&
@@ -2049,7 +2049,7 @@ object DialogueAnalyzer2 {
         }
         // the speech verb's gender: another pair of the other sex is some other action
         // ("продолжил свою речь глава поселка, пока женщина покидала кабинет")
-        // author words after a line start with it ("— …, — успокоил я Ньютона. … Сеть предложила…");
+        // author words after a line start with it ("— …, — успокоил я Нестора. … Сеть предложила…");
         // an introduction ends with it ("Девушка, …из которой я не выбрался…, предложила:")
         val speechG = if (intro) ws.withIndex().lastOrNull { (i, w) -> pastGender(w, i == 0) != null }?.let { (i, w) -> pastGender(w, i == 0) }
             else head.withIndex().firstNotNullOfOrNull { (i, w) -> pastGender(w, i == 0) }
@@ -2060,7 +2060,7 @@ object DialogueAnalyzer2 {
             for (n in listOf(i + 1, i - 1)) {
                 val w = head.getOrNull(n) ?: continue
                 val lw = w.lowercase()
-                // "подняв глаза на Рокута, спросила", "через локальную сеть" — after a preposition
+                // "подняв глаза на Никита, спросила", "через локальную сеть" — after a preposition
                 // (an adjective may stand between) it is not who speaks
                 if (afterPreposition(head, n)) continue
                 when {
@@ -2075,15 +2075,15 @@ object DialogueAnalyzer2 {
                 }
             }
         }
-        // «кажется, Тамару мой отказ расстроил»: a name in another case before a verb whose subject is
+        // «кажется, Веру мой отказ расстроил»: a name in another case before a verb whose subject is
         // some thing («отказ») — the line is hers, and «расстроил» says nothing of her sex (tolyos, 11.2026)
         experiencer(head)?.let { return it }
         // the speech verb's sex when there is one ("…из которой я не выбрался…, предложила" is hers)
         val tagG = speechG ?: firstVerbG
         // no verb+subject pair: a name, then a role noun (the last one), then pronouns
         // the first word too ("— …? — Андрей хмурится"): isProper keeps out "Наконец", "Промаявшись"
-        // not after a preposition ("на Рокута"); the first word counts when a verb follows it
-        // ("Анита ещё раз посмотрела…", a name the text shows only at sentence starts)
+        // not after a preposition ("на Никита"); the first word counts when a verb follows it
+        // ("Анна ещё раз посмотрела…", a name the text shows only at sentence starts)
         head.withIndex().firstOrNull { (k, w) ->
             isNameWord(w) && head.getOrNull(k - 1)?.lowercase() !in prepositions && fits(w, tagG) && !possessor(head, k) &&
                 // "цитировать Гагарина": the object of a verb, not its subject
@@ -2105,8 +2105,8 @@ object DialogueAnalyzer2 {
     }
 
     /**
-     * «удивился заместитель герд Тамары», «сказал сын Петра»: a name in the genitive right after a noun is whose
-     * the speaker is, not who speaks (tolyos, 11.2026 — the line went to Тамара's female voice).
+     * «удивился заместитель мастер Веры», «сказал сын Петра»: a name in the genitive right after a noun is whose
+     * the speaker is, not who speaks (tolyos, 11.2026 — the line went to Вера's female voice).
      */
     private fun possessor(head: List<String>, k: Int): Boolean {
         val prev = head.getOrNull(k - 1) ?: return false
@@ -2122,7 +2122,7 @@ object DialogueAnalyzer2 {
         return noms.any { NameGender.known(it) }
     }
 
-    /** [hint]: «Тамару мой отказ расстроил», «Оле этот ответ не понравился» — the name's own form and sex. */
+    /** [hint]: «Веру мой отказ расстроил», «Оле этот ответ не понравился» — the name's own form and sex. */
     private fun experiencer(head: List<String>): Hint? {
         for (k in head.indices) {
             val w = head[k]
@@ -2132,7 +2132,7 @@ object DialogueAnalyzer2 {
             val noms = when (lw.last()) { 'у' -> listOf(stem + "а"); 'ю' -> listOf(stem + "я"); 'е' -> listOf(stem + "а", stem + "я"); else -> emptyList() }
             val nom = noms.firstOrNull { NameGender.known(it) && !NameGender.known(lw) } ?: continue
             val sex = when (NameGender.guess(nom)) { NameGender.G.M -> G.M; NameGender.G.F -> G.F; null -> continue }
-            // not the object of a verb or a preposition before it, not «я обнял Тамару»
+            // not the object of a verb or a preposition before it, not «я обнял Веру»
             val before = head.getOrNull(k - 1)?.lowercase()
             if (before != null && (before in prepositions || before == "я" || pastGender(before, k - 1 == 0) != null ||
                     before.endsWith("ть") || before.endsWith("ться"))) return null

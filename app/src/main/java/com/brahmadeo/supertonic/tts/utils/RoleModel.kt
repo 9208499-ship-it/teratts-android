@@ -684,7 +684,7 @@ object RoleModel {
             // named in the window — «незнакомая женщина» got a man's name and voice (1.56). A sex the rules took
             // from the turns of a talk is not held to: there the model is the surer one (94% against 68%).
             // (the remark is the author words after the speech — «— …, — окликнул он»; before it only an introduction,
-            // «Она сказала:». 1.56 took the first author words of the paragraph: «…Лэнгдона осенила мысль. — …, —
+            // «Она сказала:». 1.56 took the first author words of the paragraph: «…Смита осенила мысль. — …, —
             // окликнул он» gave a woman, and the model was not let mend the rules' «Кэтрин», 1.57)
             val firstSpeech = l.speech.firstOrNull()?.get(0) ?: 0
             val remark = l.authors.firstOrNull { it[0] >= firstSpeech }
@@ -723,9 +723,9 @@ object RoleModelGlue {
      * book's chapters while it is prepared).
      */
     /**
-     * A name's case form taken for a person of its own («Лэнгдона», «Майку», «Базаровым») made one with the
+     * A name's case form taken for a person of its own («Смита», «Майку», «Базаровым») made one with the
      * name: the rules of a chapter made such a «person» of a name in another case, and by its ending it got a
-     * woman's voice («Лэнгдона»), and the model a candidate of its own (1.57). [r] with them merged, and the
+     * woman's voice («Смита»), and the model a candidate of its own (1.57). [r] with them merged, and the
      * aliases with them.
      */
     private fun merged(r: DialogueAnalyzer2.Result, roster: BookRoster.Roster?, aliases: Map<String, String>):

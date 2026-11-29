@@ -4,7 +4,7 @@ import com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.Role
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Lines and remarks in one paragraph (Астра, 11.2026). Run: ./gradlew testDebugUnitTest */
+/** Lines and remarks in one paragraph (тест, 11.2026). Run: ./gradlew testDebugUnitTest */
 class DialogueAnalyzer2Test {
 
     /** The role of the span the first [word] in [text] falls into. */
@@ -54,31 +54,31 @@ class DialogueAnalyzer2Test {
         assertEquals(Role.NARRATOR, roleAt(t, "сказал"))
     }
 
-    // «один из бойцов Первого Легиона указал»: not «Легиона» (a woman's name by its «-а») — a man of the group (tolyos, 11.2026)
+    // «один из бойцов Первого Полка указал»: not «Полка» (a woman's name by its «-а») — a man of the group (tolyos, 11.2026)
     @Test fun oneOfAGroupIsNotTheGroupsName() {
-        val t = "– Его убил не ты, а застрелил герд Тарасов! – один из бойцов Первого Легиона указал на своего командира."
+        val t = "– Его убил не ты, а застрелил мастер Тарасов! – один из бойцов Первого Полка указал на своего командира."
         assertEquals(Role.MALE, roleAt(t, "Его убил"))
         assertEquals(null, DialogueAnalyzer2.analyze(t).spans.first { it.role == Role.MALE }.speaker)
         val u = "– Куда теперь? – спросила одна из девушек Северной Стражи."
         assertEquals(Role.FEMALE, roleAt(u, "Куда теперь"))
     }
 
-    // «— А от кого её охранять? — удивился заместитель герд Тамары»: говорит заместитель, а не Тамара (tolyos, 11.2026)
+    // «— А от кого её охранять? — удивился заместитель мастер Веры»: говорит заместитель, а не Вера (tolyos, 11.2026)
     @Test fun nameInGenitiveAfterANounIsWhoseNotWho() {
-        val t = "– А от кого её охранять? – совершенно искренне удивился заместитель герд Тамары."
+        val t = "– А от кого её охранять? – совершенно искренне удивился заместитель мастер Веры."
         assertEquals(Role.MALE, roleAt(t, "А от кого"))
         assertEquals("заместитель", DialogueAnalyzer2.analyze(t).spans.first { it.role == Role.MALE }.speaker)
         val u = "– Ну и что? – сказал сын Петра."
         assertEquals(null, DialogueAnalyzer2.analyze(u).spans.first { it.role == Role.MALE }.speaker)
     }
 
-    // «— Жаль… — кажется, Тамару мой отказ расстроил»: hers, not a man's by «расстроил» (tolyos, 11.2026)
+    // «— Жаль… — кажется, Веру мой отказ расстроил»: hers, not a man's by «расстроил» (tolyos, 11.2026)
     @Test fun nameInAnotherCaseBeforeAThingsVerb() {
-        val t = "– Жаль… – кажется, Тамару мой отказ расстроил. – Хотя, наверное, ты прав."
+        val t = "– Жаль… – кажется, Веру мой отказ расстроил. – Хотя, наверное, ты прав."
         assertEquals(Role.FEMALE, roleAt(t, "Жаль"))
         assertEquals(Role.FEMALE, roleAt(t, "Хотя"))
         // the object of someone's verb stays not the speaker
-        assertEquals(Role.MALE, roleAt("– Пойдём, – я обнял Тамару.", "Пойдём"))
+        assertEquals(Role.MALE, roleAt("– Пойдём, – я обнял Веру.", "Пойдём"))
     }
 
     // «Я вздохнул и проговорил грустно:» and a line with no remark: the hero's, a man's — the chapter had no

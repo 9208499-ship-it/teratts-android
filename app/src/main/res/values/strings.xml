@@ -742,7 +742,7 @@
     <string name="voice_variants_none">No variants for this voice: they are kept since version 1.86. To choose a piece of the recording, import it again.</string>
     <string name="voice_name_label">Voice name</string>
     <string name="variant_open">Make a voice variant</string>
-    <string name="variant_desc">A new Pocket voice from another one's sample: higher/lower, younger/older. E.g. a female one from a male one — for reading by roles</string>
+    <string name="variant_desc">A new Pocket voice from another one\'s sample: higher/lower, younger/older. E.g. a female one from a male one — for reading by roles</string>
     <string name="variant_hint">Pocket copies the timbre of the sample, so a variant costs nothing: the sample is changed once. Pocket hears «Timbre» best; «Pitch» helps it.</string>
     <string name="variant_source">From voice</string>
     <string name="variant_female">Female from male</string>

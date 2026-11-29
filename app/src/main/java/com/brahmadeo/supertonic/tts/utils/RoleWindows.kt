@@ -42,8 +42,8 @@ object RoleWindows {
     private const val VOWELS = "аяьйоеиыуэюё"
 
     /**
-     * Case forms of a name taken for names of their own → the name: «Лэнгдона», «Лэнгдону», «Лэнгдоном» →
-     * «Лэнгдон»; «Анну», «Анной» → «Анна»; «Базаровым» → «Базаров» (1.57). One word, capitalised, four
+     * Case forms of a name taken for names of their own → the name: «Смита», «Смиту», «Смитом» →
+     * «Смит»; «Анну», «Анной» → «Анна»; «Базаровым» → «Базаров» (1.57). One word, capitalised, four
      * letters or more; a known woman's name («Александра» beside «Александр») is not a form.
      */
     fun caseForms(names: Collection<String>): Map<String, String> {

@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
  * own voices). Built from the book of the current reading session.
  */
 object BookRoster {
-    /** [aliases]: one person under two names, found in the whole book ("Сноук" → "Лорк", the hero's own name → "Я"). */
+    /** [aliases]: one person under two names, found in the whole book ("Борис" → "Олег", the hero's own name → "Я"). */
     class Roster(val genders: Map<String, DialogueAnalyzer2.Role>, val ranking: List<String>,
                  val aliases: Map<String, String> = emptyMap(),
                  /** lines of each character in the whole book (rosters built before 1.34 have none) */
@@ -28,8 +28,8 @@ object BookRoster {
 
     /** Bumped when the analysis changes: an older roster is built again (1.6.7: one name per person). */
     // 3 (1.6.15): the hero's own name and first name + surname are one person
-    private const val VERSION = 8   // 1.27: a name told by its owner («Зовут меня Лениавес»), "Ленивца" = Ленивец;
-                                    // 1.37: the book's own speaker nouns («ответил корнол») and their names (корнол = Лениавес)
+    private const val VERSION = 8   // 1.27: a name told by its owner («Зовут меня Котофей»), "Кота" = Кот;
+                                    // 1.37: the book's own speaker nouns («ответил корнол») and their names (корнол = Котофей)
                                     // 1.49: «мистер Беннет» is Беннет (not «мистер»), a family's surname joins nobody, no «я» in a third-person book
                                     // 1.52 (8): who tells the book — a first-person book's narration is said in the teller's voice
 
