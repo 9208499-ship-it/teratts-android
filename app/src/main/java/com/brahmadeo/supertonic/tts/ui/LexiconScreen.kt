@@ -249,7 +249,7 @@ fun LexiconScreen(
           }
           "roles" -> { item { RolesSection() } }
           "prep" -> { item { PrepSection() }; item { AudioFolderRow() } }
-          "look" -> { item { AppThemeSection() } }
+          "look" -> { item { AppLanguageRow() }; item { AppThemeSection() } }
           "perf" -> {
             item { LibraryFirstRow() }
             item { KeepReadyRow() }
@@ -2100,6 +2100,28 @@ private fun AudioFolderRow() {
 }
 
 /** The app's colours (AppTheme): their kind, and dark or light. */
+/** 1.88: the app's language apart from the phone's. */
+@Composable
+private fun AppLanguageRow() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lang = com.brahmadeo.supertonic.tts.utils.AppLanguage
+    var cur by remember { mutableStateOf(lang.get(context)) }
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(stringResource(AppR.string.app_language_title), style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
+            for (v in lang.CHOICES) {
+                // a language's own name stays in that language, whatever the app speaks now
+                val label = when (v) { "ru" -> "Русский"; "en" -> "English"; else -> stringResource(AppR.string.app_language_system) }
+                FilterChip(selected = cur == v, onClick = {
+                    cur = v
+                    (context as? android.app.Activity ?: (context as? android.content.ContextWrapper)?.baseContext as? android.app.Activity)
+                        ?.let { lang.set(it, v) }
+                }, label = { Text(label) })
+            }
+        }
+    }
+}
+
 @Composable
 private fun AppThemeSection() {
     val context = androidx.compose.ui.platform.LocalContext.current

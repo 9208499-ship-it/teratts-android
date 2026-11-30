@@ -67,6 +67,10 @@ import com.brahmadeo.supertonic.tts.utils.EbookManager
 import com.brahmadeo.supertonic.tts.utils.RecentBook
 
 class EbookLibraryActivity : ComponentActivity() {
+    // 1.88: the app's own language on Android 12 and older
+    override fun attachBaseContext(newBase: android.content.Context) =
+        super.attachBaseContext(com.brahmadeo.supertonic.tts.utils.AppLanguage.wrap(newBase))
+
 
     companion object {
         /** Opened as the app's home screen (MainActivity): "Back" leaves the app. */

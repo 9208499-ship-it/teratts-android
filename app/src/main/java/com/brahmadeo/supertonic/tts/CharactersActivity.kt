@@ -60,6 +60,10 @@ import com.brahmadeo.supertonic.tts.R as AppR
  * Changes take effect the next time reading starts (play / continue).
  */
 class CharactersActivity : ComponentActivity() {
+    // 1.88: the app's own language on Android 12 and older
+    override fun attachBaseContext(newBase: android.content.Context) =
+        super.attachBaseContext(com.brahmadeo.supertonic.tts.utils.AppLanguage.wrap(newBase))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val text = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("last_text", "") ?: ""

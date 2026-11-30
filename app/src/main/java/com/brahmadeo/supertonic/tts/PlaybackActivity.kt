@@ -31,6 +31,10 @@ import androidx.core.content.edit
 import kotlinx.coroutines.launch
 
 class PlaybackActivity : ComponentActivity() {
+    // 1.88: the app's own language on Android 12 and older
+    override fun attachBaseContext(newBase: android.content.Context) =
+        super.attachBaseContext(com.brahmadeo.supertonic.tts.utils.AppLanguage.wrap(newBase))
+
 
     private var playbackService: IPlaybackService? = null
     private var isBound = false

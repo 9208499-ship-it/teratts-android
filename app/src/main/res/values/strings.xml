@@ -780,4 +780,6 @@
     <string name="sound_pick">Load own impulse (WAV)</string>
     <string name="sound_own_done">Impulse «%1$s» loaded and chosen</string>
     <string name="sound_own_failed">Impulse not loaded: %1$s</string>
+    <string name="app_language_title">App language</string>
+    <string name="app_language_system">As the phone</string>
 </resources>

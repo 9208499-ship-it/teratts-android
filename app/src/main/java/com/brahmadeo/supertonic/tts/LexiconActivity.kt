@@ -46,6 +46,10 @@ import org.json.JSONObject
 import java.io.File
 
 class LexiconActivity : ComponentActivity() {
+    // 1.88: the app's own language on Android 12 and older
+    override fun attachBaseContext(newBase: android.content.Context) =
+        super.attachBaseContext(com.brahmadeo.supertonic.tts.utils.AppLanguage.wrap(newBase))
+
     companion object {
         const val EXTRA_AUTO_DOWNLOAD_URL = "auto_download_url"
         const val EXTRA_AUTO_DOWNLOAD_NAME = "auto_download_name"

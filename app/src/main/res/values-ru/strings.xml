@@ -780,4 +780,6 @@
     <string name="sound_pick">Загрузить свой импульс (WAV)</string>
     <string name="sound_own_done">Импульс «%1$s» загружен и выбран</string>
     <string name="sound_own_failed">Импульс не загружен: %1$s</string>
+    <string name="app_language_title">Язык программы</string>
+    <string name="app_language_system">Как в системе</string>
 </resources>

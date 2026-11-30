@@ -13,6 +13,10 @@ import java.util.ArrayList
  * and to discover which languages are supported.
  */
 class CheckDataActivity : Activity() {
+    // 1.88: the app's own language on Android 12 and older
+    override fun attachBaseContext(newBase: android.content.Context) =
+        super.attachBaseContext(com.brahmadeo.supertonic.tts.utils.AppLanguage.wrap(newBase))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 

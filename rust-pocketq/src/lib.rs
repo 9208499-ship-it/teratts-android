@@ -63,6 +63,41 @@ pub unsafe extern "C" fn pq_voice(h: *mut Pq, name: *const c_char, pcm: *const f
     }
 }
 
+/// 1.88: the embedding of voice `name` (what pq_voice made of its recording), to keep on disk:
+/// `*emb` (frames × dim) and `*null` (the same size, or NULL) are freed by pq_free_pcm.
+#[no_mangle]
+pub unsafe extern "C" fn pq_voice_emb(h: *const Pq, name: *const c_char, emb: *mut *mut f32, null: *mut *mut f32,
+                                      frames: *mut usize, dim: *mut usize) -> bool {
+    let (Some(p), Some(name)) = (h.as_ref(), cstr(name)) else { set_err("args"); return false };
+    let r = catch_unwind(AssertUnwindSafe(|| p.synth.voice_embedding(name)));
+    let give = |v: Vec<f32>| -> *mut f32 { let mut b = v.into_boxed_slice(); let ptr = b.as_mut_ptr(); std::mem::forget(b); ptr };
+    match r {
+        Ok(Ok(Some((e, f, d, n)))) => {
+            *frames = f; *dim = d; *emb = give(e);
+            *null = match n { Some(n) => give(n), None => std::ptr::null_mut() };
+            true
+        }
+        Ok(Ok(None)) => { set_err("no such voice"); false }
+        Ok(Err(e)) => { set_err(e); false }
+        Err(_) => { set_err("panic in pq_voice_emb"); false }
+    }
+}
+
+/// 1.88: a voice from its kept embedding (pq_voice_emb) — no speaker encoder. `null` may be NULL.
+#[no_mangle]
+pub unsafe extern "C" fn pq_voice_from_emb(h: *mut Pq, name: *const c_char, emb: *const f32, null: *const f32,
+                                           frames: usize, dim: usize) -> bool {
+    let (Some(p), Some(name)) = (h.as_mut(), cstr(name)) else { set_err("args"); return false };
+    if emb.is_null() || frames == 0 || dim == 0 { set_err("empty embedding"); return false; }
+    let e = std::slice::from_raw_parts(emb, frames * dim);
+    let n = if null.is_null() { None } else { Some(std::slice::from_raw_parts(null, frames * dim)) };
+    match catch_unwind(AssertUnwindSafe(|| p.synth.add_voice_from_embedding(name, e, frames, dim, n))) {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => { set_err(e); false }
+        Err(_) => { set_err("panic in pq_voice_from_emb"); false }
+    }
+}
+
 /// Speech for `text` (stress as U+0301) in the voice `voice`. `*out`/`*n`: the samples, freed by pq_free_pcm.
 #[no_mangle]
 pub unsafe extern "C" fn pq_say(h: *mut Pq, text: *const c_char, voice: *const c_char, temperature: f32, seed: u64,

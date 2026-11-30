@@ -21,3 +21,8 @@ panic = "unwind"
 
 [dev-dependencies]
 hound = "3.5"
+
+# 1.88: ptts with one addition — voice_embedding() hands a voice's embedding out, to keep it on disk
+# (a voice from a recording then skips the speaker encoder, ~2.6 s, after every start)
+[patch.crates-io]
+ptts = { path = "vendor/ptts" }

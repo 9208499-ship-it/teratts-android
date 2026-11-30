@@ -89,6 +89,10 @@ import kotlin.math.max
 import androidx.core.graphics.createBitmap
 
 class EbookOutlineActivity : ComponentActivity() {
+    // 1.88: the app's own language on Android 12 and older
+    override fun attachBaseContext(newBase: android.content.Context) =
+        super.attachBaseContext(com.brahmadeo.supertonic.tts.utils.AppLanguage.wrap(newBase))
+
     private var bookPath: String? = null
     /** "Continue": the main screen starts reading right away, from the saved place. */
     private var autoPlay = false

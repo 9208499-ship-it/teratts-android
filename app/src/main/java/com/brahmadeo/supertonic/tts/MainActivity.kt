@@ -45,6 +45,10 @@ import java.io.File
 import androidx.core.content.edit
 
 class MainActivity : ComponentActivity() {
+    // 1.88: the app's own language on Android 12 and older
+    override fun attachBaseContext(newBase: android.content.Context) =
+        super.attachBaseContext(com.brahmadeo.supertonic.tts.utils.AppLanguage.wrap(newBase))
+
 
     private val viewModel: MainViewModel by viewModels()
     private lateinit var ebookParser: EbookParser

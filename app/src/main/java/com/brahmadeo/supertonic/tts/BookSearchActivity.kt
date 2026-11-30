@@ -59,6 +59,10 @@ import kotlinx.coroutines.withContext
  * returns it to the player (chapter index + where in the chapter's text).
  */
 class BookSearchActivity : ComponentActivity() {
+    // 1.88: the app's own language on Android 12 and older
+    override fun attachBaseContext(newBase: android.content.Context) =
+        super.attachBaseContext(com.brahmadeo.supertonic.tts.utils.AppLanguage.wrap(newBase))
+
 
     companion object {
         const val EXTRA_CHAPTER = "search_chapter"
