@@ -1742,6 +1742,36 @@ object DialogueAnalyzer2 {
      * Who speaks in the «…» introduced by [intro] (the text before a colon): the owner of
      * a voice ("голос 896‑го" → 896‑й), or the voice in the head ("в голове прозвучало").
      */
+    private val messageWords = listOf("сообщени", "послани", "письм", "записк", "весточк", "мысленн", "телепат",
+        "приказ", "голос")
+
+    /**
+     * The sender in «…от мастера Орвина Ла-Дорна…»: the last name word after «от» (up to two titles in small
+     * letters between), back in the nominative — a genitive -а/-я is a man's name (Дорна → Дорн, Андрея →
+     * Андрей), -ы/-и a woman's (Анны → Анна, Ольги → Ольга); other endings are kept as they are.
+     */
+    private fun messageFrom(ws: List<String>): String? {
+        for (i in ws.indices) {
+            if (ws[i].lowercase() != "от") continue
+            var j = i + 1
+            var titles = 0
+            while (j < ws.size && titles < 2 && ws[j].first().isLowerCase()) { j++; titles++ }
+            var last: String? = null
+            while (j < ws.size && ws[j].first().isUpperCase() && ws[j] != "Я") { last = ws[j]; j++ }
+            val w = last ?: continue
+            if (w.length < 3) continue
+            val stem = w.dropLast(1)
+            return when (w.last()) {
+                'а' -> stem
+                'я' -> stem + "й"
+                'ы' -> stem + "а"
+                'и' -> stem + if (stem.last() in "кгхжшчщ") "а" else "я"
+                else -> w
+            }
+        }
+        return null
+    }
+
     private fun introSpeaker(intro: String): String? {
         val t = intro.trim()
         if (!t.endsWith(":")) return null
@@ -1766,6 +1796,9 @@ object DialogueAnalyzer2 {
         val third = ws0.any { it.lowercase() in setOf("он", "она", "они", "оно") }
         if (hears.none { low.contains(it) } && !someoneNamed && !third &&
             (ws0.any { it.lowercase() == "я" } || speaks.any { low.contains(it) })) return HERO
+        // 1.88: «сообщение от мастера Орвина Ла-Дорна я услышал:» — a message from someone named is
+        // theirs, not the system's (it went to the female system voice)
+        if (messageWords.any { low.contains(it) }) messageFrom(ws0)?.let { return it }
         if (systemCues.none { low.contains(it) }) return null
         val ws = WORD.findAll(lastSentence).map { normHyphen(it.value) }.toList()
         val vi = ws.indexOfFirst { it.lowercase() == "голос" }

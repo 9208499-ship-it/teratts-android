@@ -97,4 +97,20 @@ class DialogueAnalyzer2Test {
             "– Передай Пете, что он ошибается. Я лично знаком с директором и даже оказал ему услугу."
         assertEquals(Role.MALE, roleAt(t, "Передай"))
     }
+
+    /**
+     * 1.88: a message "from" someone named is that person's line, not the system's (it went to the female
+     * system voice); «от мастера Орвина Ла-Дорна» — a genitive -а on a name that is not a woman's is a man.
+     */
+    @Test fun messageFromSomeoneNamedIsTheirs() {
+        val t = "Голова раскалывалась. Впрочем, мысленное сообщение от мастера Орвина Ла-Дорна я всё же услышал:\n\n" +
+            "«Ты меня удивил. Но завтра поговорим иначе!»"
+        assertEquals(Role.MALE, roleAt(t, "Ты меня"))
+    }
+
+    @Test fun messageFromSomeoneWithOddNameIsTheirs() {
+        val t = "Голова раскалывалась. Впрочем, сообщение от лорда Тари-Унга Ла-Мерза я всё же услышал:\n\n" +
+            "«Ты меня удивил. Но завтра поговорим иначе!»"
+        assertEquals(Role.MALE, roleAt(t, "Ты меня"))
+    }
 }

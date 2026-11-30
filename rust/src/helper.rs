@@ -623,7 +623,8 @@ impl HomoRuntime {
                 continue;
             }
             // the neighbours first (a feminine noun's case: "у сестры" / "мои сёстры"), then the network
-            let by_case = self.data.variants(&c.word_lower).and_then(|vars| crate::homo::case_rule(text, &c, vars));
+            let by_case = self.data.variants(&c.word_lower).and_then(|vars|
+                crate::homo::case_rule(text, &c, vars).or_else(|| crate::homo::vse_rule(text, &c, vars)));
             let variant = match c.phrase_choice.clone().or(by_case) {
                 Some(v) => v,
                 None => {

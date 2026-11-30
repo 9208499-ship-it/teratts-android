@@ -583,6 +583,9 @@ pub fn case_rule(text: &str, c: &Candidate, vars: &[String]) -> Option<String> {
         return Some(plural)
     }
     if p.chars().count() >= 3 && (p.ends_with("ой") || p.ends_with("ей")) && !is(NOT_FEM_ADJ, p) { return Some(gen) }
+    // 1.88: "дымящейся травы", "начавшейся грозы" — a reflexive participle of one (feminine, genitive);
+    // it ends in -ся and went to the "verb, the network decides" branch, which read "тра́вы"
+    if p.chars().count() >= 6 && (p.ends_with("ейся") || p.ends_with("ойся")) { return Some(gen) }
     if is(UNCLEAR, p) || p.chars().count() < 3 { return None }
     // a verb, an adjective of another case or gender: the network
     if ends_any(p, &["ть", "ться", "ти", "чь", "л", "ла", "ло", "ли", "лся", "лась", "лось", "лись", "ет", "ёт",
@@ -592,4 +595,85 @@ pub fn case_rule(text: &str, c: &Candidate, vars: &[String]) -> Option<String> {
         "в", "вши", "вшись", "ски", "цки"]) { return None }
     // a noun before it: "красота сестры", "руки сестры" — of the one sister
     Some(gen)
+}
+
+// ---- "все" (everyone) or "всё" (everything), by its neighbours (rules, no network) ----
+//
+// 1.88: «Все на корабль!» was read «всё» (tolyos). The network decides where nothing below is clear.
+
+/// Phrases that are «всё» though a preposition follows: «всё в порядке», «всё на месте».
+const VSYO_PHRASES: &[&str] = &[
+    "в порядке", "в норме", "в силе", "в прошлом", "в руках", "в ажуре", "в сборе", "в целом", "на месте",
+    "на мази", "на свете", "по плану", "по-прежнему", "по-старому", "по-другому", "к лучшему", "к тому",
+    "за всё", "за то", "в том", "на том",
+];
+/// Words in -ы/-и after which it is still «всё»: «всё почти готово», «всё ли».
+const VSYO_BEFORE_I: &[&str] = &["почти", "таки", "впереди", "позади", "внутри", "снаружи", "сзади", "ли", "и", "ни", "бы"];
+
+pub fn vse_rule(text: &str, c: &Candidate, vars: &[String]) -> Option<String> {
+    if c.word_lower != "все" { return None }
+    let vse = vars.iter().find(|v| v.ends_with("+е"))?.clone();
+    // the next words up to the end of the sentence part (a comma, a dash or a full stop ends them)
+    let rest = &text[c.end..];
+    let cut = rest.find(|ch: char| matches!(ch, '.' | ',' | ';' | ':' | '?' | '!' | '…' | '—' | '–' | '»' | '"' | '\n')).unwrap_or(rest.len());
+    let part = &rest[..cut];
+    let next: Vec<String> = part.split(|ch: char| !is_word_char(ch) && ch != '+' && ch != '\u{301}')
+        .filter(|w| !w.is_empty()).map(|w| lower(w).replace(['+', '\u{301}'], "")).collect();
+    let n0 = next.first().map(String::as_str).unwrap_or("");
+    if n0.is_empty() { return None }
+    let starts = words_before(text, c.start, 1).is_empty();
+    let len = n0.chars().count();
+    // «все мы», «все они»
+    if ["мы", "вы", "они"].contains(&n0) { return Some(vse) }
+    // «все новые», «все члены»: a plural adjective or noun
+    if len >= 4 && !VSYO_BEFORE_I.contains(&n0) && ends_any(n0, &["ые", "ие", "ых", "их", "ы", "и"]) &&
+        !ends_any(n0, &["ли", "ти", "чи"]) { return Some(vse) }
+    // «Все ушли», «Все молчат» — at the start, a plural verb
+    if starts && len >= 4 && ends_any(n0, &["ли", "лись", "ют", "ят", "ут", "ат", "ются", "ятся", "утся", "атся"]) {
+        return Some(vse)
+    }
+    // «Все на корабль!», «Все по местам!» — a call to everyone: at the start, a preposition, a short part
+    // ending in «!» (but «Всё в порядке!»)
+    if starts && ["на", "в", "во", "к", "ко", "по", "за"].contains(&n0) && next.len() <= 3 &&
+        rest[cut..].starts_with('!') {
+        let two = next.iter().take(2).cloned().collect::<Vec<_>>().join(" ");
+        if !VSYO_PHRASES.contains(&two.as_str()) { return Some(vse) }
+    }
+    None
+}
+
+
+#[cfg(test)]
+mod vse_tests {
+    use super::*;
+
+    fn pick(text: &str, word: &str, vars: &[&str], rule: fn(&str, &Candidate, &[String]) -> Option<String>) -> Option<String> {
+        let start = text.find(word).unwrap();
+        let c = Candidate { start, end: start + word.len(), word: word.to_string(), word_lower: lower(word),
+            raw_mark: String::new(), phrase_choice: None };
+        rule(text, &c, &vars.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn vse_everyone_or_everything() {
+        let v = ["вс+е", "вс+ё"];
+        let r = |t: &str| pick(t, if t.contains("Все") { "Все" } else { "все" }, &v, vse_rule);
+        assert_eq!(r("– Все на корабль! Петя, готовь машину."), Some("вс+е".into()));
+        assert_eq!(r("Все по местам!"), Some("вс+е".into()));
+        assert_eq!(r("Все члены команды были на месте."), Some("вс+е".into()));
+        assert_eq!(r("Все ушли домой."), Some("вс+е".into()));
+        assert_eq!(r("Мы все знали это."), None);
+        assert_eq!(r("Все в порядке!"), None);
+        assert_eq!(r("Все равно он придёт."), None);
+        assert_eq!(r("Все почти готово."), None);
+        assert_eq!(r("Он все таки пришёл."), None);
+        assert_eq!(r("Вот и все."), None);
+    }
+
+    #[test]
+    fn reflexive_participle_before_grass_is_one() {
+        let v = ["тр+авы", "трав+ы"];
+        assert_eq!(pick("круг выжженной, ещё дымящейся травы.", "травы", &v, case_rule), Some("трав+ы".into()));
+        assert_eq!(pick("запах начавшейся грозы", "грозы", &["гр+озы", "гроз+ы"], case_rule), Some("гроз+ы".into()));
+    }
 }
