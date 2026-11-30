@@ -1896,7 +1896,7 @@ private fun VoiceCheckDialog(name: String, onClose: () -> Unit) {
         onDismissRequest = { close() },
         title = { Text(stringResource(AppR.string.voice_check_title, label)) },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { v -> title = v.take(40) },
