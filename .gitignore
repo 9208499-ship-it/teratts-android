@@ -35,3 +35,9 @@ app/release/
 # 1.81: быстрый движок Pocket
 rust-pocketq/target/
 rust-pocketq/.cargo/
+
+# ONNX optimised copies made at run time (processor-specific), never shipped
+*.onnx.opt
+*.onnx.opt2
+*.onnx.opt2.data
+*.onnx.opt2.part*
