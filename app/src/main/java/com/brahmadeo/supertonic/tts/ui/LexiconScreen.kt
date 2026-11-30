@@ -1668,7 +1668,7 @@ private fun VariantDialog(start: String, onClose: () -> Unit) {
                     modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
                     for (pr in vv.PRESETS) {
                         FilterChip(selected = preset == pr.id, enabled = !busy,
-                            onClick = { preset = pr.id; semis = pr.semitones; formant = pr.formant * 100f },
+                            onClick = { preset = pr.id; semis = pr.semitones; formant = pr.formant * 100f; if (shtorm) listen() },
                             label = { Text(presetNames[pr.id] ?: pr.id) })
                     }
                 }
@@ -1690,7 +1690,7 @@ private fun VariantDialog(start: String, onClose: () -> Unit) {
         },
         confirmButton = {
             Row {
-                if (shtorm) TextButton(onClick = { listen() }, enabled = !busy) { Text(stringResource(AppR.string.voice_check_play)) }
+                if (shtorm) TextButton(onClick = { listen() }, enabled = !busy) { Text(stringResource(AppR.string.variant_listen)) }
                 TextButton(onClick = { save() }, enabled = !busy) { Text(stringResource(AppR.string.variant_save)) }
             }
         },

@@ -753,6 +753,7 @@
     <string name="variant_custom">вариант</string>
     <string name="variant_pitch">Высота: %1$d полутонов</string>
     <string name="variant_timbre">Тембр (− старше, + моложе): %1$d %%</string>
+    <string name="variant_listen">Послушать</string>
     <string name="variant_save">Сохранить</string>
     <string name="variant_saved">Голос «%1$s» сохранён — он в списке голосов и в «Свои голоса»</string>
     <string name="voice_tips_title">Что влияет на качество голоса</string>

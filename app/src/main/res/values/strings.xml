@@ -753,6 +753,7 @@
     <string name="variant_custom">variant</string>
     <string name="variant_pitch">Pitch: %1$d semitones</string>
     <string name="variant_timbre">Timbre: %1$d %%</string>
+    <string name="variant_listen">Listen</string>
     <string name="variant_save">Save</string>
     <string name="variant_saved">Voice «%1$s» saved — it is in the voice list and in «Own voices»</string>
     <string name="voice_tips_title">What makes a good voice</string>
