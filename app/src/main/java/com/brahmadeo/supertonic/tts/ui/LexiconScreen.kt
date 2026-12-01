@@ -586,6 +586,19 @@ private fun PrepSection() {
                         Text(stringResource(AppR.string.prep_delete))
                     }
                 }
+                // 1.89: the open book alone made anew — e.g. after words put in the dictionary (they no longer
+                // take away what is made; this is the user's choice)
+                var askRedo by remember { mutableStateOf(false) }
+                if (book != null && status.first > 0)
+                    TextButton(onClick = { askRedo = true }, enabled = working == null) { Text(stringResource(AppR.string.prep_redo_book)) }
+                if (askRedo && book != null) androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { askRedo = false },
+                    title = { Text(stringResource(AppR.string.prep_redo_book)) },
+                    text = { Text(stringResource(AppR.string.prep_redo_book_ask, status.first)) },
+                    confirmButton = { TextButton(onClick = { askRedo = false; prep.deleteBook(context, book); tick++ }) {
+                        Text(stringResource(AppR.string.prep_redo_book_yes)) } },
+                    dismissButton = { TextButton(onClick = { askRedo = false }) { Text(stringResource(android.R.string.cancel)) } }
+                )
                 // the audio of books read (90 % and more, not opened for two weeks) deleted by itself
                 var clean by remember { mutableStateOf(prep.autoClean(context)) }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {

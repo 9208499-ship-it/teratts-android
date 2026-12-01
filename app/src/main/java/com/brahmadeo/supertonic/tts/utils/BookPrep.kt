@@ -19,8 +19,8 @@ import java.io.RandomAccessFile
  *
  * A chapter is kept as <text hash>.m4a (AAC; .wav on a phone without an encoder) with an index
  * (.json): where every phrase starts and, inside it, every sentence (for the highlight), and the
- * "fingerprint" of the settings it was made with. Other settings (another voice, model, roles,
- * dictionary…) — the file is not used; the chapter is read live and made again.
+ * "fingerprint" of the settings it was made with. Other settings (another voice, model, roles…) —
+ * the file is not used; the chapter is read live and made again. A changed dictionary does not (1.89).
  */
 object BookPrep {
     private const val PREFS = "BookPrep"
@@ -274,6 +274,28 @@ object BookPrep {
     }
 
     /**
+     * 1.89: settings that do not take a made chapter away. A word put in the dictionary must not throw
+     * away a whole book made beforehand (4PDA: «из-за одного слова удаляется запись всей книги»):
+     * chapters already made stay as they are, the rest are made with the new dictionary; to have
+     * the whole book made anew — «Озвучить эту книгу заново».
+     */
+    private val KEEPS_MADE = setOf("словарь", "свой словарь")
+
+    /** A chapter's index [o] fits today's settings [now] (dictionary changes aside). */
+    private fun fits(o: JSONObject, fps: Set<String>, now: List<Pair<String, String>>): Boolean {
+        if (o.optString("fp") in fps) return true
+        val was = o.optJSONObject("settings") ?: return false
+        val wasKeys = was.keys().asSequence().filter { it !in KEEPS_MADE }.toSet()
+        val cur = now.filter { it.first !in KEEPS_MADE }
+        return wasKeys == cur.map { it.first }.toSet() && cur.all { (k, v) -> was.optString(k, "\u0000") == v }
+    }
+
+    /** The prepared audio of one book only (the open one): it is made again with today's settings. */
+    fun deleteBook(context: Context, bookPath: String) {
+        bookDir(context, bookPath).deleteRecursively()
+    }
+
+    /**
      * The settings a chapter is made with, each with what it is called in the settings (for "made
      * with another voice"). What was added later (quality, cleaning) counts only when it is not
      * as it was before: chapters prepared before it came in stay good (1.24–1.25 made every
@@ -325,11 +347,11 @@ object BookPrep {
         if (!json.isFile) return context.getString(com.brahmadeo.supertonic.tts.R.string.src_not_made)
         return try {
             val o = JSONObject(json.readText())
-            if (o.getString("fp") !in fingerprints(context, voicePath)) {
+            if (!fits(o, fingerprints(context, voicePath), settings(context, voicePath))) {
                 val was = o.optJSONObject("settings")
                 val changed = if (was == null) emptyList() else settings(context, voicePath)
-                    .filter { (k, v) -> was.optString(k, "") != v }.map { it.first } +
-                    was.keys().asSequence().filter { k -> settings(context, voicePath).none { it.first == k } }.toList()
+                    .filter { (k, v) -> k !in KEEPS_MADE && was.optString(k, "") != v }.map { it.first } +
+                    was.keys().asSequence().filter { k -> k !in KEEPS_MADE && settings(context, voicePath).none { it.first == k } }.toList()
                 if (changed.isEmpty()) context.getString(com.brahmadeo.supertonic.tts.R.string.src_other_settings)
                 else context.getString(com.brahmadeo.supertonic.tts.R.string.src_other_settings_list, changed.distinct().take(3).joinToString(", "))
             } else if (o.getInt("phrases") != phrases) context.getString(com.brahmadeo.supertonic.tts.R.string.src_other_text)
@@ -348,7 +370,7 @@ object BookPrep {
         if (!json.isFile) return null
         return try {
             val o = JSONObject(json.readText())
-            if (o.getString("fp") !in fingerprints(context, voicePath) || o.getInt("phrases") != phrases) return null
+            if (!fits(o, fingerprints(context, voicePath), settings(context, voicePath)) || o.getInt("phrases") != phrases) return null
             val audio = File(dir, o.getString("file"))
             if (!audio.isFile) return null
             val st = o.getJSONArray("starts")
@@ -385,8 +407,9 @@ object BookPrep {
     /** Chapters of [bookPath] ready with today's settings, and the space all prepared audio takes. */
     fun status(context: Context, bookPath: String, voicePath: String): Pair<Int, Long> {
         val fp = fingerprints(context, voicePath)
+        val now = settings(context, voicePath)
         val ready = bookDir(context, bookPath).listFiles { f -> f.name.endsWith(".json") }?.count { f ->
-            try { JSONObject(f.readText()).getString("fp") in fp } catch (e: Exception) { false }
+            try { fits(JSONObject(f.readText()), fp, now) } catch (e: Exception) { false }
         } ?: 0
         val bytes = File(context.getExternalFilesDir(null) ?: context.filesDir, "prepared")
             .walkTopDown().filter { it.isFile }.sumOf { it.length() }
