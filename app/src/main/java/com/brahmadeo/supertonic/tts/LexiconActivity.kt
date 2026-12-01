@@ -530,7 +530,6 @@ class LexiconActivity : ComponentActivity() {
         }
 
         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-        val selectedLang = prefs.getString("selected_lang", "ru") ?: "ru"
 
         if (!AssetManager.isReady(this)) {
             Toast.makeText(this, getString(R.string.assets_not_ready), Toast.LENGTH_LONG).show()
@@ -539,10 +538,6 @@ class LexiconActivity : ComponentActivity() {
 
         val voiceFile = prefs.getString("selected_voice", "ru_f1.json") ?: "ru_f1.json"
         val stylePath = File(filesDir, "${AssetManager.MODEL_VERSION}/voice_styles/$voiceFile").absolutePath
-        val steps = prefs.getInt("diffusion_steps", 5)
-
-        // Use higher steps (10) for test to ensure short words are audible and clear
-        val testSteps = 10
 
         val cleanText = text.trim()
         if (cleanText.isEmpty()) return
@@ -553,10 +548,19 @@ class LexiconActivity : ComponentActivity() {
 
         Toast.makeText(this, testMsg, Toast.LENGTH_SHORT).show()
 
+        // 1.89: as the player's «Послушать» — a preview: the book's reading stops, but its text and place
+        // stay. synthesizeAndPlay made this test line the text being read, and back in the player the
+        // book was gone with its place (4PDA: «после изменения произношения прогресс чтения сбрасывается»).
+        // The voice is the reading's own (Pocket / roles included), not the main Tera voice.
+        val readingVoice = prefs.getString("last_voice_path", "")?.substringBefore(';').orEmpty()
         try {
-            playbackService?.synthesizeAndPlay(finalText, selectedLang, stylePath, 1.0f, testSteps, 0)
-        } catch (e: RemoteException) {
-            e.printStackTrace()
+            startService(Intent(this, PlaybackService::class.java)
+                .setAction(PlaybackService.ACTION_PREVIEW)
+                .putExtra("text", finalText)
+                .putExtra("voice", readingVoice.ifEmpty { stylePath })
+                .putExtra("speed", prefs.getFloat("last_speed", 1.0f)))
+        } catch (e: Exception) {
+            android.util.Log.w("Lexicon", "preview: ${e.message}")
         }
     }
 
