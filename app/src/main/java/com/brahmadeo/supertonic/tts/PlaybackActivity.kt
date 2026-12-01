@@ -527,6 +527,12 @@ class PlaybackActivity : ComponentActivity() {
                             com.brahmadeo.supertonic.tts.utils.LexiconManager.stressOf(this@PlaybackActivity, w).takeIf { it >= 0 }
                                 ?: w.lowercase().indexOf('ё')
                         },
+                        said = remember(w) {
+                            // a pronunciation of its own (not only a stress) is shown to be edited
+                            com.brahmadeo.supertonic.tts.utils.LexiconManager.let { lm ->
+                                if (lm.stressOf(this@PlaybackActivity, w) >= 0) null else lm.replacementOf(this@PlaybackActivity, w)
+                            }
+                        },
                         onListen = { stressed ->
                             startService(Intent(this@PlaybackActivity, PlaybackService::class.java)
                                 .setAction(PlaybackService.ACTION_PREVIEW)

@@ -379,6 +379,23 @@ fun PlaybackScreen(
     // «К текущему месту»; a stray tap while looking for a place lost the place (4PDA, 11.2026).
     // Pause, ⚙ and ■ still work.
     var navLocked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // 1.89: with the lock on, a tap on the text hides the voice's panel and the phone's buttons below —
+    // only the text, the time and the battery stay; a tap again brings them back (4PDA: «только ты и
+    // книга», handy lying on the side). The lock already means "I read, don't jump", so no new setting.
+    var barsHidden by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(navLocked, speaking) { if (!navLocked || !speaking) barsHidden = false }
+    val hideBars = speaking && navLocked && barsHidden
+    val barsView = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(hideBars) {
+        val win = (barsView.context as? android.app.Activity
+            ?: (barsView.context as? android.content.ContextWrapper)?.baseContext as? android.app.Activity)?.window
+        val ctl = win?.let { androidx.core.view.WindowCompat.getInsetsController(it, barsView) }
+        if (hideBars) {
+            ctl?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctl?.hide(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+        } else ctl?.show(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+        onDispose { ctl?.show(androidx.core.view.WindowInsetsCompat.Type.navigationBars()) }
+    }
     // reading starts: the bars go; it stops (■, the sleep timer, a long pause): they come back, so
     // "play" is at hand at once
     var wasSpeaking by remember { mutableStateOf(speaking) }
@@ -390,7 +407,7 @@ fun PlaybackScreen(
     val shown = if (!speaking && !followVoice) (eyeAt ?: index) else index
     // a long press on the text: read from here / who says this
     var longFor by remember { mutableStateOf<Int?>(null) }
-    val tapText: (Int) -> Unit = { i -> if (speaking) { if (!navLocked) playFrom(i) } else chrome = !chrome }
+    val tapText: (Int) -> Unit = { i -> if (speaking) { if (!navLocked) playFrom(i) else barsHidden = !barsHidden } else chrome = !chrome }
     // reading by eye: the screen stays on; listening: it may go dark
     val view = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(speaking) {
@@ -544,7 +561,7 @@ fun PlaybackScreen(
                             contentPadding = PaddingValues(vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize().pointerInput(Unit) {
-                                detectTapGestures(onTap = { if (!(isServiceActive || isPlaying)) chrome = !chrome })
+                                detectTapGestures(onTap = { if (!(isServiceActive || isPlaying)) chrome = !chrome else if (navLocked) barsHidden = !barsHidden })
                             }
                         ) {
                             items(book.paragraphs.size) { p ->
@@ -576,7 +593,7 @@ fun PlaybackScreen(
                         }
                         ToCurrentButton(!followVoice && speaking && !navLocked, listState.isScrollInProgress) { followVoice = true }
                     } else {
-                        KaraokeText(sentences, index, onClick = { if (speaking) showList = true else chrome = !chrome },
+                        KaraokeText(sentences, index, onClick = { if (speaking) { if (navLocked) barsHidden = !barsHidden else showList = true } else chrome = !chrome },
                             onLongClick = { longFor = index }, fraction = currentFraction)
                     }
                     // the bars hidden: only the place, small, in the corner (as Moon+ does)
@@ -590,7 +607,7 @@ fun PlaybackScreen(
                     }
                 }
 
-                if (speaking || chrome) {
+                if ((speaking && !hideBars) || chrome) {
                     // ---- the place and the buttons: one narrow panel ----
                     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp).padding(top = 2.dp, bottom = 6.dp)) {
@@ -598,7 +615,11 @@ fun PlaybackScreen(
                             val fraction = if (n > 1) shown.toFloat() / (n - 1) else 0f
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (speaking) {
-                                    IconButton(onClick = { navLocked = !navLocked }, modifier = Modifier.size(36.dp)) {
+                                    val lockCtx = androidx.compose.ui.platform.LocalContext.current
+                                    IconButton(onClick = {
+                                        navLocked = !navLocked
+                                        if (navLocked) android.widget.Toast.makeText(lockCtx, AppR.string.player_lock_hint, android.widget.Toast.LENGTH_SHORT).show()
+                                    }, modifier = Modifier.size(36.dp)) {
                                         Icon(if (navLocked) Icons.Default.Lock else Icons.Default.LockOpen,
                                             contentDescription = stringResource(if (navLocked) AppR.string.player_nav_unlock else AppR.string.player_nav_lock),
                                             tint = if (navLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)

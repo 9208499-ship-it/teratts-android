@@ -54,6 +54,8 @@ fun StressDialog(
     before: String?,
     after: String?,
     initial: Int,
+    /** 1.89: how the dictionary says this word now, if not just a stress («Произносить как» opens with it) */
+    said: String? = null,
     onListen: (String) -> Unit,
     onSave: (term: String, stressed: String) -> Unit,
     onDismiss: () -> Unit
@@ -77,7 +79,13 @@ fun StressDialog(
         }
         return sb.toString().lowercase()
     }
-    val canSave = (at != Int.MIN_VALUE && inPhrase(at)) || yo.any { inPhrase(it) }
+    // 1.89: «Произносить как» — the word said otherwise, right here (4PDA: before, a pronunciation took the
+    // dictionary in the settings: find the word, edit it there)
+    var own by remember(word) { mutableStateOf(said != null) }
+    var say by remember(word) { mutableStateOf(said ?: "") }
+    val stressOk = (at != Int.MIN_VALUE && inPhrase(at)) || yo.any { inPhrase(it) }
+    val canSave = if (own) say.isNotBlank() else stressOk
+    val out = { if (own) say.trim() else result() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(AppR.string.stress_title)) },
@@ -137,13 +145,27 @@ fun StressDialog(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                TextButton(enabled = canSave, onClick = { onListen(result()) }) {
+                FilterChip(selected = own, onClick = {
+                    own = !own
+                    // opened: start from the word as it is (with the stress if one is chosen)
+                    if (own && say.isBlank()) say = if (stressOk) result() else phrase.lowercase()
+                }, label = { Text(stringResource(AppR.string.stress_own)) })
+                if (own) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = say, onValueChange = { say = it }, singleLine = true,
+                        textStyle = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    )
+                    Text(stringResource(AppR.string.stress_own_hint), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                }
+                TextButton(enabled = canSave, onClick = { onListen(out()) }) {
                     Text(stringResource(AppR.string.characters_listen))
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = canSave, onClick = { onSave(phrase, result()) }) {
+            TextButton(enabled = canSave, onClick = { onSave(phrase, out()) }) {
                 Text(stringResource(AppR.string.stress_save))
             }
         },

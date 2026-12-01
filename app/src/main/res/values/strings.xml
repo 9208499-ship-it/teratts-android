@@ -200,6 +200,7 @@
     <string name="speaker_no_line">There is no direct speech in this phrase</string>
     <string name="player_to_current">Back to the voice</string>
     <string name="player_nav_lock">Lock the jumps</string>
+    <string name="player_lock_hint">Jumps locked. A tap on the text hides or shows the panel</string>
     <string name="player_nav_unlock">Unlock the jumps</string>
     <string name="characters_reset">Reset voices and rebuild characters</string>
     <string name="characters_reset_done">Voices reset. The book is re-analysed next time reading starts; your corrections and merges are kept.</string>
@@ -331,6 +332,8 @@
     <string name="stress_title">Stress</string>
     <string name="stress_hint">Tap the stressed vowel</string>
     <string name="stress_save">Save to dictionary</string>
+    <string name="stress_own">Pronounce as</string>
+    <string name="stress_own_hint">How the word should sound: spell it your way, «+» before the stressed vowel. E.g. «Lo+rane»</string>
     <string name="stress_saved">Saved to the dictionary: %1$s</string>
     <string name="search_title">Search in the book</string>
     <string name="search_hint">Word or phrase</string>

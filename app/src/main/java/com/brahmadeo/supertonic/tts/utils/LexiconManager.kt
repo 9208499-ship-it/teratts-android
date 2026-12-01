@@ -409,6 +409,10 @@ object LexiconManager {
         return -1
     }
 
+    /** 1.89: what the user's dictionary says instead of [word] (a plain rule), or null. */
+    fun replacementOf(context: Context, word: String): String? =
+        load(context).firstOrNull { !it.isRegex && it.term.trim().equals(word.trim(), ignoreCase = true) }?.replacement
+
     /**
      * The stress from the player ("гот+ов", or a phrase "у в+орот", or «ё» "вс+ё"):
      * one rule per word or phrase, the old one replaced.

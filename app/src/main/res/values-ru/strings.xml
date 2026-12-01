@@ -212,6 +212,7 @@
     <string name="speaker_no_line">В этой фразе нет прямой речи</string>
     <string name="player_to_current">К текущему месту</string>
     <string name="player_nav_lock">Заблокировать переходы</string>
+    <string name="player_lock_hint">Переходы закрыты. Касание по тексту прячет и возвращает панель</string>
     <string name="player_nav_unlock">Разблокировать переходы</string>
     <string name="characters_reset">Сбросить голоса и пересобрать персонажей</string>
     <string name="characters_reset_done">Голоса сброшены. Персонажи книги пересоберутся при следующем запуске чтения; ваши поправки и объединения сохранены.</string>
@@ -331,6 +332,8 @@
     <string name="stress_title">Ударение</string>
     <string name="stress_hint">Нажмите на ударную гласную</string>
     <string name="stress_save">В словарь</string>
+    <string name="stress_own">Произносить как</string>
+    <string name="stress_own_hint">Как слово должно звучать: можно писать по-своему, «+» — перед ударной гласной. Например: «Ло+рейн», «ай-ти»</string>
     <string name="stress_saved">Добавлено в словарь: %1$s</string>
     <string name="search_title">Поиск по книге</string>
     <string name="search_hint">Слово или фраза</string>
