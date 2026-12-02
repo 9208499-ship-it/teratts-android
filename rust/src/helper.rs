@@ -878,7 +878,7 @@ impl TextToSpeech {
         // real pause (. ! ? … : ; —); text in round brackets is its own phrase.
         let mut chunks: Vec<(String, bool, f32)> = Vec::new();
         for (segment, aside) in tera::split_asides(text) {
-            for (phrase, pause) in tera::pause_split(&segment) {
+            for (phrase, pause) in tera::pause_split_for(&segment, self.kind == ModelKind::Pocket) {
                 let parts = chunk_text(&phrase, Some(max_len));
                 let n = parts.len();
                 for (k, c) in parts.into_iter().enumerate() {
