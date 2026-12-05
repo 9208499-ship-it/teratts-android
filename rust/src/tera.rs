@@ -99,7 +99,8 @@ pub const PAUSE_DASH: f32 = 0.25;
 pub const PAUSE_SEMICOLON: f32 = 0.30;
 pub const PAUSE_COLON: f32 = 0.35;
 pub const PAUSE_SENTENCE: f32 = 0.50;
-pub const PAUSE_ELLIPSIS: f32 = 0.65;
+/// 1.91: 1 s (was 0.65): owner asked for a clearly longer stop than a full stop's.
+pub const PAUSE_ELLIPSIS: f32 = 1.0;
 
 /// Scene break ("* * *", "***", "⁂", "— — —"): a longer stop, like a narrator's.
 pub const PAUSE_SCENE: f32 = 1.3;
@@ -740,8 +741,13 @@ pub fn pause_split_for(text: &str, comma_dash_joins: bool) -> Vec<(String, f32)>
                 while k < ch.len() && ch[k].is_whitespace() {
                     k += 1;
                 }
+                // 1.91: an ellipsis cuts the phrase before any word, a small letter too («Я думал… что ты
+                // придёшь»): left inside, Pocket voiced «…» itself, and there it clicked (owner, 5.12.2026).
+                let run: String = ch[i..=j].iter().collect();
+                let ellipsis = run.contains('…') || run.contains("..");
                 let boundary = k > j + 1 && k < ch.len()
-                    && (ch[k].is_uppercase() || ch[k].is_numeric() || matches!(ch[k], '—' | '–' | '-' | '«' | '"' | '“'));
+                    && (ellipsis || ch[k].is_uppercase() || ch[k].is_numeric()
+                        || matches!(ch[k], '—' | '–' | '-' | '«' | '"' | '“'));
                 let is_abbrev = c == '.' && j == i && abbrev_before(&ch, i);
                 if boundary && !is_abbrev {
                     let piece: String = ch[start..=j].iter().collect();
@@ -1362,6 +1368,14 @@ mod tests {
                                "это все знают", "правда?", "Да..."]);
         let pauses: Vec<f32> = p.iter().map(|x| x.1).collect();
         assert_eq!(pauses, vec![PAUSE_COLON, PAUSE_SENTENCE, PAUSE_SEMICOLON, PAUSE_DASH, PAUSE_SENTENCE, PAUSE_ELLIPSIS]);
+        // 1.91: an ellipsis cuts before a small letter too; one long pause; «?..» likewise
+        let e = pause_split("Я думал… что ты придёшь. Ну... да, конечно. Как?.. зачем");
+        assert_eq!(e.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(),
+                   vec!["Я думал…", "что ты придёшь.", "Ну...", "да, конечно.", "Как?..", "зачем"]);
+        assert_eq!(e[0].1, PAUSE_ELLIPSIS);
+        assert_eq!(e[2].1, PAUSE_ELLIPSIS);
+        // a single full stop before a small letter still does not cut (abbreviations, «и т.д. и»)
+        assert_eq!(pause_split("см. выше и т. д. ниже").len(), 1);
         // dialogue dash at the start is not a split point; "т. е." is not a sentence end
         let d = pause_split("— Привет, — сказал он, т. е. наш гость.");
         assert_eq!(d.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), vec!["— Привет,", "сказал он, т. е. наш гость."]);
