@@ -673,6 +673,8 @@ impl HomoRuntime {
 pub enum ModelKind {
     Tera,
     Pocket,
+    /// Малёк Ванёк (vanya.rs): phonemes through eSpeak, one small graph per voice.
+    Vanya,
 }
 
 struct TeraGraphs {
@@ -688,6 +690,7 @@ pub struct TextToSpeech {
     homo: Option<HomoRuntime>,
     tera: Option<TeraGraphs>,
     pocket: Option<crate::pocket::Pocket>,
+    vanya: Option<crate::vanya::Vanya>,
     /// Shtorm: the voice recording to speak with (set before each call).
     pub voice_path: String,
     /// Output rate of the engine — TeraTTS's 44.1 kHz for both (Shtorm's 24 kHz is converted).
@@ -696,7 +699,7 @@ pub struct TextToSpeech {
 
 impl TextToSpeech {
     fn new(kind: ModelKind, homo: Option<HomoRuntime>, tera: Option<TeraGraphs>, pocket: Option<crate::pocket::Pocket>) -> Self {
-        TextToSpeech { kind, homo, tera, pocket, voice_path: String::new(), sample_rate: tera::SAMPLE_RATE }
+        TextToSpeech { kind, homo, tera, pocket, vanya: None, voice_path: String::new(), sample_rate: tera::SAMPLE_RATE }
     }
 
     /// One utterance through the TeraTTS graphs (spec: teratts.py `_generate_latent`).
@@ -726,6 +729,21 @@ impl TextToSpeech {
             }
         }
 
+        if self.kind == ModelKind::Vanya {
+            // Малёк Ванёк: stress as "+" (the table and eSpeak read the rest); its own tempo control
+            let Some(text) = tera::prepare_vanya(&source, &lang) else {
+                return Ok((Vec::new(), vec![0.0]));
+            };
+            let voice = crate::vanya::Vanya::voice_of(&self.voice_path);
+            let vanya = self.vanya.as_mut().ok_or_else(|| anyhow::anyhow!("Vanya not loaded"))?;
+            vanya.set_voice(voice)?;
+            let raw = vanya.say(&text, crate::vanya::DEFAULT_SPEED * speed, crate::vanya::DEFAULT_PITCH_SHIFT)?;
+            let wav = crate::pocket::resample(&raw, crate::vanya::RATE, tera::SAMPLE_RATE as u32);
+            let mut wav = tera::trim_edges(&wav, 0.02, 0.10);
+            tera::fade_out(&mut wav);
+            let kept = wav.len() as f32 / tera::SAMPLE_RATE as f32;
+            return Ok((wav, vec![kept]));
+        }
         if self.kind == ModelKind::Pocket {
             // Shtorm: stress as U+0301; it speaks at its own pace — the reading speed is a
             // pitch-preserving stretch of the finished audio
@@ -1210,7 +1228,8 @@ pub fn load_text_to_speech(onnx_dir: &str, use_gpu: bool, use_xnnpack: bool, ort
     }
 
     // Shtorm PocketTTS RU: its own folder (flow_lm_main.onnx …)
-    let kind = if crate::pocket::is_pocket_dir(onnx_dir) { ModelKind::Pocket } else { ModelKind::Tera };
+    let kind = if crate::vanya::is_vanya_dir(onnx_dir) { ModelKind::Vanya }
+        else if crate::pocket::is_pocket_dir(onnx_dir) { ModelKind::Pocket } else { ModelKind::Tera };
     log::info!("model: {:?}", kind);
     let dp_path = format!("{}/duration_predictor.onnx", onnx_dir);
     let text_enc_path = format!("{}/text_encoder.onnx", onnx_dir);
@@ -1252,6 +1271,17 @@ pub fn load_text_to_speech(onnx_dir: &str, use_gpu: bool, use_xnnpack: bool, ort
             }
         }
     };
+    if kind == ModelKind::Vanya {
+        let (vanya, homo) = std::thread::scope(|s| {
+            let hd = homo_dir.clone();
+            let ho = s.spawn(move || load_homo(hd));
+            (crate::vanya::Vanya::load(onnx_dir, ort_threads, crate::vanya::ESPEAK_LIB), ho.join().ok().flatten())
+        });
+        log::info!("engine models loaded in {} ms", started.elapsed().as_millis());
+        let mut t = TextToSpeech::new(kind, homo, None, None);
+        t.vanya = Some(vanya?);
+        return Ok(t);
+    }
     if kind == ModelKind::Pocket {
         let (pocket, homo) = std::thread::scope(|s| {
             let hd = homo_dir.clone();

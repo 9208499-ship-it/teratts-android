@@ -15,6 +15,9 @@ object VoiceLibrary {
 
     /** file → the name shown in voice lists */
     private val NAMES = mapOf(
+        // 1.92: Малёк Ванёк (its two voices: vanya_m1.vanya, vanya_f1.vanya)
+        "vanya_m1.json" to "Ванёк — мужской (м)",
+        "vanya_f1.json" to "Ванёк — женский (ж)",
         "lib_m01_gravel-pete.json" to "Gravel Pete — низкий, хриплый (м)",
         "lib_m02_smooth-cassius.json" to "Smooth Cassius — мягкий, лёгкий (м)",
         "lib_m03_old-salt-silas.json" to "Old Salt Silas — бывалый рассказчик (м)",
@@ -60,8 +63,8 @@ object VoiceLibrary {
     /** What a voice is called in the lists: the name the user gave it, the library ones by name and manner, others by file name. */
     fun label(file: String): String {
         own[stem(file)]?.let { return it }
-        val f = if (file.endsWith(".json")) file else "${file.removeSuffix(".wav")}.json"
-        return NAMES[f] ?: file.removeSuffix(".json").removeSuffix(".wav")
+        val f = if (file.endsWith(".json")) file else "${file.removeSuffix(".wav").removeSuffix(AssetManager.VANYA_EXT)}.json"
+        return NAMES[f] ?: file.removeSuffix(".json").removeSuffix(".wav").removeSuffix(AssetManager.VANYA_EXT)
     }
 
     // ---- 1.86: своё название голоса (файл остаётся прежним — на него ссылаются настройки ролей и книг) ----
@@ -69,7 +72,7 @@ object VoiceLibrary {
     @Volatile private var own: Map<String, String> = emptyMap()
     @Volatile private var ownLoaded = false
 
-    private fun stem(file: String) = file.removeSuffix(".json").removeSuffix(".wav")
+    private fun stem(file: String) = file.removeSuffix(".json").removeSuffix(".wav").removeSuffix(AssetManager.VANYA_EXT)
 
     private fun reloadNames(context: Context) {
         own = context.getSharedPreferences(NAMES_PREFS, Context.MODE_PRIVATE).all

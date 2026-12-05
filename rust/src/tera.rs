@@ -891,6 +891,22 @@ pub fn prepare_pocket(text: &str, lang: &str) -> Option<String> {
     Some(trailing_off(&comma_end_to_stop(&t)))
 }
 
+/// Front-end for Малёк Ванёк (vanya.rs): the common one with stress as "+" before the vowel; no respelling
+/// (its pronunciation table and eSpeak know the reduced vowels). Latin left over goes to eSpeak's English;
+/// None without Russian letters.
+pub fn prepare_vanya(text: &str, lang: &str) -> Option<String> {
+    if lang.to_lowercase().starts_with("en") {
+        return None;
+    }
+    let (t, _) = common_front(text, lang);
+    let t = WS.replace_all(&t, " ").trim().to_string();
+    let t = t.trim_start_matches(|c: char| ",;:".contains(c) || c.is_whitespace()).to_string();
+    if !t.chars().any(|c| matches!(c, 'А'..='я' | 'Ё' | 'ё')) {
+        return None;
+    }
+    Some(t)
+}
+
 /// 1.91: «сш», «зш» inside a word are said as a long «ш» (вы́сшая [вы́ш:ая], бесшу́мный, ни́зший); Shtorm
 /// said the «с» apart in the rarer words (несшая, спасшая, пасшая — owner, 4.12.2026). Written as «шш».
 pub fn sh_cluster(t: &str) -> String {

@@ -182,6 +182,7 @@ mod stretch;
 mod pocket;
 mod pocketq;
 mod denoise;
+mod vanya;
 mod thermal;
 
 use helper::{load_text_to_speech, load_voice_style, load_and_mix_voice_styles, TextToSpeech, Style};
@@ -328,7 +329,11 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_synthesiz
 
     // Shtorm: the voice is a recording (.wav); a TeraTTS voice file asked for is said in the
     // default Shtorm voice — Kotlin normally sends the right one
-    let style = if engine.tts.kind == helper::ModelKind::Pocket {
+    // Малёк Ванёк: the voice file only names the voice (vanya_m1 / vanya_f1)
+    let style = if engine.tts.kind == helper::ModelKind::Vanya {
+        engine.tts.voice_path = style_path.split(';').next().unwrap_or("").to_string();
+        Style { ttl: ndarray::Array3::zeros((1, 50, 256)), dp: ndarray::Array3::zeros((1, 8, 16)) }
+    } else if engine.tts.kind == helper::ModelKind::Pocket {
         let voice = style_path.split(';').next().unwrap_or("").to_string();
         engine.tts.voice_path = if voice.ends_with(".wav") && std::path::Path::new(&voice).exists() {
             voice

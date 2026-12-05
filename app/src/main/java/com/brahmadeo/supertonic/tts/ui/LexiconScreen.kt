@@ -1102,6 +1102,7 @@ private fun EngineSection() {
     remember { engineShown.value = assets.engine(context); 0 }
     var engine by engineShown
     var ready by remember { mutableStateOf(assets.shtormReady(context)) }
+    var vanyaReady by remember { mutableStateOf(assets.vanyaReady(context)) }
     var precision by remember { mutableStateOf(assets.shtormPrecision(context)) }
     var liveliness by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormLiveliness) }
     var brightness by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormBrightness) }
@@ -1114,6 +1115,21 @@ private fun EngineSection() {
     var error by remember { mutableStateOf<String?>(null) }
     fun restart() = restartEngine(context)
     fun choose(e: String) {
+        if (e == assets.ENGINE_VANYA && !vanyaReady) {
+            if (progress != null) return
+            error = null; progress = 0f
+            scope.launch {
+                try {
+                    assets.downloadVanya(context) { p -> scope.launch { progress = p } }
+                    vanyaReady = assets.vanyaReady(context)
+                    if (vanyaReady) { assets.setEngine(context, e); engine = e; restart() }
+                } catch (ex: Exception) {
+                    error = context.getString(AppR.string.engine_download_failed, ex.message ?: "?")
+                }
+                progress = null
+            }
+            return
+        }
         if (e == assets.ENGINE_SHTORM && !ready) {
             if (progress != null) return
             error = null; progress = 0f
@@ -1137,7 +1153,9 @@ private fun EngineSection() {
         for ((id, title, desc) in listOf(
             Triple(assets.ENGINE_TERA, stringResource(AppR.string.engine_tera), stringResource(AppR.string.engine_tera_desc)),
             Triple(assets.ENGINE_SHTORM, stringResource(AppR.string.engine_shtorm), stringResource(
-                if (ready) AppR.string.engine_shtorm_desc_ready else AppR.string.engine_shtorm_desc_download))
+                if (ready) AppR.string.engine_shtorm_desc_ready else AppR.string.engine_shtorm_desc_download)),
+            Triple(assets.ENGINE_VANYA, stringResource(AppR.string.engine_vanya), stringResource(
+                if (vanyaReady) AppR.string.engine_vanya_desc_ready else AppR.string.engine_vanya_desc_download))
         )) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1394,6 +1412,11 @@ private fun EngineSection() {
         if (ready && engine != assets.ENGINE_SHTORM && progress == null) {
             TextButton(onClick = { assets.deleteShtorm(context); ready = false }) {
                 Text(stringResource(AppR.string.engine_shtorm_delete, assets.shtormSizeMb(context)))
+            }
+        }
+        if (vanyaReady && engine != assets.ENGINE_VANYA && progress == null) {
+            TextButton(onClick = { assets.deleteVanya(context); vanyaReady = false }) {
+                Text(stringResource(AppR.string.engine_vanya_delete, assets.vanyaSizeMb(context)))
             }
         }
     }

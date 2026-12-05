@@ -428,6 +428,10 @@
     <string name="engine_shtorm_desc_download">Russian PocketTTS by ArtShtorm: speaks in the voice of any short recording, places stress well. Downloaded when chosen, about 215 MB</string>
     <string name="engine_shtorm_desc_ready">Russian PocketTTS by ArtShtorm: speaks in the voice of any short recording. Your own recording is added under «Import voice». Downloaded</string>
     <string name="engine_shtorm_delete">Delete Pocket TTS (%1$d MB)</string>
+    <string name="engine_vanya">Malyok Vanyok (small and fast)</string>
+    <string name="engine_vanya_desc_download">A small Russian model (Tiny Vanya by region23): two voices, male and female, quick even on a weak phone. Downloaded when chosen, about 105 MB</string>
+    <string name="engine_vanya_desc_ready">A small Russian model (Tiny Vanya by region23): two voices, male and female, quick even on a weak phone. Downloaded</string>
+    <string name="engine_vanya_delete">Delete Malyok Vanyok (%1$d MB)</string>
     <string name="shtorm_liveliness_title">Pocket TTS liveliness</string>
     <string name="shtorm_liveliness_desc">Left: steadier and calmer, fewer slips. Right: livelier and more expressive, but it stumbles more. Now %1$s, usually 0.30</string>
     <string name="shtorm_liveliness_reset">Back to usual (0.30)</string>
@@ -521,6 +525,7 @@
     <string name="sheet_view_page">Page</string>
     <string name="sheet_model">Model</string>
     <string name="sheet_engine_pocket">Pocket TTS</string>
+    <string name="sheet_engine_vanya">Vanyok</string>
     <string name="sheet_all_settings">All settings</string>
     <string name="sleep_chapter_chip">Chapter</string>
     <string name="sleep_strip_minutes">Stops in %1$d min</string>

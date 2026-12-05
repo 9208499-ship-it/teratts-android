@@ -134,7 +134,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
      * (.json) for TeraTTS. Shtorm voices used to be looked up as "my_Папа.wav.json" and were never found.
      */
     private fun voiceFileFor(name: String): String {
-        val stem = File(name).name.removeSuffix(".json").removeSuffix(".wav")
+        val stem = File(name).name.removeSuffix(".json").removeSuffix(".wav").removeSuffix(AssetManager.VANYA_EXT)
         val dir = File(filesDir, "${AssetManager.MODEL_VERSION}/voice_styles")
         val ext = AssetManager.voiceExtension(this)
         return listOf("$stem$ext", "$stem.json", "$stem.wav").firstOrNull { File(dir, it).isFile } ?: "$stem$ext"
@@ -150,7 +150,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
     override fun onGetDefaultVoiceNameFor(lang: String?, country: String?, variant: String?): String {
         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
         val selected = prefs.getString("selected_voice", "ru_f1.json") ?: "ru_f1.json"
-        val voiceName = selected.removeSuffix(".json").removeSuffix(".wav")
+        val voiceName = selected.removeSuffix(".json").removeSuffix(".wav").removeSuffix(AssetManager.VANYA_EXT)
         val prefix = normalizeLanguage(lang)
         return "$prefix-supertonic-$voiceName"
     }
@@ -167,7 +167,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
             ?.map { it.removeSuffix(ext) }?.sorted() ?: emptyList()
         val voiceNames = if (ext == ".json")
             (AssetManager.VOICES + AssetManager.SUPERTONIC_VOICES.map { "st3_$it" } + onDisk).distinct()
-        else onDisk.ifEmpty { listOf(AssetManager.SHTORM_DEFAULT_VOICE.removeSuffix(".wav")) }
+        else onDisk.ifEmpty { listOf(AssetManager.defaultVoiceFor(ext).removeSuffix(ext)) }
         if (!AssetManager.isReady(this)) return voicesList
 
         ANDROID_LOCALE_TRIPLES.forEach { (twoLetter, _, _) ->

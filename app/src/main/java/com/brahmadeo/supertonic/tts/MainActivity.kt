@@ -712,7 +712,7 @@ class MainActivity : ComponentActivity() {
         val chosen = viewModel.selectedVoiceFile.value
         if (viewModel.voiceFiles.isNotEmpty() && chosen !in viewModel.voiceFiles.values) {
             val stem = chosen.substringBeforeLast('.')
-            val fallback = if (ext == ".wav") AssetManager.SHTORM_DEFAULT_VOICE else AssetManager.DEFAULT_VOICE_FILE
+            val fallback = AssetManager.defaultVoiceFor(ext)
             viewModel.selectedVoiceFile.value = listOf("$stem$ext", fallback).firstOrNull { it in viewModel.voiceFiles.values }
                 ?: viewModel.voiceFiles.values.sorted().first()
         }
