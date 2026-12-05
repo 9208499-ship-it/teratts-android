@@ -98,10 +98,10 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     // ---- a word's stress, from a double tap on the book page ----
-    private val stressWordState = mutableStateOf<Triple<String?, String, String?>?>(null)
+    private val stressWordState = mutableStateOf<Triple<List<String>, String, List<String>>?>(null)
     private var stressPaused = false     // reading was paused for the dialog: go on after it
 
-    private fun askStress(word: String, before: String?, after: String?) {
+    private fun askStress(word: String, before: List<String>, after: List<String>) {
         stressPaused = isPlayingState.value
         if (stressPaused) try { playbackService?.pause() } catch (_: Exception) {}
         stressWordState.value = Triple(before, word, after)

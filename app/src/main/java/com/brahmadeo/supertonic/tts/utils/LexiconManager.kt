@@ -42,7 +42,9 @@ object LexiconManager {
                        /** 1.87: «настороженн*» — every word with this start, its ending kept (group 1) */
                        val stem: Boolean = false,
                        /** 1.87: a regex whose replacement takes the found groups ($1, $2 …) */
-                       val groups: Boolean = false)
+                       val groups: Boolean = false,
+                       /** 1.91: a phrase replaced word by word, punctuation and «…» between ([ContextPhrase]) */
+                       val ctx: Pair<List<String>, List<String>>? = null)
     @Volatile private var isLoaded = false
     // Master switch: when false, apply() is a no-op even if rules exist.
     // Default ON so existing users keep their behavior; persisted per-device.
@@ -229,7 +231,9 @@ object LexiconManager {
         for (rule in compiledRules) {
             if (rule == null) continue
             try {
-                processed = if (rule.stem || rule.groups) replaceFound(processed, rule)
+                processed = if (rule.ctx != null) ContextPhrase.apply(processed, rule.ctx.first, rule.ctx.second,
+                        rule.ignoreCase, if (rule.ignoreCase) { f, w -> keepCase(f, w) } else null)
+                else if (rule.stem || rule.groups) replaceFound(processed, rule)
                 else if (rule.pattern != null) rule.pattern.matcher(processed).replaceAll(rule.quoted)
                 else replacePlain(processed, rule.words, rule.ignoreCase, rule.replacement)
             } catch (e: Exception) {
@@ -310,7 +314,7 @@ object LexiconManager {
      * would change the text, and the phrase would no longer be found in it.
      */
     private fun phrasesFirst(items: List<LexiconItem>): List<LexiconItem> =
-        items.sortedBy { if (!it.isRegex && it.term.trim().contains(' ')) 0 else 1 }
+        items.sortedBy { if (!it.isRegex && it.term.trim().let { t -> t.contains(' ') || t.contains('…') || t.contains("...") }) 0 else 1 }
 
     /**
      * The word or phrase of a plain rule as it is matched: invisible characters out, a dash of any
@@ -371,6 +375,10 @@ object LexiconManager {
                 } catch (e: Exception) {
                     android.util.Log.w("TeraLexicon", "rule not compiled: ${item.term}: ${e.message}"); null
                 }
+            }
+            // 1.91: a phrase with as many words in the replacement — word by word, across commas, «…» = any words
+            ContextPhrase.compile(plain, item.replacement.trim())?.let { ctx ->
+                return Rule(null, ctx.first, item.ignoreCase, "", item.replacement, ctx = ctx)
             }
             val words = plain.split(Regex("\\s+")).filter { it.isNotEmpty() }
             return if (words.isEmpty()) null else Rule(null, words, item.ignoreCase, "", item.replacement)

@@ -877,6 +877,7 @@ pub fn prepare_pocket(text: &str, lang: &str) -> Option<String> {
     }
     let (t, _) = common_front(text, lang);
     let t = respell_homographs(&t);
+    let t = sh_cluster(&t);
     let t = plus_to_acute(&t, true);
     let t: String = t.chars().filter(|c| !c.is_ascii_alphabetic()).collect();
     // 1.90: a spaced dash after a comma is said as the comma alone (as «—» already is, common_front)
@@ -888,6 +889,23 @@ pub fn prepare_pocket(text: &str, lang: &str) -> Option<String> {
         return None;
     }
     Some(trailing_off(&comma_end_to_stop(&t)))
+}
+
+/// 1.91: «сш», «зш» inside a word are said as a long «ш» (вы́сшая [вы́ш:ая], бесшу́мный, ни́зший); Shtorm
+/// said the «с» apart in the rarer words (несшая, спасшая, пасшая — owner, 4.12.2026). Written as «шш».
+pub fn sh_cluster(t: &str) -> String {
+    if !t.contains(|c| matches!(c, 'ш' | 'Ш')) {
+        return t.to_string();
+    }
+    let ch: Vec<char> = t.chars().collect();
+    ch.iter().enumerate().map(|(i, &c)| {
+        let next_sh = matches!(ch.get(i + 1), Some('ш' | 'Ш'));
+        match c {
+            'с' | 'з' if next_sh => 'ш',
+            'С' | 'З' if next_sh => 'Ш',
+            _ => c,
+        }
+    }).collect()
 }
 
 /// «, -», «, –», «, —» with a space after the dash.
@@ -1368,6 +1386,8 @@ mod tests {
                                "это все знают", "правда?", "Да..."]);
         let pauses: Vec<f32> = p.iter().map(|x| x.1).collect();
         assert_eq!(pauses, vec![PAUSE_COLON, PAUSE_SENTENCE, PAUSE_SEMICOLON, PAUSE_DASH, PAUSE_SENTENCE, PAUSE_ELLIPSIS]);
+        // 1.91: «сш/зш» → a long «ш»
+        assert_eq!(sh_cluster("Вы́сшая, ни́зший, Сшить, бесшу́мный"), "Вы́шшая, ни́шший, Шшить, бешшу́мный");
         // 1.91: an ellipsis cuts before a small letter too; one long pause; «?..» likewise
         let e = pause_split("Я думал… что ты придёшь. Ну... да, конечно. Как?.. зачем");
         assert_eq!(e.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(),

@@ -51,8 +51,9 @@ fun withStress(word: String, at: Int): String =
 @Composable
 fun StressDialog(
     word: String,
-    before: String?,
-    after: String?,
+    /** 1.91: up to three words before it (nearest first) and after it, within the sentence */
+    before: List<String>,
+    after: List<String>,
     initial: Int,
     /** 1.89: how the dictionary says this word now, if not just a stress («Произносить как» opens with it) */
     said: String? = null,
@@ -63,10 +64,23 @@ fun StressDialog(
     // positions are counted from the start of the tapped word (the word before gives negatives)
     var at by remember(word) { mutableIntStateOf(if (initial in word.indices && isVowel(word[initial])) initial else Int.MIN_VALUE) }
     var yo by remember(word) { mutableStateOf(setOf<Int>()) }
-    var withBefore by remember(word) { mutableStateOf(false) }
-    var withAfter by remember(word) { mutableStateOf(false) }
-    val shift = if (withBefore && before != null) before.length + 1 else 0
-    val phrase = (if (withBefore && before != null) "$before " else "") + word + (if (withAfter && after != null) " $after" else "")
+    // 1.91: which words around it are taken in (index: 0 = the nearest); a word left out between two taken
+    // in (or between the word and one taken in) becomes «…» — any words there, within the sentence
+    var selBefore by remember(word) { mutableStateOf(setOf<Int>()) }
+    var selAfter by remember(word) { mutableStateOf(setOf<Int>()) }
+    fun side(words: List<String>, sel: Set<Int>): List<String> {
+        val far = sel.maxOrNull() ?: return emptyList()
+        val out = ArrayList<String>()
+        var gap = false
+        for (i in 0..far) {
+            if (i in sel) { if (gap) out += "…"; out += words[i]; gap = false } else gap = true
+        }
+        return out
+    }
+    val left = side(before, selBefore).reversed()
+    val right = side(after, selAfter)
+    val shift = if (left.isEmpty()) 0 else left.joinToString(" ").length + 1
+    val phrase = (left + word + right).joinToString(" ")
     val rel = { i: Int -> i - shift }
     // a stress or «ё» on a word that is no longer taken in is dropped
     val inPhrase = { r: Int -> r + shift in phrase.indices }
@@ -134,15 +148,22 @@ fun StressDialog(
                         }
                     }
                 }
-                // "у в+орот": the stress only in this phrase — take the word before / after in
-                if (before != null || after != null) {
+                // "у в+орот": the stress only in this phrase — take words before / after in (1.91: up to three
+                // each side, across commas; a word further off — «…» for the ones between)
+                if (before.isNotEmpty() || after.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (before != null) FilterChip(selected = withBefore, onClick = { withBefore = !withBefore },
-                            label = { Text("+ «$before»") })
-                        if (after != null) FilterChip(selected = withAfter, onClick = { withAfter = !withAfter },
-                            label = { Text("+ «$after»") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        for (i in before.indices.reversed()) FilterChip(selected = i in selBefore,
+                            onClick = { selBefore = if (i in selBefore) selBefore - i else selBefore + i },
+                            label = { Text("«${before[i]}»") })
+                        Text("·", modifier = Modifier.align(Alignment.CenterVertically))
+                        for (i in after.indices) FilterChip(selected = i in selAfter,
+                            onClick = { selAfter = if (i in selAfter) selAfter - i else selAfter + i },
+                            label = { Text("«${after[i]}»") })
                     }
+                    Text(stringResource(AppR.string.stress_context_hint), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 }
                 Spacer(Modifier.height(8.dp))
                 FilterChip(selected = own, onClick = {

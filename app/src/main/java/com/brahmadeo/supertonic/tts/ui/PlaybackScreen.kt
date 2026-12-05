@@ -213,7 +213,7 @@ fun PlaybackScreen(
     sleepLeft: Int? = null,
     onSleepTimer: (Int) -> Unit = {},
     // a double tap on a word of the book page: its stress, for the user's dictionary
-    onWordDoubleTap: (String, String?, String?) -> Unit = { _, _, _ -> },
+    onWordDoubleTap: (String, List<String>, List<String>) -> Unit = { _, _, _ -> },
     // search the whole book (null — not a book)
     onSearch: (() -> Unit)? = null,
     // the chapter's number in the book and how many there are ("3/37"), null — not a book / not known yet
@@ -921,7 +921,7 @@ private fun PagedBookView(
     footer: String?,
     onTap: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
-    onWord: (String, String?, String?) -> Unit,
+    onWord: (String, List<String>, List<String>) -> Unit,
     onNextChapter: (() -> Unit)?,
     register: (top: (() -> Int)?, jump: ((Int) -> Unit)?) -> Unit,
     onPageShown: (Int) -> Unit = {},
@@ -1169,20 +1169,37 @@ internal fun wordAt(s: String, i: Int): String? {
     return s.substring(st, en).filter { it.isLetter() || it == '-' }.takeIf { w -> w.any { it.isLetter() } }
 }
 
-/** The word at [i] and the words right before and after it (only across spaces, not punctuation). */
-internal fun wordsAround(s: String, i: Int): Triple<String?, String, String?>? {
+/**
+ * The word at [i] and up to [n] words before it (nearest first) and after it. 1.91: across commas,
+ * dashes and quotes too (a context word for «все/всё» is often behind a comma), but not past the end
+ * of the sentence (. ! ? …).
+ */
+internal fun wordsAround(s: String, i: Int, n: Int = 3): Triple<List<String>, String, List<String>>? {
     val w = wordAt(s, i) ?: return null
     fun isW(c: Char) = c.isLetter() || c == '\u0301' || c == '\u00AD' || c == '+' || c == '-'
+    fun end(c: Char) = c == '.' || c == '!' || c == '?' || c == '…' || c == '\n' || c == '\u2029'
     var a = i.coerceIn(0, s.length - 1)
     if (!isW(s[a]) && a > 0) a--
     var st = a; while (st > 0 && isW(s[st - 1])) st--
     var en = a + 1; while (en < s.length && isW(s[en])) en++
+    val before = ArrayList<String>()
     var j = st - 1
-    while (j >= 0 && (s[j] == ' ' || s[j] == '\u00A0')) j--
-    val before = if (j in 0 until st - 1 && isW(s[j])) wordAt(s, j) else null
+    while (before.size < n) {
+        while (j >= 0 && !isW(s[j]) && !end(s[j])) j--
+        if (j < 0 || end(s[j])) break
+        var b = j; while (b > 0 && isW(s[b - 1])) b--
+        wordAt(s, j)?.let { before += it }
+        j = b - 1
+    }
+    val after = ArrayList<String>()
     var k = en
-    while (k < s.length && (s[k] == ' ' || s[k] == '\u00A0')) k++
-    val after = if (k > en && k < s.length && isW(s[k])) wordAt(s, k) else null
+    while (after.size < n) {
+        while (k < s.length && !isW(s[k]) && !end(s[k])) k++
+        if (k >= s.length || end(s[k])) break
+        var e = k; while (e < s.length && isW(s[e])) e++
+        wordAt(s, k)?.let { after += it }
+        k = e
+    }
     return Triple(before, w, after)
 }
 
@@ -1197,7 +1214,7 @@ private fun BookParagraph(
     onLayout: (TextLayoutResult) -> Unit,
     onTap: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
-    onWord: (String, String?, String?) -> Unit = { _, _, _ -> }
+    onWord: (String, List<String>, List<String>) -> Unit = { _, _, _ -> }
 ) {
     val pr = book.paragraphs[p]
     val shade = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
