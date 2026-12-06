@@ -911,6 +911,119 @@ fn correction(p: &Phones, durations: &[i64], prosody: &[[f32; 2]]) -> Option<Vec
     Some(offset)
 }
 
+/// How much higher (semitones) the stressed vowel of a phrase's first word is made than the unstressed
+/// vowels before it, when the model drew them longer (see [initial_stress]).
+const INITIAL_STRESS_RISE: f32 = 6.0;
+
+fn is_vowel(sym: &str) -> bool {
+    sym.chars().next().map_or(false, |c| "aɑʌɐəɪiɨyʊuɵoɔeɛæ".contains(c))
+}
+
+/// 1.93 (4PDA, 06.12.2026): at the start of a phrase the model draws the first vowel long — «Она́»,
+/// «Они́», «Окно́» sounded «О́на», «О́ни»: the unstressed «о» some 1.5–2 times longer than the stressed
+/// vowel, at the same pitch. When an unstressed vowel before the stress of the first word is not shorter
+/// than the stressed one, the stressed vowel (and the consonant before it) is raised to
+/// [INITIAL_STRESS_RISE] semitones above it: the pitch tells the stress where the length does not.
+fn initial_stress(p: &Phones, durations: &[i64], prosody: &[[f32; 2]]) -> Option<Vec<f32>> {
+    let &(ws, we) = p.words.first()?;
+    let s = (ws..we).find(|&i| p.stress[i] > 0 && is_vowel(&p.symbols[i]))?;
+    let before: Vec<usize> = (ws..s).filter(|&i| is_vowel(&p.symbols[i])).collect();
+    if before.is_empty() {
+        return None;
+    }
+    let dur = |i: usize| durations.get(i).copied().unwrap_or(0);
+    if before.iter().map(|&i| dur(i)).max()? < dur(s) {
+        return None;
+    }
+    let mut starts = Vec::with_capacity(durations.len());
+    let mut at = 0usize;
+    for &d in durations {
+        starts.push(at);
+        at += d.max(0) as usize;
+    }
+    let f0 = |i: usize| -> Option<f32> {
+        let a = (*starts.get(i)?).min(prosody.len());
+        let b = (a + dur(i).max(0) as usize).min(prosody.len());
+        let v: Vec<f32> = prosody[a..b].iter().filter(|f| f[1] > 0.5).map(|f| f[0]).collect();
+        if v.is_empty() { None } else { Some(v.iter().sum::<f32>() / v.len() as f32) }
+    };
+    let stressed = f0(s)?;
+    let unstressed = before.iter().filter_map(|&i| f0(i)).fold(f32::NEG_INFINITY, f32::max);
+    if !unstressed.is_finite() {
+        return None;
+    }
+    #[allow(unused_mut)]
+    let mut rise = INITIAL_STRESS_RISE;
+    #[cfg(not(target_os = "android"))]
+    if let Some(r) = std::env::var("VANYA_RISE").ok().and_then(|v| v.parse().ok()) { rise = r; }
+    let need = rise * SEMITONE - (stressed - unstressed);
+    if need <= 0.0 {
+        return None;
+    }
+    let mut offset = vec![0.0f32; p.ids.len()];
+    offset[s] = need;
+    if s > ws && !is_vowel(&p.symbols[s - 1]) {
+        offset[s - 1] = need * 0.5;
+    }
+    Some(offset)
+}
+
+/// The unstressed vowels before the stress of the first word, drawn at least as long as the stressed one
+/// (see [initial_stress]): (token, frames to keep). The male voice was still heard «О́на» with the
+/// pitch raised (owner, 06.12.2026): the length is what tells the stress there, so it is cut.
+fn initial_long_vowels(p: &Phones, durations: &[i64]) -> Vec<(usize, usize)> {
+    let Some(&(ws, we)) = p.words.first() else { return Vec::new() };
+    let Some(s) = (ws..we).find(|&i| p.stress[i] > 0 && is_vowel(&p.symbols[i])) else { return Vec::new() };
+    let ds = durations.get(s).copied().unwrap_or(0).max(0) as usize;
+    let keep = ((ds as f32 * INITIAL_VOWEL_SHARE).round() as usize).max(3);
+    (ws..s).filter(|&i| is_vowel(&p.symbols[i]))
+        .filter_map(|i| {
+            let d = durations.get(i).copied().unwrap_or(0).max(0) as usize;
+            (d > keep).then_some((i, keep))
+        })
+        .collect()
+}
+
+/// The first unstressed vowel is cut to this share of the stressed one's length.
+const INITIAL_VOWEL_SHARE: f32 = 0.55;
+
+/// `audio` with `cut` samples taken out of `a..b` (a steady vowel): the join is where the waveform
+/// after the gap matches the one before it best (within a pitch period), with a short cross-fade —
+/// no click, no break in the voice.
+fn cut_inside(audio: &[f32], a: usize, b: usize, cut: usize) -> Vec<f32> {
+    const W: usize = 240; // the cross-fade, 10 ms
+    const SEARCH: usize = 240; // up to a period of 100 Hz
+    let b = b.min(audio.len());
+    if b <= a || cut == 0 || b - a < cut + 2 * W + SEARCH {
+        return audio.to_vec();
+    }
+    let x = a + (b - a - cut - SEARCH) / 2; // the cross-fade starts here
+    let mut best = (f32::NEG_INFINITY, cut);
+    for r in cut.saturating_sub(SEARCH / 2)..=cut + SEARCH / 2 {
+        if x + r + W > b {
+            break;
+        }
+        let (mut xy, mut xx, mut yy) = (0f32, 0f32, 0f32);
+        for k in 0..W {
+            let (u, v) = (audio[x + k], audio[x + r + k]);
+            xy += u * v; xx += u * u; yy += v * v;
+        }
+        let c = xy / (xx * yy).sqrt().max(1e-9);
+        if c > best.0 {
+            best = (c, r);
+        }
+    }
+    let r = best.1;
+    let mut out = Vec::with_capacity(audio.len() - r);
+    out.extend_from_slice(&audio[..x]);
+    for k in 0..W {
+        let t = (k as f32 + 0.5) / W as f32;
+        out.push(audio[x + k] * (1.0 - t) + audio[x + r + k] * t);
+    }
+    out.extend_from_slice(&audio[x + r + W..]);
+    out
+}
+
 // ------------------------------------------------------------------------------------------------ the voice
 
 pub struct Vanya {
@@ -986,18 +1099,50 @@ impl Vanya {
         let Some(p) = self.lex.phonemize(piece)? else { return Ok(()) };
         let limit = self.lex.f.max_tokens - 12;
         if p.ids.len() <= limit {
-            let (mut audio, mut durations, prosody) = self.run(&p, speed, pitch_shift, None)?;
-            if is_yes_no(piece) {
-                if let Some(offset) = correction(&p, &durations, &prosody) {
-                    let again = self.run(&p, speed, pitch_shift, Some(&offset))?;
-                    audio = again.0;
-                    durations = again.1;
+            let (mut audio, mut durations, mut prosody) = self.run(&p, speed, pitch_shift, None)?;
+            // the pitch corrections: a yes/no question's rise, the stress of the first word
+            let rise = if is_yes_no(piece) { correction(&p, &durations, &prosody) } else { None };
+            let first = initial_stress(&p, &durations, &prosody);
+            let offset = match (rise, first) {
+                (None, None) => None,
+                (Some(a), None) | (None, Some(a)) => Some(a),
+                (Some(a), Some(b)) => Some(a.iter().zip(&b).map(|(x, y)| x + y).collect()),
+            };
+            if let Some(offset) = offset {
+                let again = self.run(&p, speed, pitch_shift, Some(&offset))?;
+                audio = again.0;
+                durations = again.1;
+                prosody = again.2;
+            }
+            #[cfg(not(target_os = "android"))]
+            if std::env::var("VANYA_DEBUG").is_ok() {
+                // per token: symbol, stress, frames, the model's mean prosody (log F0, energy) over them
+                let mut at = 0usize;
+                for (k, d) in durations.iter().enumerate() {
+                    let d = *d as usize;
+                    let seg = &prosody[at.min(prosody.len())..(at + d).min(prosody.len())];
+                    let m = |j: usize| if seg.is_empty() { 0.0 } else { seg.iter().map(|v| v[j]).sum::<f32>() / seg.len() as f32 };
+                    eprintln!("{:>6} s{} {:3} f0 {:6.3} en {:6.3}", p.symbols.get(k).map(|s| s.as_str()).unwrap_or("?"), p.stress[k], d, m(0), m(1));
+                    at += d;
                 }
             }
             let frames: i64 = durations.iter().sum();
             if (frames as usize) < self.lex.f.max_frames {
                 anyhow::ensure!(frames >= 1 && audio.len() == frames as usize * self.lex.f.hop && audio.iter().all(|v| v.is_finite()),
                     "vanya: invalid audio");
+                // the long first vowel of the phrase shortened (from the last: earlier positions stay)
+                let hop = self.lex.f.hop;
+                #[allow(unused_mut)]
+                let mut shorten = true;
+                #[cfg(not(target_os = "android"))]
+                if std::env::var("VANYA_NOCUT").is_ok() { shorten = false; }
+                if shorten {
+                    let starts: Vec<usize> = durations.iter().scan(0usize, |at, &d| { let s = *at; *at += d.max(0) as usize; Some(s) }).collect();
+                    for &(i, keep) in initial_long_vowels(&p, &durations).iter().rev() {
+                        let d = durations[i].max(0) as usize;
+                        audio = cut_inside(&audio, starts[i] * hop, (starts[i] + d) * hop, (d - keep) * hop);
+                    }
+                }
                 out.extend_from_slice(&audio);
                 return Ok(());
             }
