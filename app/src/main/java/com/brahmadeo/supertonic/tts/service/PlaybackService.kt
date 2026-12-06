@@ -1383,39 +1383,56 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         serviceScope.launch(Dispatchers.IO) {
             try {
                 val bs = com.brahmadeo.supertonic.tts.utils.BookSession
-                val stop = { roleAheadMark !== mark || !isActive }
+                val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+                val gone = { roleAheadMark !== mark || !isActive }
+                // 1.98: with the screen off the phone leaves the app a few slow cores, and the model beside
+                // the voice took them: the reading fell to a third of real time, with pauses (tolyos, evening:
+                // both slowdowns were the model's minutes to the second). Now it gives way: the window it is
+                // in stops (what it read is kept), and it goes on once the screen is on or the reading paused.
+                val yieldNow = { !pm.isInteractive && isPlaying }
+                val stop = { gone() || yieldNow() }
+                suspend fun work() {
+                    if (stop() || !bs.isCurrent(this@PlaybackService, cur)) return
+                    val path = bs.currentPath(this@PlaybackService) ?: return
+                    val scope = File(path).name
+                    suspend fun renew() {
+                        val p = voicePlan(cur, sentences, stylePath, scope)
+                        if (!stop()) roleFresh = RoleFresh(cur, p)
+                    }
+                    // worked out since the plan was made (the first start's window finished after its wait, a short
+                    // chapter; a chapter made ahead): the plan was the rules' — made again once (1.56)
+                    if (own && !planReady && rm.ready(this@PlaybackService, scope, cur)) renew()
+                    if (own && !rm.ready(this@PlaybackService, scope, cur)) {
+                        // the reading gets the model's lines after its first window, then every three (a pass of the
+                        // rules over a long chapter costs a second or more on a phone — not after every window)
+                        var first = true
+                        roleModelRead(cur, scope, 2, from, Int.MAX_VALUE, Long.MAX_VALUE, stop,
+                            onWindow = { done, total ->
+                                if (done < total && !stop() && (first || done % 3 == 0)) runBlocking { renew() }
+                                first = false
+                            })
+                        if (stop()) return
+                        if (rm.ready(this@PlaybackService, scope, cur)) renew()
+                    }
+                    val next = bs.peekNextChapter(this@PlaybackService) ?: return
+                    // the same text the next chapter will be read as (continueWithNextChapter)
+                    val text = if (lang.lowercase().startsWith("ko") || next.endsWith(" .")) next else "$next ."
+                    if (stop() || rm.ready(this@PlaybackService, scope, text)) return
+                    val nextSentences = textNormalizer.splitIntoSentences(text, autoDetectRussian(text, lang))
+                    // made beforehand into a file: its roles were worked out then
+                    if (nextSentences.isEmpty() ||
+                        com.brahmadeo.supertonic.tts.utils.BookPrep.find(this@PlaybackService, path, text, nextSentences.size, stylePath) != null) return
+                    roleModelRead(text, scope, 2, 0, Int.MAX_VALUE, Long.MAX_VALUE, stop)
+                }
                 delay(15_000)                              // this chapter's own beginning is voiced first
-                if (stop() || !bs.isCurrent(this@PlaybackService, cur)) return@launch
-                val path = bs.currentPath(this@PlaybackService) ?: return@launch
-                val scope = File(path).name
-                suspend fun renew() {
-                    val p = voicePlan(cur, sentences, stylePath, scope)
-                    if (!stop()) roleFresh = RoleFresh(cur, p)
+                var told = false
+                while (!gone()) {
+                    while (yieldNow() && !gone()) delay(3_000)
+                    if (gone()) return@launch
+                    work()
+                    if (!yieldNow()) break
+                    if (!told) { told = true; bs.log(this@PlaybackService, "модель ролей: экран погашен — уступает ядра озвучке, продолжит позже") }
                 }
-                // worked out since the plan was made (the first start's window finished after its wait, a short
-                // chapter; a chapter made ahead): the plan was the rules' — made again once (1.56)
-                if (own && !planReady && rm.ready(this@PlaybackService, scope, cur)) renew()
-                if (own && !rm.ready(this@PlaybackService, scope, cur)) {
-                    // the reading gets the model's lines after its first window, then every three (a pass of the
-                    // rules over a long chapter costs a second or more on a phone — not after every window)
-                    var first = true
-                    roleModelRead(cur, scope, 2, from, Int.MAX_VALUE, Long.MAX_VALUE, stop,
-                        onWindow = { done, total ->
-                            if (done < total && !stop() && (first || done % 3 == 0)) runBlocking { renew() }
-                            first = false
-                        })
-                    if (stop()) return@launch
-                    if (rm.ready(this@PlaybackService, scope, cur)) renew()
-                }
-                val next = bs.peekNextChapter(this@PlaybackService) ?: return@launch
-                // the same text the next chapter will be read as (continueWithNextChapter)
-                val text = if (lang.lowercase().startsWith("ko") || next.endsWith(" .")) next else "$next ."
-                if (stop() || rm.ready(this@PlaybackService, scope, text)) return@launch
-                val nextSentences = textNormalizer.splitIntoSentences(text, autoDetectRussian(text, lang))
-                // made beforehand into a file: its roles were worked out then
-                if (nextSentences.isEmpty() ||
-                    com.brahmadeo.supertonic.tts.utils.BookPrep.find(this@PlaybackService, path, text, nextSentences.size, stylePath) != null) return@launch
-                roleModelRead(text, scope, 2, 0, Int.MAX_VALUE, Long.MAX_VALUE, stop)
             } catch (e: Exception) {
                 Log.w(TAG, "role model ahead: ${e.message}")
             }
