@@ -15,9 +15,7 @@ fun DownloadScreen(
     status: String,
     progress: Float,
     error: String? = null,
-    onRetry: () -> Unit = {},
-    /** 1.93: take Малёк Ванёк (smaller) instead of TeraTTS; null — not offered */
-    onVanya: (() -> Unit)? = null
+    onRetry: () -> Unit = {}
 ) {
     val message = stringResource(AppR.string.download_intro)
 
@@ -64,12 +62,6 @@ fun DownloadScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Text(stringResource(AppR.string.action_retry_download))
-                }
-            }
-            if (onVanya != null) {
-                Spacer(modifier = Modifier.height(24.dp))
-                OutlinedButton(onClick = onVanya) {
-                    Text(stringResource(AppR.string.download_use_vanya), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
         }

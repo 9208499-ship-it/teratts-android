@@ -50,9 +50,6 @@ object PunctuationPrefs {
 
     /** Shtorm's liveliness: the noise of each frame (0.1 steady … 0.7 lively, default 0.3 as MyTTS). */
     @Volatile var shtormLiveliness: Float = 0.3f
-    /** 1.93: Малёк Ванёк's expressiveness — the model's pitch range (1 as trained, flat at 0, up to 3) */
-    const val VANYA_PITCH_RANGE_DEFAULT = 2.0f
-    @Volatile var vanyaPitchRange: Float = VANYA_PITCH_RANGE_DEFAULT
         private set
 
     /**
@@ -100,7 +97,6 @@ object PunctuationPrefs {
         pauseScale = p.getFloat(KEY_PAUSE_SCALE, 1.0f)
         noiseScale = p.getFloat("noise_scale", 0.667f)
         shtormLiveliness = p.getFloat("shtorm_liveliness", 0.3f)
-        vanyaPitchRange = p.getFloat("vanya_pitch_range", VANYA_PITCH_RANGE_DEFAULT)
         shtormBrightness = p.getFloat("shtorm_brightness", 8f)
         shtormSteps = p.getInt("shtorm_steps", 1).coerceIn(1, 8)
         shtormDenoise = p.getInt("shtorm_denoise", DENOISE_OFF).coerceIn(DENOISE_OFF, DENOISE_ALWAYS)
@@ -148,13 +144,6 @@ object PunctuationPrefs {
         noiseScale = value.coerceIn(0.4f, 1.0f)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putFloat("noise_scale", noiseScale)
-            .apply()
-    }
-
-    fun setVanyaPitchRange(context: Context, value: Float) {
-        vanyaPitchRange = value.coerceIn(0f, 3f)
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putFloat("vanya_pitch_range", vanyaPitchRange)
             .apply()
     }
 

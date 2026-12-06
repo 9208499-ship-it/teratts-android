@@ -58,8 +58,8 @@ object AssetManager {
             SUPERTONIC_VOICES.map { supertonicLocal(it) }
 
     /**
-     * Can the app speak: TeraTTS's files are here, or another model is chosen and downloaded (1.93: with
-     * Pocket or Vanya alone the app asked for TeraTTS again and again — the owner, 06.12.2026).
+     * Can the app speak: TeraTTS's files are here, or Pocket is chosen and downloaded (1.93: with Pocket
+     * alone the app asked for TeraTTS again and again — 4PDA, 06.12.2026).
      */
     fun isReady(context: Context): Boolean = teraReady(context) || engine(context) != ENGINE_TERA
 
@@ -118,9 +118,6 @@ object AssetManager {
         }
     }
 
-    /** Set to stop TeraTTS's download (another model is taken instead); cleared when it starts again. */
-    @Volatile var teraCancelled = false
-
     /** Download to a .part file first, so an interrupted download never looks complete. */
     private fun fetch(url: String, target: File) {
         target.parentFile?.mkdirs()
@@ -128,15 +125,7 @@ object AssetManager {
         try {
             Log.d(TAG, "Downloading $url")
             URL(url).openStream().use { input ->
-                FileOutputStream(part).use { output ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        if (teraCancelled) throw java.util.concurrent.CancellationException("TeraTTS download stopped")
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        output.write(buf, 0, n)
-                    }
-                }
+                FileOutputStream(part).use { output -> input.copyTo(output) }
             }
             if (!part.renameTo(target)) throw java.io.IOException("rename failed: $part")
         } catch (e: Exception) {
@@ -392,82 +381,6 @@ object AssetManager {
         slowDir(context).deleteRecursively()
     }
 
-    // ---- 1.92: «Малёк Ванёк» (Tiny Vanya, region23/tiny-vanya v0.4.12: code Apache-2.0, weights Dialogs OpenRAIL):
-    // a small Russian voice, two voices (male, female), ≈105 MB. Its graphs in 8 bits (not told apart by ear),
-    // its pronunciation table and eSpeak NG's Russian data, hosted with the app's releases (rust/src/vanya.rs). ----
-    const val ENGINE_VANYA = "vanya"
-    private const val VANYA_URL = "https://github.com/9208499-ship-it/teratts-android/releases/download/models-vanya-v1"
-    private val VANYA_FILES = listOf(
-        Remote("m1.onnx", 46631965L, "266c1c65bfeb3d35bd392420b0b508de344717c526f46938f17355a5b2ca1092"),
-        Remote("f1.onnx", 46631965L, "0f6e9e66536c51d0f3abac4cec3fdcb169239c15a3f0e496d9583e8c70543f40"),
-        Remote("vanya.json", 6311446L, "4eaccec019b1ce0b1d4bb794a0e58c17356857a1c363c3559de4f38ad83a353d"),
-        Remote("vanya-espeak-ng-data.zip", 5222971L, "91b7dcfb720ce77c7bc5eee26fecd8e5a411094d85a2b7e058722d3db7572638")
-    )
-    /** The voices: files that only name them (the engine picks the graph by the name). */
-    val VANYA_VOICES = listOf("vanya_m1", "vanya_f1")
-    const val VANYA_EXT = ".vanya"
-    const val VANYA_DEFAULT_VOICE = "vanya_m1.vanya"
-
-    private fun vanyaDir(context: Context) = File(context.filesDir, "$MODEL_VERSION/vanya")
-
-    /** Vanya is here: the graphs, the table and eSpeak's data (unpacked), and its voices in the list. */
-    fun vanyaReady(context: Context): Boolean {
-        val dir = vanyaDir(context)
-        return VANYA_FILES.filter { !it.name.endsWith(".zip") }.all { File(dir, it.name).length() == it.size } &&
-            File(dir, "espeak-ng-data/ru_dict").isFile && File(dir, "espeak-ng-data/phontab").isFile
-    }
-
-    fun vanyaSizeMb(context: Context): Long =
-        (vanyaDir(context).walkTopDown().filter { it.isFile }.sumOf { it.length() }) / (1024 * 1024)
-
-    /** Downloads Vanya (≈105 MB, checked): only what is missing; eSpeak's data is unpacked and its archive deleted. */
-    suspend fun downloadVanya(context: Context, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
-        val dir = vanyaDir(context).apply { mkdirs() }
-        val needData = !File(dir, "espeak-ng-data/ru_dict").isFile
-        val missing = VANYA_FILES.filter { if (it.name.endsWith(".zip")) needData else File(dir, it.name).length() != it.size }
-        val total = missing.sumOf { it.size }.coerceAtLeast(1L)
-        var done = 0L
-        for (f in missing) {
-            val target = File(dir, f.name)
-            fetchCounting("$VANYA_URL/${f.name}", target) { n -> onProgress(((done + n).toFloat() / total).coerceIn(0f, 0.97f)) }
-            if (target.length() != f.size || sha256(target) != f.sha) {
-                target.delete()
-                throw java.io.IOException("файл ${f.name} повреждён, попробуйте ещё раз")
-            }
-            done += f.size
-        }
-        val zip = File(dir, "vanya-espeak-ng-data.zip")
-        if (zip.isFile) {
-            File(dir, "espeak-ng-data").deleteRecursively()
-            unzipInto(zip, dir)
-            zip.delete()
-        }
-        val voices = voiceDir(context).apply { mkdirs() }
-        for (v in VANYA_VOICES) File(voices, "$v$VANYA_EXT").takeIf { !it.exists() }?.writeText("Малёк Ванёк\n")
-        onProgress(1f)
-    }
-
-    private fun unzipInto(zip: File, dir: File) {
-        val root = dir.canonicalPath + File.separator
-        java.util.zip.ZipInputStream(zip.inputStream().buffered()).use { z ->
-            while (true) {
-                val e = z.nextEntry ?: break
-                val out = File(dir, e.name)
-                if (!out.canonicalPath.startsWith(root)) throw java.io.IOException("архив eSpeak повреждён")
-                if (e.isDirectory) { out.mkdirs(); continue }
-                out.parentFile?.mkdirs()
-                out.outputStream().use { z.copyTo(it) }
-            }
-        }
-    }
-
-    /** Frees the space Vanya takes (back to TeraTTS). */
-    fun deleteVanya(context: Context) {
-        if (engine(context) == ENGINE_VANYA) setEngine(context, ENGINE_TERA)
-        vanyaDir(context).deleteRecursively()
-        for (v in VANYA_VOICES) File(voiceDir(context), "$v$VANYA_EXT").delete()
-    }
-
     // ---- 1.81–1.82: быстрый движок Pocket — та же модель (бодрая v2 fast или спокойная v2 slow) в q4k на движке ptts
     // (libpocketq.so), ≈179 МБ для каждой. Файлы — в подпапке q4k папки модели; выбран — грузится только он. ----
     private const val KEY_FAST = "shtorm_fast"
@@ -536,7 +449,7 @@ object AssetManager {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val e = p.getString(KEY_ENGINE, ENGINE_TERA) ?: ENGINE_TERA
         if (e == "st3") dropSupertonic3(context)
-        if (e == ENGINE_VANYA && vanyaReady(context)) return ENGINE_VANYA
+        if (e == "vanya") return dropVanya(context)
         return if (e == ENGINE_SHTORM && shtormReady(context)) ENGINE_SHTORM else ENGINE_TERA
     }
 
@@ -549,15 +462,30 @@ object AssetManager {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ENGINE, ENGINE_TERA).apply()
     }
 
+    /**
+     * «Малёк Ванёк» was the third model in 1.92–1.93 and was taken out in 1.94 (the owner: far below Pocket).
+     * Its files (≈105 MB) go; Pocket takes over if it is here, otherwise TeraTTS.
+     */
+    private fun dropVanya(context: Context): String {
+        removeVanyaFiles(context)
+        val next = if (shtormReady(context)) ENGINE_SHTORM else ENGINE_TERA
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ENGINE, next).apply()
+        return next
+    }
+
+    /** Vanya's files, also when another model was chosen: checked at every engine start. */
+    private fun removeVanyaFiles(context: Context) {
+        val dir = File(context.filesDir, "$MODEL_VERSION/vanya")
+        if (!dir.exists()) return
+        dir.deleteRecursively()
+        voiceDir(context).listFiles { f -> f.name.endsWith(".vanya") }?.forEach { it.delete() }
+    }
+
     /** The folder of the model to start the engine with — every engine start goes through here. */
     fun modelDir(context: Context): File {
+        removeVanyaFiles(context)
         VoiceRhythm.load(context)
         loadCommaQuotes(context)
-        if (engine(context) == ENGINE_VANYA) {
-            engineKey = "vanya:"
-            com.brahmadeo.supertonic.tts.SupertonicTTS.pocketFast = false
-            return vanyaDir(context)
-        }
         val shtorm = engine(context) == ENGINE_SHTORM
         // the teacher has its own loudness and tempo: what was learned for the fast sampler must not
         // be applied to it (ka3ak78: «звук идёт волной» with the teacher on)
@@ -572,22 +500,8 @@ object AssetManager {
     /** Is the engine (as last started) Shtorm? */
     val shtormActive: Boolean get() = engineKey.startsWith("shtorm")
 
-    /** Is the engine (as last started) Vanya? */
-    val vanyaActive: Boolean get() = engineKey.startsWith("vanya")
-
     /** Voice files the current model speaks with: recordings (.wav) for Shtorm, voice files (.json) for TeraTTS. */
-    fun voiceExtension(context: Context) = when (engine(context)) {
-        ENGINE_SHTORM -> ".wav"
-        ENGINE_VANYA -> VANYA_EXT
-        else -> ".json"
-    }
-
-    /** The default voice of the chosen model. */
-    fun defaultVoiceFor(ext: String) = when (ext) {
-        ".wav" -> SHTORM_DEFAULT_VOICE
-        VANYA_EXT -> VANYA_DEFAULT_VOICE
-        else -> DEFAULT_VOICE_FILE
-    }
+    fun voiceExtension(context: Context) = if (engine(context) == ENGINE_SHTORM) ".wav" else ".json"
 
     /**
      * The voice for the model that runs: the same name in its form (ru_m5.json ↔ ru_m5.wav) if there
@@ -599,12 +513,6 @@ object AssetManager {
         val f = File(first)
         val dir = f.parentFile ?: return path
         val stem = f.name.substringBeforeLast('.')
-        if (vanyaActive) {
-            if (first.endsWith(VANYA_EXT)) return first
-            // the male or female voice by the voice asked for
-            val female = CharacterVoices.isFemaleVoice(f.name)
-            return File(dir, if (female) "vanya_f1$VANYA_EXT" else VANYA_DEFAULT_VOICE).path
-        }
         return if (shtormActive) {
             listOf(f.takeIf { it.name.endsWith(".wav") }, File(dir, "$stem.wav"), File(dir, SHTORM_DEFAULT_VOICE))
                 .firstOrNull { it != null && it.isFile }?.path ?: first

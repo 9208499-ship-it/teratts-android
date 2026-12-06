@@ -105,7 +105,6 @@ internal fun ReadingSheet(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var engine by remember { mutableStateOf(assets.engine(context)) }
     val pocketReady = remember { assets.shtormReady(context) }
-    val vanyaReady = remember { assets.vanyaReady(context) }
     val teraReady = remember { assets.teraReady(context) }
     val voices = remember(engine) { com.brahmadeo.supertonic.tts.utils.RolePrefs.availableVoices(context) }
     var voice by remember { mutableStateOf(voiceNow) }
@@ -277,7 +276,7 @@ internal fun ReadingSheet(
                 FilterChip(
                     selected = engine == assets.ENGINE_TERA,
                     onClick = {
-                        // 1.93: TeraTTS not downloaded (Pocket or Vanya alone): its download is in the settings
+                        // 1.93: TeraTTS not downloaded (Pocket alone): its download is in the settings
                         if (!teraReady) { onDismiss(); onVoiceSettings() }
                         else if (engine != assets.ENGINE_TERA) { engine = assets.ENGINE_TERA; onEngine(engine) }
                     },
@@ -292,15 +291,6 @@ internal fun ReadingSheet(
                         else if (engine != assets.ENGINE_SHTORM) { engine = assets.ENGINE_SHTORM; onEngine(engine) }
                     },
                     label = { Text(stringResource(AppR.string.sheet_engine_pocket)) }
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                FilterChip(
-                    selected = engine == assets.ENGINE_VANYA,
-                    onClick = {
-                        if (!vanyaReady) { onDismiss(); onVoiceSettings() }
-                        else if (engine != assets.ENGINE_VANYA) { engine = assets.ENGINE_VANYA; onEngine(engine) }
-                    },
-                    label = { Text(stringResource(AppR.string.sheet_engine_vanya)) }
                 )
             }
             // Pocket's two models (when both are here): fast or slow — the reading goes on in the chosen one
