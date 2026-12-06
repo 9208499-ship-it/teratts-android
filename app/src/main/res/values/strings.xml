@@ -47,6 +47,7 @@
     <!-- Playback Activity -->
     <string name="now_playing_title">Now Playing</string>
     <string name="saving_audio">Saving Audio…</string>
+    <string name="export_book_progress_pct">Chapter %1$d of %2$d · %3$d%%</string>
     <string name="saved_to_fmt">Saved to %1$s</string>
     <string name="export_failed">Export Failed</string>
 

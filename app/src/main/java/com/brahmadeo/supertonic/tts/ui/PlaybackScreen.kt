@@ -786,7 +786,7 @@ fun PlaybackScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
-                                    text = "Saving Audio...",
+                                    text = stringResource(AppR.string.saving_audio),
                                     style = MaterialTheme.typography.titleMedium
                                 )
                                 Spacer(modifier = Modifier.height(24.dp))
@@ -800,7 +800,9 @@ fun PlaybackScreen(
                                             waveAmplitude = 3.dp
                                         )
                                         Text(
-                                            text = "${(progress * 100).toInt()}%",
+                                            // 1.94: a whole book (chapters × 1000) — with tenths, else 0% stood for minutes
+                                            text = if (exportTotal >= 1000) String.format(java.util.Locale.getDefault(), "%.1f%%", progress * 100)
+                                                else "${(progress * 100).toInt()}%",
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold
                                         )

@@ -390,7 +390,8 @@ class PlaybackActivity : ComponentActivity() {
                     exportCurrent = exportCurrentState.intValue,
                     exportTotal = exportTotalState.intValue,
                     exportNote = if (exportBookState.value && exportTotalState.intValue >= 1000)
-                        getString(R.string.export_book_progress, exportCurrentState.intValue / 1000 + 1, exportTotalState.intValue / 1000)
+                        getString(R.string.export_book_progress_pct, exportCurrentState.intValue / 1000 + 1, exportTotalState.intValue / 1000,
+                            (exportCurrentState.intValue % 1000) / 10)
                         else null,
                     onBackClick = { finish() },
                     onItemClick = { index -> playFromIndex(index) },

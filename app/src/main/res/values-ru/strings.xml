@@ -357,6 +357,8 @@
     <string name="export_this_chapter">Эту главу</string>
     <string name="export_whole_book">Всю книгу</string>
     <string name="export_book_progress">Глава %1$d из %2$d</string>
+    <string name="export_book_progress_pct">Глава %1$d из %2$d · %3$d%%</string>
+    <string name="saving_audio">Сохраняю аудио…</string>
     <string name="export_book_default_name">Книга</string>
     <string name="export_need_permission">Чтобы сохранять аудиофайлы, разрешите программе доступ к памяти</string>
     <string name="crash_title">TeraTTS завершился с ошибкой</string>
