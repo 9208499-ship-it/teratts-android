@@ -45,6 +45,10 @@ import java.io.File
 import androidx.core.content.edit
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** 1.93: TeraTTS was chosen in the settings without its files — download it */
+        const val EXTRA_DOWNLOAD_TERA = "download_tera"
+    }
     // 1.88: the app's own language on Android 12 and older
     override fun attachBaseContext(newBase: android.content.Context) =
         super.attachBaseContext(com.brahmadeo.supertonic.tts.utils.AppLanguage.wrap(newBase))
@@ -264,7 +268,8 @@ class MainActivity : ComponentActivity() {
                         status = viewModel.downloadStatus.value,
                         progress = viewModel.downloadProgress.floatValue,
                         error = viewModel.downloadError.value,
-                        onRetry = { startDownload() }
+                        onRetry = { if (vanyaInstead.value) startVanyaInstead() else startDownload() },
+                        onVanya = if (vanyaInstead.value) null else ({ startVanyaInstead() })
                     )
                 } else {
                     if (viewModel.showQueueDialog.value) {
@@ -631,7 +636,15 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, getString(R.string.tts_settings_unavailable), Toast.LENGTH_LONG).show()
     }
 
+    /** Which download the screen shows: a stopped one does not report its error over the next one. */
+    @Volatile private var downloadSeq = 0
+    /** The download screen is getting Vanya (not TeraTTS). */
+    private val vanyaInstead = androidx.compose.runtime.mutableStateOf(false)
+
     private fun startDownload() {
+        val seq = ++downloadSeq
+        vanyaInstead.value = false
+        AssetManager.teraCancelled = false
         viewModel.isDownloading.value = true
         viewModel.downloadError.value = null
         CoroutineScope(Dispatchers.IO).launch {
@@ -650,8 +663,44 @@ class MainActivity : ComponentActivity() {
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
+                    if (seq != downloadSeq) return@withContext
                     viewModel.downloadError.value = e.message ?: "Unknown error"
                     Log.e("MainActivity", "Download failed", e)
+                }
+            }
+        }
+    }
+
+    /**
+     * 1.93: the download screen's «Малёк Ванёк instead»: TeraTTS's download stops, Vanya (≈105 MB) comes
+     * and becomes the model — the app speaks without TeraTTS (it can be downloaded later in the settings).
+     */
+    private fun startVanyaInstead() {
+        val seq = ++downloadSeq
+        vanyaInstead.value = true
+        AssetManager.teraCancelled = true
+        viewModel.isDownloading.value = true
+        viewModel.downloadError.value = null
+        val label = getString(R.string.engine_vanya)
+        viewModel.downloadStatus.value = label
+        viewModel.downloadProgress.floatValue = 0f
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                AssetManager.downloadVanya(this@MainActivity) { p ->
+                    runOnUiThread { if (seq == downloadSeq) viewModel.downloadProgress.floatValue = p }
+                }
+                AssetManager.setEngine(this@MainActivity, AssetManager.ENGINE_VANYA)
+                withContext(Dispatchers.Main) {
+                    if (seq != downloadSeq) return@withContext
+                    viewModel.isDownloading.value = false
+                    initializeEngine()
+                    if (intent?.action == Intent.ACTION_MAIN && !libraryIsHome) openLibraryHome()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    if (seq != downloadSeq) return@withContext
+                    viewModel.downloadError.value = e.message ?: "Unknown error"
+                    Log.e("MainActivity", "Vanya download failed", e)
                 }
             }
         }
@@ -931,6 +980,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // 1.93: TeraTTS chosen in the settings while its files are not here: its download starts
+        if (intent.getBooleanExtra(EXTRA_DOWNLOAD_TERA, false)) {
+            if (!AssetManager.isReady(this) && !viewModel.isDownloading.value) startDownload()
+            return
+        }
         handleIntent(intent)
     }
 

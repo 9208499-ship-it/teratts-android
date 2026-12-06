@@ -115,6 +115,16 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_setPocket
     crate::pocket::set_temperature(value);
 }
 
+/// Малёк Ванёк's expressiveness: the pitch range around the phrase's mean (settings slider, 1.93).
+#[no_mangle]
+pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_setVanyaPitchRange(
+    _env: JNIEnv,
+    _class: JClass,
+    value: jfloat,
+) {
+    crate::vanya::set_pitch_range(value);
+}
+
 /// "Voice repair" for TeraTTS: voice file name → a native TeraTTS voice whose rhythm (style_dp)
 /// it borrows. A Supertonic voice keeps its timbre (style_ttl) but its own style_dp makes TeraTTS's
 /// duration predictor skip words (azimutspb, TeraTTS-GUI). Lines "file\tdonor path".

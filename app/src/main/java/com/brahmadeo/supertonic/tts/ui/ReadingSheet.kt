@@ -106,6 +106,7 @@ internal fun ReadingSheet(
     var engine by remember { mutableStateOf(assets.engine(context)) }
     val pocketReady = remember { assets.shtormReady(context) }
     val vanyaReady = remember { assets.vanyaReady(context) }
+    val teraReady = remember { assets.teraReady(context) }
     val voices = remember(engine) { com.brahmadeo.supertonic.tts.utils.RolePrefs.availableVoices(context) }
     var voice by remember { mutableStateOf(voiceNow) }
     var voicesOpen by remember { mutableStateOf(false) }
@@ -275,7 +276,11 @@ internal fun ReadingSheet(
                 Text(stringResource(AppR.string.sheet_model), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 FilterChip(
                     selected = engine == assets.ENGINE_TERA,
-                    onClick = { if (engine != assets.ENGINE_TERA) { engine = assets.ENGINE_TERA; onEngine(engine) } },
+                    onClick = {
+                        // 1.93: TeraTTS not downloaded (Pocket or Vanya alone): its download is in the settings
+                        if (!teraReady) { onDismiss(); onVoiceSettings() }
+                        else if (engine != assets.ENGINE_TERA) { engine = assets.ENGINE_TERA; onEngine(engine) }
+                    },
                     label = { Text(stringResource(AppR.string.engine_tera)) }
                 )
                 Spacer(modifier = Modifier.width(8.dp))

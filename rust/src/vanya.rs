@@ -33,6 +33,19 @@ const SEP: &str = "_";
 /// libespeak-ng.so in the app's native libraries (built from eSpeak NG 1.52.0 by the release workflow).
 pub const ESPEAK_LIB: &str = "libespeak-ng.so";
 
+/// Expressiveness (settings slider): how far the pitch moves around the phrase's mean — the graph's
+/// `pitch_range`, 1 as the model predicts, 0 flat, up to 3. The owner (06.12): at 1 it reads almost flat.
+static PITCH_RANGE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x4000_0000); // 2.0
+
+pub fn set_pitch_range(v: f32) {
+    let v = if v.is_finite() { v.clamp(0.0, 3.0) } else { 2.0 };
+    PITCH_RANGE.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn pitch_range() -> f32 {
+    f32::from_bits(PITCH_RANGE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 pub fn is_vanya_dir(dir: &str) -> bool {
     Path::new(dir).join("vanya.json").exists()
 }
@@ -959,7 +972,7 @@ impl Vanya {
             "voice" => Tensor::from_array(Array::from_shape_vec(1, vec![voice_id])?)?,
             "speed" => Tensor::from_array(Array::from_shape_vec(1, vec![speed])?)?,
             "pitch_shift" => Tensor::from_array(Array::from_shape_vec(1, vec![0f32])?)?,
-            "pitch_range" => Tensor::from_array(Array::from_shape_vec(1, vec![1f32])?)?,
+            "pitch_range" => Tensor::from_array(Array::from_shape_vec(1, vec![pitch_range()])?)?,
             "pitch_offset" => Tensor::from_array(Array::from_shape_vec((1, n), off)?)?,
         })?;
         let audio = out["audio"].try_extract_tensor::<f32>()?.1.to_vec();

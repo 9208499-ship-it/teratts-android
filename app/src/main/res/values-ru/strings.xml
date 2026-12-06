@@ -299,6 +299,7 @@
     <string name="clear_history_msg">Удалить все записи из истории?</string>
     <string name="search_history_placeholder">Поиск в истории…</string>
     <string name="action_retry_download">Повторить загрузку</string>
+    <string name="download_use_vanya">Вместо неё — «Малёк Ванёк» (около 105 МБ, меньше и быстрее)</string>
     <string name="download_intro">Загрузка моделей TeraTTS (~390 МБ, русский и английский). Это разовая загрузка.</string>
     <string name="download_failed">Ошибка загрузки</string>
     <string name="download_in_progress">Загрузка моделей</string>
@@ -432,6 +433,10 @@
     <string name="engine_vanya_desc_download">Маленькая русская модель Tiny Vanya (автор region23): два голоса, мужской и женский, быстро читает даже на слабом телефоне. Скачивается при выборе, около 105 МБ</string>
     <string name="engine_vanya_desc_ready">Маленькая русская модель Tiny Vanya (автор region23): два голоса, мужской и женский, быстро читает даже на слабом телефоне. Скачана</string>
     <string name="engine_vanya_delete">Удалить Малька Ванька (%1$d МБ)</string>
+    <string name="vanya_range_title">Выразительность</string>
+    <string name="vanya_range_desc">Насколько голос поднимается и опускается: %1$s (1 — как обучена модель, 0 — ровно). Со следующей фразы.</string>
+    <string name="vanya_range_flat">Ровно</string>
+    <string name="vanya_range_lively">Живо</string>
     <string name="shtorm_liveliness_title">Живость Pocket TTS</string>
     <string name="shtorm_liveliness_desc">Влево — ровнее и спокойнее, меньше оговорок. Вправо — живее и выразительнее, но чаще запинается. Сейчас %1$s, обычно 0,30</string>
     <string name="shtorm_liveliness_reset">Вернуть обычную (0,30)</string>

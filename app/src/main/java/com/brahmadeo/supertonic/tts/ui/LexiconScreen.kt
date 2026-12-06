@@ -1105,6 +1105,7 @@ private fun EngineSection() {
     var vanyaReady by remember { mutableStateOf(assets.vanyaReady(context)) }
     var precision by remember { mutableStateOf(assets.shtormPrecision(context)) }
     var liveliness by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormLiveliness) }
+    var vanyaRange by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.vanyaPitchRange) }
     var brightness by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormBrightness) }
     var quality by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormSteps) }
     var denoise by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormDenoise) }
@@ -1146,6 +1147,14 @@ private fun EngineSection() {
             return
         }
         if (engine == e) return
+        // 1.93: TeraTTS itself not downloaded (Pocket or Vanya alone): the main screen downloads it
+        if (e == assets.ENGINE_TERA && !assets.teraReady(context)) {
+            assets.setEngine(context, e); engine = e
+            context.startActivity(android.content.Intent(context, com.brahmadeo.supertonic.tts.MainActivity::class.java)
+                .putExtra(com.brahmadeo.supertonic.tts.MainActivity.EXTRA_DOWNLOAD_TERA, true)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
         assets.setEngine(context, e); engine = e; restart()
     }
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -1213,6 +1222,30 @@ private fun EngineSection() {
                     Text(stringResource(AppR.string.tera_teacher_delete))
                 }
             }
+        }
+        // 1.93: Vanya's expressiveness — how far the pitch moves (the owner: at 1 he reads almost flat)
+        if (engine == assets.ENGINE_VANYA) {
+            val pp = com.brahmadeo.supertonic.tts.utils.PunctuationPrefs
+            Text(stringResource(AppR.string.vanya_range_title), style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 8.dp))
+            Text(stringResource(AppR.string.vanya_range_desc, "%.1f".format(vanyaRange)),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(AppR.string.vanya_range_flat), style = MaterialTheme.typography.labelSmall)
+                Slider(
+                    value = vanyaRange,
+                    onValueChange = { vanyaRange = Math.round(it * 10f) / 10f },
+                    onValueChangeFinished = { pp.setVanyaPitchRange(context, vanyaRange) },
+                    valueRange = 0f..3f,
+                    steps = 29,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                )
+                Text(stringResource(AppR.string.vanya_range_lively), style = MaterialTheme.typography.labelSmall)
+            }
+            TextButton(onClick = {
+                vanyaRange = pp.VANYA_PITCH_RANGE_DEFAULT
+                pp.setVanyaPitchRange(context, vanyaRange)
+            }, enabled = vanyaRange != pp.VANYA_PITCH_RANGE_DEFAULT) { Text(stringResource(AppR.string.shtorm_liveliness_reset)) }
         }
         // Shtorm: liveliness — the noise of each frame (takes effect from the next phrase)
         if (engine == assets.ENGINE_SHTORM) {

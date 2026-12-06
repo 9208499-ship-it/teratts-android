@@ -57,7 +57,14 @@ object AssetManager {
         MODEL_FILES.map { it.second } + VOICES.map { "voice_styles/$it.json" } +
             SUPERTONIC_VOICES.map { supertonicLocal(it) }
 
-    fun isReady(context: Context): Boolean {
+    /**
+     * Can the app speak: TeraTTS's files are here, or another model is chosen and downloaded (1.93: with
+     * Pocket or Vanya alone the app asked for TeraTTS again and again — the owner, 06.12.2026).
+     */
+    fun isReady(context: Context): Boolean = teraReady(context) || engine(context) != ENGINE_TERA
+
+    /** TeraTTS's own files are all here. */
+    fun teraReady(context: Context): Boolean {
         val baseDir = File(context.filesDir, MODEL_VERSION)
         if (!baseDir.exists()) return false
         val ready = localTargets().all { File(baseDir, it).exists() }
@@ -111,6 +118,9 @@ object AssetManager {
         }
     }
 
+    /** Set to stop TeraTTS's download (another model is taken instead); cleared when it starts again. */
+    @Volatile var teraCancelled = false
+
     /** Download to a .part file first, so an interrupted download never looks complete. */
     private fun fetch(url: String, target: File) {
         target.parentFile?.mkdirs()
@@ -118,7 +128,15 @@ object AssetManager {
         try {
             Log.d(TAG, "Downloading $url")
             URL(url).openStream().use { input ->
-                FileOutputStream(part).use { output -> input.copyTo(output) }
+                FileOutputStream(part).use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        if (teraCancelled) throw java.util.concurrent.CancellationException("TeraTTS download stopped")
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        output.write(buf, 0, n)
+                    }
+                }
             }
             if (!part.renameTo(target)) throw java.io.IOException("rename failed: $part")
         } catch (e: Exception) {

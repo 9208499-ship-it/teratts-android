@@ -321,6 +321,7 @@ object BookPrep {
             "английские слова" to EnglishTranscriber.let { it.load(context); it.enabled }
         )
         if (p.shtormSteps != 1) list.add("качество звука" to p.shtormSteps)
+        if (AssetManager.engine(context) == AssetManager.ENGINE_VANYA) list.add("выразительность Ванька" to p.vanyaPitchRange)
         if (AssetManager.engine(context) == AssetManager.ENGINE_SHTORM && AssetManager.shtormVariant(context) != AssetManager.VARIANT_FAST)
             list.add("модель Pocket" to AssetManager.shtormVariant(context))
         // 1.34: the main hero's / heroine's voices (only when set: chapters made before stay good)
