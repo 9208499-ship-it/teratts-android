@@ -1106,6 +1106,8 @@ private fun EngineSection() {
     var liveliness by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormLiveliness) }
     var brightness by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormBrightness) }
     var quality by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormSteps) }
+    // 1.95: the fast engine (q4k) does not take the quality steps — the chips are off while it is on
+    var pqOn by remember { mutableStateOf(assets.shtormFastOn(context)) }
     var denoise by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormDenoise) }
     var commaQuotes by remember { assets.loadCommaQuotes(context); mutableStateOf(assets.commaQuotes) }
     var teacher by remember { mutableStateOf(assets.teacherOn(context)) }
@@ -1250,13 +1252,14 @@ private fun EngineSection() {
             // quality: the flow head's steps for each 80 ms of sound (from the next phrase)
             Text(stringResource(AppR.string.shtorm_quality_title), style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 8.dp))
-            Text(stringResource(AppR.string.shtorm_quality_desc),
+            Text(stringResource(if (pqOn) AppR.string.shtorm_quality_fast else AppR.string.shtorm_quality_desc),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                 for ((n, label) in listOf(1 to stringResource(AppR.string.shtorm_quality_1),
                         2 to stringResource(AppR.string.shtorm_quality_2), 4 to stringResource(AppR.string.shtorm_quality_4))) {
                     FilterChip(
-                        selected = quality == n,
+                        selected = quality == n && !pqOn,
+                        enabled = !pqOn,
                         onClick = { quality = n; com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.setShtormSteps(context, n) },
                         label = { Text(label) }
                     )
@@ -1345,6 +1348,7 @@ private fun EngineSection() {
             if (fastOk) {
                 // 1.82: для любой модели Pocket; своё на каждую (скачивается для выбранной)
                 var fastOn by remember(variant) { mutableStateOf(assets.shtormFastOn(context)) }
+                SideEffect { pqOn = fastOn }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(stringResource(AppR.string.shtorm_fast_title), style = MaterialTheme.typography.bodyMedium)
@@ -1357,6 +1361,7 @@ private fun EngineSection() {
                         scope.launch {
                             try {
                                 assets.setShtormFast(context, on) { x -> scope.launch { progress = x } }
+                                com.brahmadeo.supertonic.tts.utils.SpeedTest.version.intValue++
                                 restart()
                             } catch (ex: Exception) {
                                 error = context.getString(AppR.string.engine_download_failed, ex.message ?: "?")

@@ -33,12 +33,27 @@ object CpuCores {
 
     fun total(): Int = Runtime.getRuntime().availableProcessors()
 
-    fun enabled(context: Context): Boolean =
-        context.getSharedPreferences("SupertonicPrefs", Context.MODE_PRIVATE).getBoolean(PREF, false)
+    /**
+     * 1.95: each engine has its own mode — what is fastest for TeraTTS says nothing about Pocket (and XNNPACK is
+     * TeraTTS's only: Pocket never uses it). "" TeraTTS (the old keys), "_pocket" Pocket on ONNX, "_pq" fast Pocket.
+     */
+    fun profile(context: Context): String = when {
+        AssetManager.engine(context) != AssetManager.ENGINE_SHTORM -> ""
+        AssetManager.shtormFastOn(context) -> "_pq"
+        else -> "_pocket"
+    }
+
+    /** XNNPACK can be used: only TeraTTS's ONNX models take it. */
+    fun xnnFits(context: Context): Boolean = profile(context).isEmpty() && SupertonicTTS.xnnpackAvailable()
+
+    fun enabled(context: Context): Boolean {
+        val p = context.getSharedPreferences("SupertonicPrefs", Context.MODE_PRIVATE)
+        // a Pocket mode not chosen yet: the one that was common to all engines before 1.95
+        return p.getBoolean(PREF + profile(context), p.getBoolean(PREF, false))
+    }
 
     fun xnnpack(context: Context): Boolean =
-        context.getSharedPreferences("SupertonicPrefs", Context.MODE_PRIVATE).getBoolean(PREF_XNN, false) &&
-            SupertonicTTS.xnnpackAvailable()
+        context.getSharedPreferences("SupertonicPrefs", Context.MODE_PRIVATE).getBoolean(PREF_XNN, false) && xnnFits(context)
 
     private const val PREF_LEAN = "lean_memory"
 
@@ -62,17 +77,20 @@ object CpuCores {
 
     /** Saves a mode chosen by the speed test (the engine is reloaded by the caller). */
     fun setMode(context: Context, fast: Boolean, xnn: Boolean) {
+        val pr = profile(context)
+        val x = xnn && pr.isEmpty()
         context.getSharedPreferences("SupertonicPrefs", Context.MODE_PRIVATE).edit()
-            .putBoolean(PREF, fast).putBoolean(PREF_XNN, xnn).apply()
+            .putBoolean(PREF + pr, fast).apply { if (pr.isEmpty()) putBoolean(PREF_XNN, x) }.apply()
         SupertonicTTS.fastCoresOnly = fast
-        SupertonicTTS.useXnnpack = xnn
+        SupertonicTTS.useXnnpack = x
     }
 
     /** Change the setting: the engine is reloaded on the next phrase with the new threads. */
     fun set(context: Context, on: Boolean) {
         // a choice by hand is a plain-processor mode: XNNPACK (if the test chose it) goes off
+        val pr = profile(context)
         context.getSharedPreferences("SupertonicPrefs", Context.MODE_PRIVATE).edit()
-            .putBoolean(PREF, on).putBoolean(PREF_XNN, false).apply()
+            .putBoolean(PREF + pr, on).apply { if (pr.isEmpty()) putBoolean(PREF_XNN, false) }.apply()
         SupertonicTTS.fastCoresOnly = on
         SupertonicTTS.useXnnpack = false
         SpeedTest.version.intValue++

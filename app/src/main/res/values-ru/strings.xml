@@ -378,7 +378,7 @@
     <string name="noise_scale_stable">ровно</string>
     <string name="noise_scale_lively">живо</string>
     <string name="speed_test_title">Тест скорости</string>
-    <string name="speed_test_desc">Сейчас: %1$s. Нажмите — программа по очереди попробует все ядра, только быстрые ядра и ускоритель XNNPACK (около минуты) и оставит самый быстрый вариант.</string>
+    <string name="speed_test_desc">Для движка, который выбран сейчас (у каждого движка свой режим). Сейчас: %1$s. Нажмите — программа по очереди попробует все ядра и только быстрые ядра (для TeraTTS ещё ускоритель XNNPACK), около 1–2 минут, и оставит самый быстрый вариант.</string>
     <string name="speed_test_last">Последний тест: %1$s</string>
     <string name="speed_test_busy">Сначала остановите чтение или сохранение</string>
     <string name="speed_test_starting">Начинаю…</string>
@@ -600,6 +600,7 @@
     <string name="voice_note_short">Чистой речи меньше 6 секунд — лучше 6–10 секунд законченными фразами.</string>
     <string name="shtorm_quality_title">Качество звука</string>
     <string name="shtorm_quality_desc">Сколько шагов нейросеть делает на каждый кусочек звука: больше — чище, но медленнее (2 шага — примерно +10% времени, 4 — +20%). С новой фразы.</string>
+    <string name="shtorm_quality_fast">В быстром движке (q4k) не действует: он делает один шаг. Выключите быстрый движок, чтобы выбирать качество.</string>
     <string name="shtorm_quality_1">Обычное</string>
     <string name="shtorm_quality_2">Высокое</string>
     <string name="shtorm_quality_4">Наилучшее</string>

@@ -20,10 +20,14 @@ object SpeedTest {
     private const val TAG = "TeraSpeedTest"
     private const val KEY_RESULT = "speed_test_result"
 
+    // 1.95: six phrases, short and long, as in a book (three short ones gave a noisy result)
     private val PHRASES = listOf(
         "Солнце садилось за горы, окрашивая небо в розовые и оранжевые тона.",
         "Она шла по тихому лесу, слушая, как поют птицы в ветвях деревьев.",
-        "В старинной библиотеке хранились тысячи книг, собранных за много поколений."
+        "В старинной библиотеке хранились тысячи книг, собранных за много поколений.",
+        "— Подожди, — сказал он.",
+        "Дорога петляла между холмами, и к вечеру, когда путники наконец добрались до деревни, в окнах уже горел свет, а над крышами поднимался дым.",
+        "Утром пошёл дождь, и все остались дома."
     )
 
     /** Bumped when the mode changes: the settings rows read it again. */
@@ -39,7 +43,7 @@ object SpeedTest {
     fun modes(context: Context): List<Mode> = buildList {
         add(Mode(context.getString(R.string.speed_test_mode_all), false, false))
         if (CpuCores.fast().isNotEmpty()) add(Mode(context.getString(R.string.speed_test_mode_fast), true, false))
-        if (SupertonicTTS.xnnpackAvailable()) add(Mode(context.getString(R.string.speed_test_mode_xnn), false, true))
+        if (CpuCores.xnnFits(context)) add(Mode(context.getString(R.string.speed_test_mode_xnn), false, true))
     }
 
     /** The mode in use now, by name. */
@@ -49,8 +53,9 @@ object SpeedTest {
         else -> context.getString(R.string.speed_test_mode_all)
     }
 
+    /** The last result for the engine in use (each engine has its own). */
     fun lastResult(context: Context): String? =
-        context.getSharedPreferences("SupertonicPrefs", Context.MODE_PRIVATE).getString(KEY_RESULT, null)
+        context.getSharedPreferences("SupertonicPrefs", Context.MODE_PRIVATE).getString(KEY_RESULT + CpuCores.profile(context), null)
 
     /**
      * Runs the test on the calling (background) thread; [progress] gets what is being done.
@@ -63,6 +68,9 @@ object SpeedTest {
         SupertonicTTS.setCancelled(false)
         val fast0 = CpuCores.enabled(app)
         val xnn0 = CpuCores.xnnpack(app)
+        // the warm-up phrase is not among the timed ones (the first phrase also pays for the voice)
+        val warm = "Перед замером — одна фраза для разогрева."
+
         try {
             val modelPath = com.brahmadeo.supertonic.tts.utils.AssetManager.modelDir(app).absolutePath
             val libPath = app.applicationInfo.nativeLibraryDir + "/libonnxruntime.so"
@@ -81,7 +89,7 @@ object SpeedTest {
                 // every phrase of the test came back empty ("не запустилось" for all three modes)
                 SupertonicTTS.setCancelled(false)
                 // the first phrase pays for laying out memory (and XNNPACK's kernels): not timed
-                SupertonicTTS.generateAudio(PHRASES[0], "ru", style.absolutePath, 1f, 0f, 5, 1f, null)
+                SupertonicTTS.generateAudio(warm, "ru", style.absolutePath, 1f, 0f, 5, 1f, null)
                 progress(app.getString(R.string.speed_test_measuring, mode.label))
                 val rate = SupertonicTTS.getAudioSampleRate().coerceAtLeast(1)
                 var audio = 0.0
@@ -108,7 +116,7 @@ object SpeedTest {
             val text = lines + "\n\n" + if (best != null) app.getString(R.string.speed_test_chosen, best.mode.label)
                 else app.getString(R.string.speed_test_none)
             app.getSharedPreferences("SupertonicPrefs", Context.MODE_PRIVATE).edit()
-                .putString(KEY_RESULT, lines.replace("\n", " · ")).apply()
+                .putString(KEY_RESULT + CpuCores.profile(app), lines.replace("\n", " · ")).apply()
             return text
         } catch (e: Throwable) {
             Log.e(TAG, "speed test failed", e)

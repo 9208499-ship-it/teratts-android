@@ -453,8 +453,11 @@ object AssetManager {
         return if (e == ENGINE_SHTORM && shtormReady(context)) ENGINE_SHTORM else ENGINE_TERA
     }
 
-    fun setEngine(context: Context, engine: String) =
+    fun setEngine(context: Context, engine: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ENGINE, engine).apply()
+        // 1.95: the cores mode and the speed test's result are each engine's own — the rows read them again
+        SpeedTest.version.intValue++
+    }
 
     /** Supertonic 3 was the second model in 1.6.21–1.7.x: its files (≈400 MB) go, TeraTTS takes over. */
     private fun dropSupertonic3(context: Context) {

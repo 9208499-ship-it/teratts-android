@@ -377,7 +377,7 @@
     <string name="noise_scale_stable">steady</string>
     <string name="noise_scale_lively">lively</string>
     <string name="speed_test_title">Speed test</string>
-    <string name="speed_test_desc">Now: %1$s. Tap: the app tries all cores, fast cores only and the XNNPACK accelerator in turn (about a minute) and keeps the fastest.</string>
+    <string name="speed_test_desc">For the engine chosen now (each engine has its own mode). Now: %1$s. Tap: the app tries all cores and fast cores only (for TeraTTS also the XNNPACK accelerator), about 1–2 minutes, and keeps the fastest.</string>
     <string name="speed_test_last">Last test: %1$s</string>
     <string name="speed_test_busy">Stop reading or saving first</string>
     <string name="speed_test_starting">Starting…</string>
@@ -599,6 +599,7 @@
     <string name="voice_note_short">Less than 6 seconds of clean speech: 6–10 seconds of whole phrases is better.</string>
     <string name="shtorm_quality_title">Sound quality</string>
     <string name="shtorm_quality_desc">How many steps the network takes for each bit of sound: more is cleaner but slower (2 steps about +10% time, 4 about +20%). From the next phrase.</string>
+    <string name="shtorm_quality_fast">Has no effect with the fast engine (q4k): it takes one step. Turn the fast engine off to choose quality.</string>
     <string name="shtorm_quality_1">Usual</string>
     <string name="shtorm_quality_2">High</string>
     <string name="shtorm_quality_4">Best</string>

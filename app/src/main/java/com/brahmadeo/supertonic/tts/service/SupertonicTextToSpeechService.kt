@@ -429,9 +429,18 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
                 initJob?.join()
             }
         }
-        val rawText = request.charSequenceText?.toString() ?: return
+        val rawText = request.charSequenceText?.toString() ?: run { callback.error(); return }
         val effectiveSpeed = (request.speechRate / 100.0f).coerceIn(0.5f, 2.5f)
-        callback.start(SupertonicTTS.getAudioSampleRate(), android.media.AudioFormat.ENCODING_PCM_16BIT, 1)
+        // 1.95: Android may refuse the audio (the reader stopped, the audio system said no): the return values were
+        // ignored and done() reported a success with no sound — a reader then went on in silence, no error shown
+        if (callback.start(SupertonicTTS.getAudioSampleRate(), android.media.AudioFormat.ENCODING_PCM_16BIT, 1)
+                != android.speech.tts.TextToSpeech.SUCCESS) {
+            android.util.Log.w("TeraTTS", "reader request: Android refused to start the audio")
+            callback.error()
+            return
+        }
+        // set when Android refuses a piece of audio: synthesis stops, the request ends with error()
+        val refused = java.util.concurrent.atomic.AtomicBoolean(false)
 
         val requestedVoice = request.voiceName
         val requestedLang = detectLanguage(rawText, normalizeLanguage(request.language))
@@ -518,12 +527,18 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
             for (raw in ttsChannel) {
                 // stopped: the rest is drained, not played — leaving the loop stranded the engine in a
                 // full channel's send (a reader's stop() during a long paragraph locked the engine for good)
-                if (SupertonicTTS.isCancelled()) continue
+                if (SupertonicTTS.isCancelled() || refused.get()) continue
                 val data = color?.process(raw) ?: raw
                 var offset = 0
                 while (offset < data.size) {
                     val length = 4096.coerceAtMost(data.size - offset)
-                    callback.audioAvailable(data, offset, length)
+                    val r = callback.audioAvailable(data, offset, length)
+                    if (r != android.speech.tts.TextToSpeech.SUCCESS) {
+                        android.util.Log.w("TeraTTS", "reader request: Android refused the audio (code $r), stopping")
+                        refused.set(true)
+                        SupertonicTTS.setCancelled(true)
+                        break
+                    }
                     offset += length
                 }
             }
@@ -590,6 +605,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
             ttsChannel.close()
             runBlocking { consumerJob.join() }
         }
-        if (success) callback.done() else callback.error()
+        if (success && !refused.get() && callback.done() == android.speech.tts.TextToSpeech.SUCCESS) return
+        if (!success || refused.get()) callback.error()
     }
 }
