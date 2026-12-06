@@ -291,14 +291,24 @@ object SupertonicTTS {
             setLevel(level)
             try { android.os.Process.setThreadPriority(level) } catch (e: Exception) { }
             if (!calmNow) hintAddThread(me)
+            // 1.96: fast Pocket starts its working threads anew for every phrase (and its pool on the
+            // first one) — they were never in the speed hint, only the threads made at loading were.
+            // With the screen on the phone runs everything fast anyway; with it off it is the hint
+            // that keeps the clock up. A watcher adds such threads while the phrase is made.
+            val watcher = if (!calmNow) watchNewThreads(taskIds(), level) else null
             val t0 = System.nanoTime()
             val data = try {
                 synthesize(nativePtr, text, lang, voice, speed, bufferDuration, steps, gain)
             } finally {
+                watcher?.interrupt()
                 oldPriority?.let { p -> try { android.os.Process.setThreadPriority(p) } catch (e: Exception) { } }
             }
             // (no hurry asked of the system while preparing: it would raise the cores' clock — the heat)
-            if (!calmNow) reportHint(data.size / 2f / cachedSampleRate.coerceAtLeast(1), System.nanoTime() - t0)
+            if (!calmNow) {
+                val audioS = data.size / 2f / cachedSampleRate.coerceAtLeast(1)
+                reportHint(audioS, System.nanoTime() - t0)
+                logPhoneState(audioS, (System.nanoTime() - t0) / 1e9f)
+            }
             return if (data.isNotEmpty()) data else null
         } catch (e: Exception) {
             Log.e("SupertonicTTS", "Native synthesis exception: ${e.message}")
@@ -422,7 +432,7 @@ object SupertonicTTS {
     private fun taskIds(): Set<Int> =
         java.io.File("/proc/self/task").list()?.mapNotNull { it.toIntOrNull() }?.toSet() ?: emptySet()
 
-    private fun openHint(tids: IntArray) {
+    private fun openHint(tids: IntArray, quiet: Boolean = false) {
         closeHint()
         if (android.os.Build.VERSION.SDK_INT < 31 || tids.isEmpty()) return
         val ctx = appContext ?: return
@@ -430,7 +440,7 @@ object SupertonicTTS {
             val pm = ctx.getSystemService(android.os.PerformanceHintManager::class.java) ?: return
             hint = pm.createHintSession(tids, 500_000_000L)
             hintTids.clear(); hintTids.addAll(tids.toList())
-            Log.i("SupertonicTTS", "performance hint: " + (if (hint != null) "on, ${tids.size} threads" else "not supported here"))
+            if (!quiet) Log.i("SupertonicTTS", "performance hint: " + (if (hint != null) "on, ${tids.size} threads" else "not supported here"))
         } catch (e: Throwable) {
             hint = null
             Log.w("SupertonicTTS", "performance hint: ${e.message}")
@@ -438,7 +448,7 @@ object SupertonicTTS {
     }
 
     /** The thread that calls synthesis (it changes): added to the hint where Android allows it (14+). */
-    private fun hintAddThread(tid: Int) {
+    private fun hintAddThread(tid: Int) { synchronized(hintLock) {
         if (android.os.Build.VERSION.SDK_INT < 34 || tid in hintTids) return
         val s = hint as? android.os.PerformanceHintManager.Session ?: return
         try {
@@ -447,7 +457,94 @@ object SupertonicTTS {
             hintTids.retainAll(live); hintTids.add(tid)
             s.setThreads(hintTids.toIntArray())
         } catch (e: Throwable) { }
+    } }
+
+    /**
+     * Threads that appear while a phrase is made (fast Pocket's per-phrase workers and its pool):
+     * given the reading priority and added to the speed hint — where Android allows changing the
+     * hint's threads (14+); on 12–13 a new hint is made with them.
+     */
+    private fun watchNewThreads(before: Set<Int>, prio: Int): Thread {
+        val w = Thread {
+            val mine = android.os.Process.myTid()
+            val seen = HashSet<Int>()
+            try {
+                while (!Thread.currentThread().isInterrupted) {
+                    Thread.sleep(120)
+                    val known = synchronized(hintLock) { hintTids.toSet() }
+                    val fresh = taskIds() - before - seen - mine - known
+                    if (fresh.isEmpty()) continue
+                    seen += fresh
+                    for (t in fresh) try { android.os.Process.setThreadPriority(t, prio) } catch (_: Exception) { }
+                    addHintThreads(fresh)
+                }
+            } catch (_: InterruptedException) { }
+        }
+        w.name = "TeraHintWatch"
+        w.isDaemon = true
+        w.start()
+        return w
     }
+
+    // not the engine's lock: the watcher works while synthesize() holds that one
+    private val hintLock = Any()
+
+    private fun addHintThreads(tids: Set<Int>) { synchronized(hintLock) {
+        if (android.os.Build.VERSION.SDK_INT < 31) return
+        val live = taskIds()
+        val all = (hintTids.filter { it in live } + tids.filter { it in live }).toSortedSet()
+        if (all.isEmpty()) return
+        try {
+            val s = hint as? android.os.PerformanceHintManager.Session
+            if (s != null && android.os.Build.VERSION.SDK_INT >= 34) {
+                s.setThreads(all.toIntArray())
+                hintTids.clear(); hintTids.addAll(all)
+            } else if (s != null) {
+                openHint(all.toIntArray(), quiet = true)   // 12–13: the threads of a hint cannot be changed
+            }
+            if (!hintLogged) { hintLogged = true; Log.i("SupertonicTTS", "performance hint: +${tids.size} phrase threads (${hintTids.size} in all)") }
+        } catch (e: Throwable) { }
+    } }
+    @Volatile private var hintLogged = false
+
+    /**
+     * 1.96: the phone's state in the log next to the speed — slow phrases in the evening with the screen
+     * off and no word of why. Battery, charger, power saving, heat, the deep sleep (Doze), the screen:
+     * on every change, and on every slow phrase (at most once in 30 s).
+     */
+    private fun logPhoneState(audioS: Float, tookS: Float) {
+        val ctx = appContext ?: return
+        if (audioS <= 0f) return
+        val rate = audioS / tookS.coerceAtLeast(0.001f)
+        try {
+            val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+            val bm = ctx.getSystemService(android.content.Context.BATTERY_SERVICE) as android.os.BatteryManager
+            val pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            val charging = if (android.os.Build.VERSION.SDK_INT >= 23) bm.isCharging else false
+            val thermal = if (android.os.Build.VERSION.SDK_INT >= 29) when (pm.currentThermalStatus) {
+                android.os.PowerManager.THERMAL_STATUS_NONE -> "норма"
+                android.os.PowerManager.THERMAL_STATUS_LIGHT -> "тёплый"
+                android.os.PowerManager.THERMAL_STATUS_MODERATE -> "горячий"
+                android.os.PowerManager.THERMAL_STATUS_SEVERE -> "сильно горячий"
+                else -> "перегрев ${pm.currentThermalStatus}"
+            } else "?"
+            val idle = if (android.os.Build.VERSION.SDK_INT >= 23) pm.isDeviceIdleMode else false
+            val opt = if (android.os.Build.VERSION.SDK_INT >= 23) !pm.isIgnoringBatteryOptimizations(ctx.packageName) else false
+            val state = "заряд $pct%" + (if (charging) " на зарядке" else " от батареи") +
+                (if (pm.isPowerSaveMode) ", энергосбережение ВКЛ" else "") +
+                ", нагрев: $thermal" + (if (idle) ", глубокий сон (Doze)" else "") +
+                (if (pm.isInteractive) ", экран вкл" else ", экран выкл") +
+                (if (opt) ", ограничен экономией батареи" else "")
+            val now = System.currentTimeMillis()
+            val key = state.replace(Regex("заряд \\d+%"), "") + (pct / 10)
+            if (key != lastStateKey || (rate < 1f && now - lastStateLog > 30_000)) {
+                lastStateKey = key; lastStateLog = now
+                Log.i("TeraPhone", "%.2f с речи за %.2f с (×%.2f); %s".format(audioS, tookS, rate, state))
+            }
+        } catch (e: Throwable) { }
+    }
+    @Volatile private var lastStateKey = ""
+    @Volatile private var lastStateLog = 0L
 
     /** One phrase: it should be ready in half its own length (twice as fast as it is heard). */
     private fun reportHint(audioSeconds: Float, elapsedNs: Long) {
