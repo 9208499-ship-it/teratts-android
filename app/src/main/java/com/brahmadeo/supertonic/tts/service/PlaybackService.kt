@@ -2922,7 +2922,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         }
         try {
             java.io.File(filesDir, "rtf.log").appendText(String.format(java.util.Locale.US,
-                "%tT  reader RTF %.2f  screen %s%n", java.util.Date(), rtf, if (screenOn) "on" else "off"))
+                "%tT  reader RTF %.2f (%.1f s)  screen %s  %s%n", java.util.Date(), rtf, audio, if (screenOn) "on" else "off",
+                SupertonicTTS.phoneState() ?: ""))
         } catch (e: Exception) { }
     }
 

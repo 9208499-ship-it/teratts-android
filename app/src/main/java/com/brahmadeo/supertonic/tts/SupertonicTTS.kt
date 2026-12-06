@@ -513,35 +513,44 @@ object SupertonicTTS {
      * on every change, and on every slow phrase (at most once in 30 s).
      */
     private fun logPhoneState(audioS: Float, tookS: Float) {
-        val ctx = appContext ?: return
         if (audioS <= 0f) return
         val rate = audioS / tookS.coerceAtLeast(0.001f)
-        try {
+        val state = phoneState() ?: return
+        val now = System.currentTimeMillis()
+        val key = state.replace(Regex("bat \\d+"), "").replace(Regex("headroom [0-9.]+"), "")
+        if (key != lastStateKey || (rate < 1f && now - lastStateLog > 30_000)) {
+            lastStateKey = key; lastStateLog = now
+            Log.i("TeraPhone", "%.2f с речи за %.2f с (×%.2f); %s".format(audioS, tookS, rate, state))
+        }
+    }
+
+    /**
+     * 1.97: the phone's state, short, for rtf.log next to every phrase's speed (Huawei keeps only the
+     * last seconds of the system log, so 1.96's lines there were gone by the time the log was sent):
+     * battery and charger, power saving, heat (status and the room left before throttling, 1 = at the
+     * limit), Doze, the group the system put the app in (cpuset), the speed hint.
+     */
+    fun phoneState(): String? {
+        val ctx = appContext ?: return null
+        return try {
             val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
             val bm = ctx.getSystemService(android.content.Context.BATTERY_SERVICE) as android.os.BatteryManager
             val pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            val charging = if (android.os.Build.VERSION.SDK_INT >= 23) bm.isCharging else false
-            val thermal = if (android.os.Build.VERSION.SDK_INT >= 29) when (pm.currentThermalStatus) {
-                android.os.PowerManager.THERMAL_STATUS_NONE -> "норма"
-                android.os.PowerManager.THERMAL_STATUS_LIGHT -> "тёплый"
-                android.os.PowerManager.THERMAL_STATUS_MODERATE -> "горячий"
-                android.os.PowerManager.THERMAL_STATUS_SEVERE -> "сильно горячий"
-                else -> "перегрев ${pm.currentThermalStatus}"
-            } else "?"
-            val idle = if (android.os.Build.VERSION.SDK_INT >= 23) pm.isDeviceIdleMode else false
-            val opt = if (android.os.Build.VERSION.SDK_INT >= 23) !pm.isIgnoringBatteryOptimizations(ctx.packageName) else false
-            val state = "заряд $pct%" + (if (charging) " на зарядке" else " от батареи") +
-                (if (pm.isPowerSaveMode) ", энергосбережение ВКЛ" else "") +
-                ", нагрев: $thermal" + (if (idle) ", глубокий сон (Doze)" else "") +
-                (if (pm.isInteractive) ", экран вкл" else ", экран выкл") +
-                (if (opt) ", ограничен экономией батареи" else "")
-            val now = System.currentTimeMillis()
-            val key = state.replace(Regex("заряд \\d+%"), "") + (pct / 10)
-            if (key != lastStateKey || (rate < 1f && now - lastStateLog > 30_000)) {
-                lastStateKey = key; lastStateLog = now
-                Log.i("TeraPhone", "%.2f с речи за %.2f с (×%.2f); %s".format(audioS, tookS, rate, state))
-            }
-        } catch (e: Throwable) { }
+            val charging = bm.isCharging
+            val heat = if (android.os.Build.VERSION.SDK_INT >= 29) "heat ${pm.currentThermalStatus}" else "heat ?"
+            val room = if (android.os.Build.VERSION.SDK_INT >= 30)
+                pm.getThermalHeadroom(10).let { if (it.isNaN()) "" else " headroom %.2f".format(java.util.Locale.US, it) } else ""
+            val cpuset = try { java.io.File("/proc/self/cpuset").readText().trim() } catch (_: Exception) { "?" }
+            "bat $pct" + (if (charging) " charging" else "") +
+                (if (pm.isPowerSaveMode) " powersave" else "") +
+                "  $heat$room" +
+                (if (pm.isDeviceIdleMode) "  DOZE" else "") +
+                "  cpuset $cpuset  hint ${hintState()}"
+        } catch (e: Throwable) { null }
+    }
+
+    private fun hintState(): String = synchronized(hintLock) {
+        if (hint == null) "off" else "${hintTids.size}"
     }
     @Volatile private var lastStateKey = ""
     @Volatile private var lastStateLog = 0L
