@@ -427,6 +427,10 @@ impl Pocket {
                 t = up + &t[c.len_utf8()..];
             }
         }
+        // 1.99 (as ptts 0.8.3): a text ending in «)», «;» or «:» (or a comma, a dash) ends on a full stop —
+        // otherwise the model reads it as unfinished and sometimes keeps talking after it
+        let cut = t.trim_end_matches(|c: char| matches!(c, ')' | ']' | '}' | ';' | ':' | ',' | '-' | '—' | '–' | ' '));
+        if !cut.is_empty() && cut.len() < t.len() { t = cut.to_string(); }
         if t.chars().last().map_or(false, |c| c.is_alphanumeric() || c == '\u{301}') {
             t.push('.');
         }
@@ -656,6 +660,18 @@ mod tests {
         assert_eq!(Pocket::prepare("«Он у\u{301}лыбнулся» и кивну\u{301}л, вышел из ко\u{301}мнаты").0,
             "Он у\u{301}лыбнулся и кивну\u{301}л, вышел из ко\u{301}мнаты.");
         assert_eq!(Pocket::prepare("Он ушёл, а мы остались ждать").1, 3);
+    }
+
+    #[test]
+    fn prepare_ends_on_a_full_stop() {
+        let p = |t: &str| Pocket::prepare(t).0.trim_start().to_string();
+        assert_eq!(p("Она взяла с собой всё (книги, тетради и карандаши)"), "Она взяла с собой всё (книги, тетради и карандаши.");
+        assert_eq!(p("Список вещей был короткий:"), "Список вещей был короткий.");
+        assert_eq!(p("Дождь шёл весь день;"), "Дождь шёл весь день.");
+        assert_eq!(p("Он замолчал и задумался —"), "Он замолчал и задумался.");
+        assert_eq!(p("Неужели это правда?)"), "Неужели это правда?");
+        assert_eq!(p("(Тишина…)"), "(Тишина…");
+        assert_eq!(p("Всё как обычно."), "Всё как обычно.");
     }
 
     #[test]

@@ -597,6 +597,50 @@ pub fn case_rule(text: &str, c: &Candidate, vars: &[String]) -> Option<String> {
     Some(gen)
 }
 
+// ---- one (genitive, stem stress) or many (plural, stressed -а́/-я́), by its neighbours ----
+//
+// 1.99: «положенные по закону права и титулы» was read «пра́ва» (tolyos): the network took «по закону
+// права» for «закон пра́ва». The neighbours decide where they are clear, the network otherwise.
+
+/// Nouns whose genitive singular is stressed on the stem and plural on the ending -а/-я
+/// (not «дома»: also «at home»; not «века»: also «eyelids»).
+const GEN_OR_PLURAL_A: &[&str] = &[
+    "права", "слова", "дела", "места", "моря", "поля", "леса", "голоса", "города", "берега", "мастера",
+    "края", "тела", "сердца", "зеркала", "облака", "острова", "паруса", "колокола", "номера", "вечера",
+    "доктора", "профессора", "директора", "адреса", "поезда", "снега", "луга", "бока", "рога", "сорта",
+    "провода", "паспорта", "цвета",
+];
+/// Prepositions that may stand between a plural adjective and its noun: «сказанные в гневе слова».
+const INNER_PREPS: &[&str] = &["в", "во", "на", "по", "с", "со", "от", "за", "до", "из", "у", "при", "для", "без", "к", "ко", "под", "над"];
+
+fn plural_adj(x: &str) -> bool {
+    PLURAL_WORDS.contains(&x) || x.ends_with("ые") || ends_any(x, &["кие", "гие", "хие", "шие", "жие", "чие", "щие"])
+}
+
+pub fn neut_rule(text: &str, c: &Candidate, vars: &[String]) -> Option<String> {
+    if vars.len() != 2 || !GEN_OR_PLURAL_A.contains(&c.word_lower.as_str()) { return None }
+    let plural = vars.iter().find(|v| v.ends_with("+а") || v.ends_with("+я"))?.clone();
+    let gen = vars.iter().find(|v| **v != plural)?.clone();
+    let w = words_before(text, c.start, 4);
+    let p = w.first().map(String::as_str).unwrap_or("");
+    let pp = w.get(1).map(String::as_str).unwrap_or("");
+    // «без права», «у моря», «нет места», «ни слова», «не было слова»
+    if GEN_PREPS.contains(&p) || p == "нет" || p == "ни" || (pp == "не" && ["было", "будет", "стало", "осталось", "оказалось"].contains(&p)) {
+        return Some(gen)
+    }
+    let after: Vec<String> = text[c.end..].trim_start_matches(|ch: char| ch == ' ' || ch == '\u{a0}')
+        .split(|ch: char| !is_word_char(ch) && ch != '+' && ch != '\u{301}').take(2).map(|x| lower(x).replace(['+', '\u{301}'], "")).collect();
+    let a0 = after.first().map(String::as_str).unwrap_or("");
+    let a1 = after.get(1).map(String::as_str).unwrap_or("");
+    if a0 == "нет" || (a0 == "не" && ["было", "будет", "стало", "оказалось"].contains(&a1)) { return Some(gen) }
+    // «свои права», «все слова», «старые леса»
+    if plural_adj(p) { return Some(plural) }
+    // «положенные по закону права», «сказанные в гневе слова»
+    if w.len() >= 3 && INNER_PREPS.contains(&pp) && plural_adj(&w[2]) { return Some(plural) }
+    // (not «и» + a word in -ы/-и: «права и титулы» are many, but «жители города и деревни» one each)
+    None
+}
+
 // ---- "все" (everyone) or "всё" (everything), by its neighbours (rules, no network) ----
 //
 // 1.88: «Все на корабль!» was read «всё» (tolyos). The network decides where nothing below is clear.
@@ -668,6 +712,24 @@ mod vse_tests {
         assert_eq!(r("Все почти готово."), None);
         assert_eq!(r("Он все таки пришёл."), None);
         assert_eq!(r("Вот и все."), None);
+    }
+
+    #[test]
+    fn neuter_one_or_many() {
+        let v = ["пр+ава", "прав+а"];
+        let r = |t: &str| pick(t, "права", &v, neut_rule);
+        assert_eq!(r("получил все положенные по закону права и титулы."), Some("прав+а".into()));
+        assert_eq!(r("Он защищал свои права."), Some("прав+а".into()));
+        assert_eq!(r("права и обязанности сторон"), None);
+        assert_eq!(r("Он остался без права голоса."), Some("пр+ава".into()));
+        assert_eq!(r("У него нет права на ошибку."), Some("пр+ава".into()));
+        assert_eq!(r("Знание права помогает."), None);
+        assert_eq!(r("Ты права."), None);
+        assert_eq!(pick("сказанные в гневе слова", "слова", &["сл+ова", "слов+а"], neut_rule), Some("слов+а".into()));
+        assert_eq!(pick("Он не сказал ни слова.", "слова", &["сл+ова", "слов+а"], neut_rule), Some("сл+ова".into()));
+        assert_eq!(pick("Мы жили у моря.", "моря", &["м+оря", "мор+я"], neut_rule), Some("м+оря".into()));
+        assert_eq!(pick("Жители города и деревни", "города", &["город+а", "г+орода"], neut_rule), None);
+        assert_eq!(pick("Он был дома.", "дома", &["дом+а", "д+ома"], neut_rule), None);
     }
 
     #[test]
