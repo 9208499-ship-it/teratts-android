@@ -593,6 +593,10 @@ pub fn case_rule(text: &str, c: &Candidate, vars: &[String]) -> Option<String> {
         "ый", "ий", "ая", "яя", "ое", "ее", "ую", "юю", "ом", "ым", "ою", "ею",
         // a gerund ("потерев руки"), an adverb ("эмпатически волны")
         "в", "вши", "вшись", "ски", "цки"]) { return None }
+    // 2.00: not a noun but a verb or an adverb — «держи руки», «люблю горы», «задуй свечи», «к рождеству цены»,
+    // «неисчислимы красоты», «скоро волны» were read «руки́», «горы́»… (checked on 1741 phrases: this branch
+    // spoilt 24 and fixed 6): the network decides
+    if !GEN_OR_PLURAL.contains(&p) && ends_any(p, &["и", "ы", "у", "ю", "о", "уй", "яй", "ай"]) { return None }
     // a noun before it: "красота сестры", "руки сестры" — of the one sister
     Some(gen)
 }
@@ -737,5 +741,12 @@ mod vse_tests {
         let v = ["тр+авы", "трав+ы"];
         assert_eq!(pick("круг выжженной, ещё дымящейся травы.", "травы", &v, case_rule), Some("трав+ы".into()));
         assert_eq!(pick("запах начавшейся грозы", "грозы", &["гр+озы", "гроз+ы"], case_rule), Some("гроз+ы".into()));
+        // 2.00: a verb before the word is not a noun of the one sister — the network decides
+        let r = ["р+уки", "рук+и"];
+        assert_eq!(pick("держи руки вот так", "руки", &r, case_rule), None);
+        assert_eq!(pick("задуй свечи и загадай желание", "свечи", &["св+ечи", "свеч+и"], case_rule), None);
+        assert_eq!(pick("люблю горы", "горы", &["г+оры", "гор+ы"], case_rule), None);
+        assert_eq!(pick("Красота сестры поражала", "сестры", &["сестр+ы", "с+ёстры"], case_rule), Some("сестр+ы".into()));
+        assert_eq!(pick("руки сестры дрожали", "сестры", &["сестр+ы", "с+ёстры"], case_rule), Some("сестр+ы".into()));
     }
 }

@@ -44,6 +44,42 @@ class PlaybackActivity : ComponentActivity() {
     private var textState = mutableStateOf("")   // the chapter as it is, for the book page
     private var isBookState = mutableStateOf(false)  // the text is a chapter of the open book
     private var sleepLeftState = mutableStateOf<Int?>(null)  // sleep timer, see SleepTimer.left
+    private var sleepMarkState = mutableStateOf(-1)          // 2.00: the phrase of this text where the timer was set
+    private var sleepHasMark = mutableStateOf(false)
+
+    private fun refreshSleep() {
+        val st = com.brahmadeo.supertonic.tts.utils.SleepTimer
+        sleepLeftState.value = st.left(this)
+        val m = st.markPlace(this)
+        sleepHasMark.value = m != null
+        sleepMarkState.value = if (m != null && m.prefix.isNotEmpty() && currentText.trim().take(160) == m.prefix) m.index else -1
+    }
+
+    /** 2.00: back to the phrase where the sleep timer was set (another chapter of this book — it is opened). */
+    private fun goToSleepMark() {
+        val m = com.brahmadeo.supertonic.tts.utils.SleepTimer.markPlace(this) ?: return
+        val session = com.brahmadeo.supertonic.tts.utils.BookSession
+        if (currentText.trim().take(160) == m.prefix) {
+            val idx = m.index.coerceIn(0, (sentencesState.value.size - 1).coerceAtLeast(0))
+            currentIndexState.intValue = idx
+            jumpSeq.intValue++
+            if (isPlayingState.value) playFromIndex(idx)
+            return
+        }
+        if (m.path.isNotEmpty() && m.path == session.currentPath(this) && m.chapter >= 0) {
+            uiScope.launch {
+                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try { session.chapterAt(this@PlaybackActivity, m.chapter) } catch (e: Exception) { null }
+                }
+                if (text != null) {
+                    openChapterAt(text, m.offset.coerceAtLeast(0))
+                    refreshSleep()
+                }
+            }
+            return
+        }
+        Toast.makeText(this, getString(R.string.sleep_mark_other), Toast.LENGTH_SHORT).show()
+    }
 
     /** The book's contents opened from the player: the chosen chapter is read here. */
     private val tocLauncher = registerForActivityResult(
@@ -341,8 +377,8 @@ class PlaybackActivity : ComponentActivity() {
             // the sleep timer's minutes left, refreshed while the screen is shown
             LaunchedEffect(Unit) {
                 while (true) {
-                    sleepLeftState.value = com.brahmadeo.supertonic.tts.utils.SleepTimer.left(this@PlaybackActivity)
-                    kotlinx.coroutines.delay(5000)
+                    refreshSleep()
+                    kotlinx.coroutines.delay(3000)
                 }
             }
             SupertonicTheme(voiceFile = currentVoicePath) {
@@ -420,11 +456,13 @@ class PlaybackActivity : ComponentActivity() {
                     onPrevChapter = if (isBookState.value) ({ stepChapter(-1) }) else null,
                     onNextChapter = if (isBookState.value) ({ stepChapter(1) }) else null,
                     sleepLeft = sleepLeftState.value,
+                    sleepMark = sleepMarkState.value,
+                    onSleepMark = if (sleepHasMark.value) ({ goToSleepMark() }) else null,
                     onWordDoubleTap = { w, b, a -> askStress(w, b, a) },
                     onSearch = if (isBookState.value) ({ openSearch() }) else null,
                     onSleepTimer = { m ->
                         com.brahmadeo.supertonic.tts.utils.SleepTimer.set(this@PlaybackActivity, m)
-                        sleepLeftState.value = com.brahmadeo.supertonic.tts.utils.SleepTimer.left(this@PlaybackActivity)
+                        refreshSleep()
                     },
                     onCharactersClick = {
                         saveState()

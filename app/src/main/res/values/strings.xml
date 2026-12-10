@@ -791,4 +791,31 @@
     <string name="sound_own_failed">Impulse not loaded: %1$s</string>
     <string name="app_language_title">App language</string>
     <string name="app_language_system">As the phone</string>
+    <!-- 2.00: RUAccent -->
+    <string name="ruaccent_title">Homographs by RUAccent</string>
+    <string name="ruaccent_desc">A larger network for stress in words like «за́мок» / «замо́к»: about half the mistakes of the built-in one, knows more such words, but slower to prepare text.</string>
+    <string name="ruaccent_desc_download">A larger network for stress in words like «за́мок» / «замо́к»: about half the mistakes of the built-in one, but slower. Download ≈ 97 MB.</string>
+    <string name="ruaccent_downloading">Downloading RUAccent: %1$d%%</string>
+    <string name="ruaccent_delete">Delete RUAccent (%1$d MB)</string>
+    <!-- 2.00: sleep timer -->
+    <string name="sleep_notif_minutes">⏾ %1$d min</string>
+    <string name="sleep_to_mark">Back to where the timer was set</string>
+    <string name="sleep_mark_here">The sleep timer was set here</string>
+    <string name="sleep_mark_other">The timer was set in another book</string>
+    <string name="sleep_settings">Timer settings</string>
+    <string name="sleep_auto">Turn on whenever reading starts</string>
+    <string name="sleep_auto_desc">With the time chosen last</string>
+    <string name="sleep_fade">Fade out at the end</string>
+    <string name="sleep_none">No</string>
+    <string name="sleep_seconds_fmt">%1$d s</string>
+    <string name="sleep_shake">Shake the phone</string>
+    <string name="sleep_shake_desc">In the last minute the timer starts again; soon after the stop reading goes on</string>
+    <string name="sleep_shake_after">Shaking goes on reading for</string>
+    <string name="sleep_shake_sens">How hard to shake</string>
+    <string name="sleep_sens_light">Lightly</string>
+    <string name="sleep_sens_medium">Medium</string>
+    <string name="sleep_sens_strong">Hard</string>
+    <string name="sleep_vibrate">A short buzz in reply</string>
+    <string name="sleep_mark">Mark where it was set</string>
+    <string name="sleep_mark_desc">The phrase is underlined, to go back to it if you fell asleep earlier</string>
 </resources>

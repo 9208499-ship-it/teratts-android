@@ -212,6 +212,9 @@ fun PlaybackScreen(
     // sleep timer: minutes left, SleepTimer.CHAPTER_END, or null (off); set: minutes / CHAPTER_END / 0
     sleepLeft: Int? = null,
     onSleepTimer: (Int) -> Unit = {},
+    // 2.00: the phrase of this text where the timer was started (-1 — not here), and «back there» (null — no mark)
+    sleepMark: Int = -1,
+    onSleepMark: (() -> Unit)? = null,
     // a double tap on a word of the book page: its stress, for the user's dictionary
     onWordDoubleTap: (String, List<String>, List<String>) -> Unit = { _, _, _ -> },
     // search the whole book (null — not a book)
@@ -455,6 +458,7 @@ fun PlaybackScreen(
             onSpeedChange = { v -> sliderSpeed = v; onSpeedChange(v) },
             sleepLeft = sleepLeft,
             onSleepTimer = onSleepTimer,
+            onSleepMark = onSleepMark,
             voiceNow = voiceNow,
             onVoicePick = onVoicePick,
             onEngine = onEngine,
@@ -568,6 +572,7 @@ fun PlaybackScreen(
                                 BookParagraph(
                                     book = book, p = p, sentences = sentences,
                                     current = if (p in curParas) index else -1,
+                                    mark = sleepMark,
                                     fraction = if (p in curParas) currentFraction else -1f,
                                     onLayout = { layouts[p] = it },
                                     onTap = { i -> tapText(i) },
@@ -585,7 +590,7 @@ fun PlaybackScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             itemsIndexed(sentences) { i, sentence ->
-                                SentenceItem(text = sentence, isActive = i == currentIndex,
+                                SentenceItem(text = sentence, isActive = i == currentIndex, sleepMark = i == sleepMark,
                                     spokenFraction = if (i == currentIndex) currentFraction else -1f, onClick = {
                                     tapText(i)
                                 }, onLongClick = { longFor = i })
@@ -751,7 +756,7 @@ fun PlaybackScreen(
                                     IconButton(onClick = onCharactersClick) {
                                         Icon(Icons.Default.People, contentDescription = stringResource(AppR.string.characters_title))
                                     }
-                                    SleepButton(sleepLeft, onSleepTimer)
+                                    SleepButton(sleepLeft, onSleepTimer, onSleepMark)
                                     // the reading's sheet here too (the page, the voice…; all the settings from it)
                                     IconButton(onClick = { sheetOpen = true }) {
                                         Icon(Icons.Default.Settings, contentDescription = stringResource(AppR.string.sheet_title))
@@ -759,7 +764,7 @@ fun PlaybackScreen(
                                 }
                             }
                             // the sleep timer while it is on: how long is left, +15 min, off
-                            if (speaking && sleepLeft != null) SleepStrip(sleepLeft, onSleepTimer)
+                            if (speaking && sleepLeft != null) SleepStrip(sleepLeft, onSleepTimer, onSleepMark)
                         }
                     }
                 }
@@ -1213,6 +1218,7 @@ private fun BookParagraph(
     sentences: List<String>,
     current: Int,
     fraction: Float,
+    mark: Int = -1,                 // 2.00: the phrase where the sleep timer was started — underlined
     onLayout: (TextLayoutResult) -> Unit,
     onTap: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
@@ -1237,6 +1243,12 @@ private fun BookParagraph(
                 com.brahmadeo.supertonic.tts.utils.SpokenProgress.sentenceAt(sentences[current], fraction)
                     ?.let { mapSub(book.text, r, sentences[current], it) }
             if (heard != null) shadeRange(heard.first, heard.last, strong) else shadeRange(r.first, r.last, shade)
+        }
+        val m = book.ranges.getOrNull(mark)
+        if (m != null && m.last >= pr.first && m.first <= pr.last) {
+            val s = maxOf(m.first, pr.first) - pr.first
+            val e = minOf(m.last, pr.last) + 1 - pr.first
+            if (e > s) addStyle(SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline), s, e)
         }
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -1268,7 +1280,7 @@ private fun BookParagraph(
 
 /** Sleep timer: a clock (or the minutes left); tap — 15…60 minutes, to the end of the chapter, off. */
 @Composable
-private fun SleepButton(left: Int?, onSet: (Int) -> Unit) {
+private fun SleepButton(left: Int?, onSet: (Int) -> Unit, onMark: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     val chapterEnd = com.brahmadeo.supertonic.tts.utils.SleepTimer.CHAPTER_END
     Box {
@@ -1281,7 +1293,7 @@ private fun SleepButton(left: Int?, onSet: (Int) -> Unit) {
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (m in listOf(15, 30, 45, 60)) {
+            for (m in com.brahmadeo.supertonic.tts.utils.SleepTimer.MINUTES) {
                 DropdownMenuItem(text = { Text(stringResource(AppR.string.sleep_minutes_fmt, m)) },
                     onClick = { open = false; onSet(m) })
             }
@@ -1290,6 +1302,12 @@ private fun SleepButton(left: Int?, onSet: (Int) -> Unit) {
             if (left != null) {
                 DropdownMenuItem(text = { Text(stringResource(AppR.string.sleep_off)) },
                     onClick = { open = false; onSet(0) })
+            }
+            if (onMark != null) {
+                HorizontalDivider()
+                DropdownMenuItem(text = { Text(stringResource(AppR.string.sleep_to_mark)) },
+                    leadingIcon = { Icon(Icons.Default.Timer, contentDescription = null) },
+                    onClick = { open = false; onMark() })
             }
         }
     }
@@ -1410,7 +1428,8 @@ fun SentenceItem(
     isActive: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
-    spokenFraction: Float = -1f
+    spokenFraction: Float = -1f,
+    sleepMark: Boolean = false       // 2.00: the sleep timer was started at this phrase
 ) {
     val containerColor by animateColorAsState(
         if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surface
@@ -1448,6 +1467,8 @@ fun SentenceItem(
                 style = if (isActive) MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.weight(1f)
             )
+            if (sleepMark) Icon(Icons.Default.Timer, contentDescription = stringResource(AppR.string.sleep_mark_here),
+                tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(start = 8.dp).size(18.dp))
         }
     }
 }

@@ -33,10 +33,18 @@ object SupertonicTTS {
     private external fun setPocketDenoise(on: Boolean)
     // 1.81: Pocket's fast engine (q4k on ptts, libpocketq.so)
     private external fun nativeSetPocketFast(on: Boolean)
+    private external fun nativeSetRuAccent(on: Boolean, dir: String)
     private external fun nativePocketFastSupported(): Boolean
 
     /** 1.81: the fast engine is chosen for the next engine start (AssetManager.modelDir sets it). */
     @Volatile var pocketFast = false
+    /** 2.00: the folder of RUAccent (homographs) when it is switched on and downloaded; "" — silero decides. */
+    @Volatile var ruAccentDir = ""
+    /** Switched in Settings: the engine takes it from its next phrase (it loads RUAccent then), no restart. */
+    fun setRuAccent(dir: String) {
+        ruAccentDir = dir
+        try { nativeSetRuAccent(dir.isNotEmpty(), dir) } catch (e: Throwable) { }
+    }
 
     /** Can the fast engine run on this phone (processor with dotprod/fp16, library loads)? */
     fun pocketFastSupported(): Boolean = try { nativePocketFastSupported() } catch (e: Throwable) { false }
@@ -143,6 +151,7 @@ object SupertonicTTS {
         val before = taskIds()
         // one Pocket engine in memory — the chosen one (1.81)
         try { nativeSetPocketFast(pocketFast) } catch (e: Throwable) { }
+        try { nativeSetRuAccent(ruAccentDir.isNotEmpty(), ruAccentDir) } catch (e: Throwable) { }
         nativePtr = init(modelPath, libPath, threads, xnnThreads)
         try {
             android.os.Process.setThreadPriority(previousPriority)

@@ -16,6 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.People
@@ -28,6 +30,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
@@ -66,6 +69,7 @@ internal fun ReadingSheet(
     onSpeedChange: (Float) -> Unit,
     sleepLeft: Int?,
     onSleepTimer: (Int) -> Unit,
+    onSleepMark: (() -> Unit)? = null,
     voiceNow: String,
     onVoicePick: (String) -> Unit,
     onEngine: (String) -> Unit,
@@ -225,7 +229,7 @@ internal fun ReadingSheet(
             Text(stringResource(AppR.string.sleep_title), style = MaterialTheme.typography.titleSmall)
             val chapterEnd = com.brahmadeo.supertonic.tts.utils.SleepTimer.CHAPTER_END
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                for (m in listOf(15, 30, 60)) {
+                for (m in com.brahmadeo.supertonic.tts.utils.SleepTimer.MINUTES) {
                     FilterChip(selected = false, onClick = { onSleepTimer(m) },
                         label = { Text(stringResource(AppR.string.sleep_minutes_fmt, m)) })
                 }
@@ -236,6 +240,13 @@ internal fun ReadingSheet(
                         label = { Text(stringResource(AppR.string.sleep_off)) })
                 }
             }
+            if (onSleepMark != null) {
+                TextButton(onClick = { onDismiss(); onSleepMark() }) {
+                    Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(stringResource(AppR.string.sleep_to_mark), modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+            SleepSettings()
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
@@ -375,7 +386,7 @@ private fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
  * (as in eReader Prestigio — the timer is in sight and is put off with one tap).
  */
 @Composable
-internal fun SleepStrip(left: Int, onSet: (Int) -> Unit) {
+internal fun SleepStrip(left: Int, onSet: (Int) -> Unit, onMark: (() -> Unit)? = null) {
     val chapterEnd = com.brahmadeo.supertonic.tts.utils.SleepTimer.CHAPTER_END
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         Icon(Icons.Default.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
@@ -385,9 +396,70 @@ internal fun SleepStrip(left: Int, onSet: (Int) -> Unit) {
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f).padding(start = 6.dp)
         )
-        TextButton(onClick = { onSet(if (left > 0) left + 15 else 15) }) { Text(stringResource(AppR.string.sleep_plus15)) }
+        if (onMark != null) IconButton(onClick = onMark) {
+            Icon(Icons.Default.Timer, contentDescription = stringResource(AppR.string.sleep_to_mark), tint = MaterialTheme.colorScheme.tertiary)
+        }
+        TextButton(onClick = { onSet(com.brahmadeo.supertonic.tts.utils.SleepTimer.PLUS15) }) { Text(stringResource(AppR.string.sleep_plus15)) }
         TextButton(onClick = { onSet(0) }) { Text(stringResource(AppR.string.sleep_off)) }
     }
+}
+
+/**
+ * 2.00: the sleep timer's settings, folded under the times: always on, fading out, shaking, the mark.
+ */
+@Composable
+private fun SleepSettings() {
+    val context = LocalContext.current
+    val st = com.brahmadeo.supertonic.tts.utils.SleepTimer
+    var open by remember { mutableStateOf(false) }
+    var auto by remember { mutableStateOf(st.auto(context)) }
+    var fade by remember { mutableStateOf(st.fade(context)) }
+    var shake by remember { mutableStateOf(st.shake(context)) }
+    var after by remember { mutableStateOf(st.shakeAfter(context)) }
+    var sens by remember { mutableStateOf(st.shakeSens(context)) }
+    var vibrate by remember { mutableStateOf(st.shakeVibrate(context)) }
+    var mark by remember { mutableStateOf(st.markOn(context)) }
+    Row(verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 6.dp)) {
+        Text(stringResource(AppR.string.sleep_settings), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+        Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+    }
+    if (!open) return
+    @Composable
+    fun SwitchRow(title: Int, desc: Int?, on: Boolean, set: (Boolean) -> Unit) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(title), style = MaterialTheme.typography.bodyMedium)
+                if (desc != null) Text(stringResource(desc), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = on, onCheckedChange = set)
+        }
+    }
+    @Composable
+    fun Chips(values: List<Int>, now: Int, label: @Composable (Int) -> String, set: (Int) -> Unit) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            for (v in values) FilterChip(selected = v == now, onClick = { set(v) }, label = { Text(label(v)) })
+        }
+    }
+    SwitchRow(AppR.string.sleep_auto, AppR.string.sleep_auto_desc, auto) { auto = it; st.setAuto(context, it) }
+    Text(stringResource(AppR.string.sleep_fade), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+    Chips(st.FADES, fade, { v -> if (v == 0) stringResource(AppR.string.sleep_none) else stringResource(AppR.string.sleep_seconds_fmt, v) }) {
+        fade = it; st.setFade(context, it)
+    }
+    SwitchRow(AppR.string.sleep_shake, AppR.string.sleep_shake_desc, shake) { shake = it; st.setShake(context, it) }
+    if (shake) {
+        Text(stringResource(AppR.string.sleep_shake_after), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+        Chips(st.SHAKE_AFTER, after, { v -> if (v == 0) stringResource(AppR.string.sleep_none) else stringResource(AppR.string.sleep_minutes_fmt, v) }) {
+            after = it; st.setShakeAfter(context, it)
+        }
+        Text(stringResource(AppR.string.sleep_shake_sens), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+        val sensNames = listOf(AppR.string.sleep_sens_light, AppR.string.sleep_sens_medium, AppR.string.sleep_sens_strong)
+        Chips(listOf(0, 1, 2), sens, { v -> stringResource(sensNames[v]) }) { sens = it; st.setShakeSens(context, it) }
+        SwitchRow(AppR.string.sleep_vibrate, null, vibrate) { vibrate = it; st.setShakeVibrate(context, it) }
+    }
+    SwitchRow(AppR.string.sleep_mark, AppR.string.sleep_mark_desc, mark) { mark = it; st.setMarkOn(context, it) }
 }
 
 /**

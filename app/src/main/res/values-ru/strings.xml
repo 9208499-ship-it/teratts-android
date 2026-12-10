@@ -791,4 +791,31 @@
     <string name="sound_own_failed">Импульс не загружен: %1$s</string>
     <string name="app_language_title">Язык программы</string>
     <string name="app_language_system">Как в системе</string>
+    <!-- 2.00: RUAccent -->
+    <string name="ruaccent_title">Омографы по RUAccent</string>
+    <string name="ruaccent_desc">Большая нейросеть для ударений в словах вроде «за́мок / замо́к»: ошибается примерно вдвое реже встроенной и знает больше таких слов, но готовит текст медленнее.</string>
+    <string name="ruaccent_desc_download">Большая нейросеть для ударений в словах вроде «за́мок / замо́к»: ошибается примерно вдвое реже встроенной, но медленнее. Скачать ≈ 97 МБ.</string>
+    <string name="ruaccent_downloading">Скачивается RUAccent: %1$d%%</string>
+    <string name="ruaccent_delete">Удалить RUAccent (%1$d МБ)</string>
+    <!-- 2.00: sleep timer -->
+    <string name="sleep_notif_minutes">⏾ %1$d мин</string>
+    <string name="sleep_to_mark">К месту, где включили таймер</string>
+    <string name="sleep_mark_here">Здесь включили таймер сна</string>
+    <string name="sleep_mark_other">Таймер включали в другой книге</string>
+    <string name="sleep_settings">Настройки таймера</string>
+    <string name="sleep_auto">Включать при каждом запуске чтения</string>
+    <string name="sleep_auto_desc">Берётся время, выбранное последним</string>
+    <string name="sleep_fade">Плавно затихать в конце</string>
+    <string name="sleep_none">Нет</string>
+    <string name="sleep_seconds_fmt">%1$d с</string>
+    <string name="sleep_shake">Встряхнуть телефон</string>
+    <string name="sleep_shake_desc">В последнюю минуту — таймер начинается заново; вскоре после остановки — чтение продолжается</string>
+    <string name="sleep_shake_after">Продолжить чтение встряхиванием в течение</string>
+    <string name="sleep_shake_sens">Насколько сильно трясти</string>
+    <string name="sleep_sens_light">Слегка</string>
+    <string name="sleep_sens_medium">Средне</string>
+    <string name="sleep_sens_strong">Сильно</string>
+    <string name="sleep_vibrate">Коротко вибрировать в ответ</string>
+    <string name="sleep_mark">Отмечать место включения</string>
+    <string name="sleep_mark_desc">Фраза подчёркивается, и к ней можно вернуться, если уснули раньше</string>
 </resources>

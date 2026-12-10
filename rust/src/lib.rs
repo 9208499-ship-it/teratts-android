@@ -86,6 +86,18 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativeSet
     crate::pocketq::set_enabled(on != 0);
 }
 
+/// 2.00: homographs by RUAccent (settings switch) and the folder with its files ("" — not downloaded).
+#[no_mangle]
+pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativeSetRuAccent(
+    mut env: JNIEnv,
+    _class: JClass,
+    on: jni::sys::jboolean,
+    dir: JString,
+) {
+    let d: String = env.get_string(&dir).map(|s| s.into()).unwrap_or_default();
+    crate::ruaccent::set(on != 0, &d);
+}
+
 /// 1.81: can Pocket's fast engine run here (the processor has dotprod/fp16 and libpocketq.so loads)? For Settings.
 #[no_mangle]
 pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativePocketFastSupported(
@@ -178,6 +190,7 @@ mod helper;
 mod cores;
 mod tera;
 mod homo;
+mod ruaccent;
 mod stretch;
 mod pocket;
 mod pocketq;

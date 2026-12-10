@@ -461,6 +461,9 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             skipPhrase(1)
         } else if (intent?.action == "TERA_PREV") {
             skipPhrase(-1)
+        } else if (intent?.action == "TERA_SLEEP15") {
+            com.brahmadeo.supertonic.tts.utils.SleepTimer.extend(this, 15)
+            try { updateNotification(getString(if (isPlaying) R.string.notif_playing else R.string.notif_paused)) } catch (_: Exception) { }
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.BookPrep.ACTION_PREPARE) {
             startPrepare(intent.getBooleanExtra("by_hand", false))
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.BookPrep.ACTION_STOP) {
@@ -525,6 +528,65 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     private var synthesisJob: Job? = null
     private var previewJob: Job? = null
     @Volatile private var sleepPhrase = -1          // sleep timer: the phrase let to finish
+    @Volatile private var sleepVolume = 1f           // the voice's loudness while the timer fades it out
+    private var sleepShown = Int.MIN_VALUE           // the timer state the notification shows
+    @Volatile private var sleepNextChapter = false   // the timer stopped at a chapter's end: shaking goes on with the next one
+    @Volatile private var stopShakeUntil = 0L        // after the timer's stop: shaking goes on reading until then (elapsed ms)
+    private var shakeWake: android.os.PowerManager.WakeLock? = null
+    private val shaker by lazy { com.brahmadeo.supertonic.tts.utils.ShakeDetector(this) { onShake() } }
+
+    /**
+     * The sleep timer stopped the reading. If shaking may go on with it (Settings: within N minutes), the
+     * card stays (paused) and the phone listens for shaking that long. Returns: keep the card.
+     */
+    private fun sleepStopped(atChapterEnd: Boolean): Boolean {
+        val st = com.brahmadeo.supertonic.tts.utils.SleepTimer
+        st.stoppedReading(this)
+        sleepNextChapter = atChapterEnd
+        val win = st.shakeWindowLeft(this)
+        if (win <= 0L) return false
+        stopShakeUntil = android.os.SystemClock.elapsedRealtime() + win
+        shaker.enable(true)
+        // the screen is off: without this the phone sleeps and hears no shaking
+        try {
+            shakeWake = (getSystemService(POWER_SERVICE) as android.os.PowerManager)
+                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "TeraTTS:sleepShake")
+                .apply { setReferenceCounted(false); acquire(win + 5_000L) }
+        } catch (_: Exception) { }
+        val until = stopShakeUntil
+        serviceScope.launch {
+            delay(win)
+            if (stopShakeUntil == until) endShakeWindow()
+        }
+        return true
+    }
+
+    private fun endShakeWindow() {
+        if (stopShakeUntil == 0L) return
+        stopShakeUntil = 0L
+        com.brahmadeo.supertonic.tts.utils.SleepTimer.closeShakeWindow(this)
+        shaker.enable(false)
+        try { if (shakeWake?.isHeld == true) shakeWake?.release() } catch (_: Exception) { }
+        shakeWake = null
+    }
+
+    /** Shaken: the last minute — the timer starts again; soon after it stopped the reading — the reading goes on. */
+    private fun onShake() {
+        val st = com.brahmadeo.supertonic.tts.utils.SleepTimer
+        if (stopShakeUntil > 0L && !isPlaying) {
+            val next = sleepNextChapter
+            endShakeWindow()
+            shaker.buzz()
+            st.restart(this)
+            Log.i(TAG, "sleep timer: shaken after the stop — reading on" + if (next) " (next chapter)" else "")
+            val a = lastPlay
+            if (next && a != null) continueWithNextChapter(a.lang, a.style, a.steps) else playOrResume()
+        } else if (isPlaying && st.active(this)) {
+            shaker.buzz()
+            st.restart(this)
+            Log.i(TAG, "sleep timer: shaken — started again")
+        }
+    }
     private var previewTrack: AudioTrack? = null
 
     /**
@@ -793,6 +855,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     com.brahmadeo.supertonic.tts.utils.SleepTimer.off(this@PlaybackService)
                 }
                 sleepPhrase = -1
+                // 2.00: reading again — no shaking to go on with; «always on when reading starts»; full loudness
+                endShakeWindow()
+                com.brahmadeo.supertonic.tts.utils.SleepTimer.autoStart(this@PlaybackService)
+                sleepVolume = 1f
+                try { audioTrack?.setVolume(1f) } catch (_: Exception) { }
 
                 val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
                 val isAdvancedEnabled = prefs.getBoolean("is_advanced_normalization", false)
@@ -895,6 +962,9 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 val spokenTicker = launch(Dispatchers.Main) {
                     val rate = SupertonicTTS.getAudioSampleRate().coerceAtLeast(1)
                     var lastIndex = -1
+                    var lastHead = -1L
+                    val sleep = com.brahmadeo.supertonic.tts.utils.SleepTimer
+                    val markPath = if (bookChapter >= 0) com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this@PlaybackService) else null
                     while (isActive) {
                         kotlinx.coroutines.delay(120)
                         val t = audioTrack ?: continue
@@ -919,13 +989,30 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             setNowPlaying(sentences.getOrNull(idx) ?: "")
                         }
                         notifyListenerSpoken(idx, fraction)
+                        // 2.00 sleep timer: its time runs only while the voice is heard (the track's head moves)
+                        sleep.tick(this@PlaybackService, isPlaying && lastHead >= 0 && head > lastHead)
+                        lastHead = head
+                        // a timer just set: the place being heard is marked («back to where the timer started»)
+                        if (sleep.takeMarkRequest()) sleep.mark(this@PlaybackService, markPath, bookChapter, idx,
+                            chunkRanges.getOrNull(idx)?.first ?: -1, text.trim().take(160))
+                        // fading out at the end
+                        val vol = sleep.volume(this@PlaybackService)
+                        if (kotlin.math.abs(vol - sleepVolume) > 0.01f) {
+                            sleepVolume = vol
+                            try { audioTrack?.setVolume(vol) } catch (_: Exception) { }
+                        }
+                        // the last minute: shaking starts the timer again
+                        if (stopShakeUntil == 0L) shaker.enable(isPlaying && sleep.shake(this@PlaybackService) && sleep.inLastMinute(this@PlaybackService))
+                        // the notification shows the minutes left and «+15»
+                        val shown = sleep.version * 10_000 + (sleep.left(this@PlaybackService) ?: -5)
+                        if (shown != sleepShown) { sleepShown = shown; if (isPlaying) try { updateNotification(getString(R.string.notif_playing)) } catch (_: Exception) { } }
                         // sleep timer: the time is up — let the phrase being heard finish, then stop
-                        if (com.brahmadeo.supertonic.tts.utils.SleepTimer.expired(this@PlaybackService)) {
+                        if (sleep.expired(this@PlaybackService)) {
                             if (sleepPhrase < 0) sleepPhrase = idx
                             else if (idx != sleepPhrase) {
                                 sleepPhrase = -1
-                                com.brahmadeo.supertonic.tts.utils.SleepTimer.off(this@PlaybackService)
-                                stopServicePlayback()
+                                val keep = sleepStopped(false)
+                                stopServicePlayback(keepCard = keep)
                                 break
                             }
                         }
@@ -1194,13 +1281,16 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         }
                         notifyListenerState(true)
                         // the sleep timer ran out during the last phrase: no next chapter either
-                        if (!wasCancelled && com.brahmadeo.supertonic.tts.utils.SleepTimer.expired(this@PlaybackService)) {
-                            com.brahmadeo.supertonic.tts.utils.SleepTimer.off(this@PlaybackService)
-                            stopPlayback()
-                        } else if (!wasCancelled && com.brahmadeo.supertonic.tts.utils.SleepTimer.atChapterEnd(this@PlaybackService)) {
-                            // sleep timer "to the end of the chapter": no next chapter, no queue
-                            com.brahmadeo.supertonic.tts.utils.SleepTimer.off(this@PlaybackService)
-                            stopPlayback()
+                        if (!wasCancelled && (com.brahmadeo.supertonic.tts.utils.SleepTimer.expired(this@PlaybackService) ||
+                                    com.brahmadeo.supertonic.tts.utils.SleepTimer.atChapterEnd(this@PlaybackService))) {
+                            // sleep timer ran out during the last phrase, or "to the end of the chapter": no next
+                            // chapter, no queue (shaking soon after goes on with the next chapter)
+                            val keep = sleepStopped(com.brahmadeo.supertonic.tts.utils.BookSession.matches(this@PlaybackService, text))
+                            stopPlayback(removeNotification = !keep)
+                            if (keep) try {
+                                updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+                                updateNotification(getString(R.string.notif_paused))
+                            } catch (_: Exception) { }
                         } else if (!wasCancelled) {
                             val nextItem = QueueManager.next()
                             if (nextItem != null) {
@@ -2962,6 +3052,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             .setContentText(if (nowPhrase.isNotEmpty()) nowBook else status)
             .setSubText(listOfNotNull(
                 if (nowPhrase.isNotEmpty() && status.contains('×')) status else null,
+                // 2.00: the sleep timer's minutes
+                com.brahmadeo.supertonic.tts.utils.SleepTimer.left(this)?.let { m ->
+                    if (m == com.brahmadeo.supertonic.tts.utils.SleepTimer.CHAPTER_END) getString(R.string.sleep_strip_chapter)
+                    else getString(R.string.sleep_notif_minutes, m)
+                },
                 // from the prepared file, or voiced now (and why)
                 if (showControls) com.brahmadeo.supertonic.tts.utils.BookPrep.source.value else null
             ).joinToString("  ·  ").ifEmpty { null })
@@ -2982,6 +3077,9 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             if (isPlaying) builder.addAction(android.R.drawable.ic_media_pause, getString(R.string.notif_paused), action("TERA_PAUSE", 12))
             else builder.addAction(android.R.drawable.ic_media_play, getString(R.string.notif_playing), action("TERA_PLAY", 13))
             builder.addAction(android.R.drawable.ic_media_next, getString(R.string.player_next), action("TERA_NEXT", 14))
+            // 2.00: the sleep timer running — «+15 min» right here (seen in the expanded card)
+            if (com.brahmadeo.supertonic.tts.utils.SleepTimer.active(this))
+                builder.addAction(android.R.drawable.ic_lock_idle_alarm, getString(R.string.sleep_plus15), action("TERA_SLEEP15", 16))
             builder.setStyle(androidx.media.app.NotificationCompat.MediaStyle()
                 .setMediaSession(mediaSession.sessionToken).setShowActionsInCompactView(0, 1, 2))
         } else {
@@ -3054,6 +3152,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         isPlaying = false
         try { track?.pause(); track?.flush(); track?.stop() } catch (_: Exception) {}
         val writer = synthesisJob
+        endShakeWindow()
+        try { shaker.enable(false) } catch (_: Exception) { }
         serviceScope.cancel()
         abandonAudioFocus()
         if (track != null) Thread {

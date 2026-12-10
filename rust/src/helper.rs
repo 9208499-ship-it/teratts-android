@@ -687,6 +687,9 @@ struct TeraGraphs {
 pub struct TextToSpeech {
     pub kind: ModelKind,
     homo: Option<HomoRuntime>,
+    /// 2.00: RUAccent for homographs when switched on in the settings (loaded on first use, see ruaccent.rs)
+    rua: Option<crate::ruaccent::RuaRuntime>,
+    rua_dir: String,
     tera: Option<TeraGraphs>,
     pocket: Option<crate::pocket::Pocket>,
     /// Shtorm: the voice recording to speak with (set before each call).
@@ -697,7 +700,23 @@ pub struct TextToSpeech {
 
 impl TextToSpeech {
     fn new(kind: ModelKind, homo: Option<HomoRuntime>, tera: Option<TeraGraphs>, pocket: Option<crate::pocket::Pocket>) -> Self {
-        TextToSpeech { kind, homo, tera, pocket, voice_path: String::new(), sample_rate: tera::SAMPLE_RATE }
+        TextToSpeech { kind, homo, rua: None, rua_dir: String::new(), tera, pocket, voice_path: String::new(), sample_rate: tera::SAMPLE_RATE }
+    }
+
+    /// 2.00: RUAccent switched on (and downloaded) — load it once; switched off — free its memory.
+    /// A load that failed is not retried for the same folder (silero decides meanwhile).
+    fn sync_rua(&mut self) {
+        match crate::ruaccent::wanted() {
+            Some(d) if d != self.rua_dir => {
+                self.rua_dir = d.clone();
+                self.rua = match crate::ruaccent::RuaRuntime::load(Path::new(&d), 2) {
+                    Ok(r) => Some(r),
+                    Err(e) => { log::warn!("RUAccent unavailable: {e:?}"); None }
+                };
+            }
+            None if !self.rua_dir.is_empty() => { self.rua = None; self.rua_dir.clear(); }
+            _ => {}
+        }
     }
 
     /// One utterance through the TeraTTS graphs (spec: teratts.py `_generate_latent`).
@@ -719,11 +738,13 @@ impl TextToSpeech {
         let lang = lang_list.first().map(String::as_str).unwrap_or("ru").to_string();
         let mut source = tera::pre_normalize(&text_list[0]);
         if lang.starts_with("ru") {
-            if let Some(h) = self.homo.as_mut() {
-                match h.resolve(&source) {
-                    Ok(t) => source = t,
-                    Err(e) => log::warn!("homograph pass failed: {e:?}"),
-                }
+            self.sync_rua();
+            let r = if let Some(ra) = self.rua.as_mut() { Some(ra.resolve(&source)) }
+                else { self.homo.as_mut().map(|h| h.resolve(&source)) };
+            match r {
+                Some(Ok(t)) => source = t,
+                Some(Err(e)) => log::warn!("homograph pass failed: {e:?}"),
+                None => {}
             }
         }
 
@@ -1153,7 +1174,7 @@ fn remove_cache(cache: &str) {
 }
 
 /// Create an ONNX session with the specified execution providers
-fn create_session(model_path: &str, use_xnnpack: bool, ort_threads: usize, _xnn_threads: usize) -> Result<Session> {
+pub(crate) fn create_session(model_path: &str, use_xnnpack: bool, ort_threads: usize, _xnn_threads: usize) -> Result<Session> {
     let cache = optimized_copy(model_path);
     // the first kind of copy (graph only, weights not packed) is replaced by this one
     let _ = std::fs::remove_file(format!("{}.opt", model_path));

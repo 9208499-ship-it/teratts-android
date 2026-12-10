@@ -343,6 +343,8 @@ fun LexiconScreen(
 
             // 1.87: справка — как писать правила словаря
             item { DictHelpRow() }
+            // 2.00: омографы по RUAccent (скачивается по включению)
+            item { RuAccentRow() }
             // (1.78) народный словарь: делиться своими ударениями и пользоваться общими
             item { CommonDictCard() }
 
@@ -884,6 +886,49 @@ private fun FixTyposRow() {
         checked = on,
         onToggle = { v -> on = v; com.brahmadeo.supertonic.tts.utils.WordFixer.setTypos(context, v) }
     )
+}
+
+/** 2.00: «Омографы по RUAccent» — точнее встроенной сети, но тяжелее; скачивается по включению (≈97 МБ). */
+@Composable
+private fun RuAccentRow() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val assets = com.brahmadeo.supertonic.tts.utils.AssetManager
+    val scope = rememberCoroutineScope()
+    var on by remember { mutableStateOf(assets.ruAccentOn(context)) }
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(AppR.string.ruaccent_title), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(if (assets.ruAccentReady(context)) AppR.string.ruaccent_desc else AppR.string.ruaccent_desc_download),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = on, enabled = progress == null, onCheckedChange = { v ->
+                error = null
+                if (v && !assets.ruAccentReady(context)) progress = 0f
+                scope.launch {
+                    try {
+                        assets.setRuAccent(context, v) { x -> scope.launch { progress = x } }
+                    } catch (ex: Exception) {
+                        error = context.getString(AppR.string.engine_download_failed, ex.message ?: "?")
+                    }
+                    on = assets.ruAccentOn(context)
+                    progress = null
+                }
+            })
+        }
+        progress?.let { p ->
+            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+            Text(stringResource(AppR.string.ruaccent_downloading, (p * 100).toInt()), style = MaterialTheme.typography.bodySmall)
+        }
+        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        if (!on && progress == null && assets.ruAccentReady(context)) {
+            TextButton(onClick = { assets.deleteRuAccent(context); on = false }) {
+                Text(stringResource(AppR.string.ruaccent_delete, assets.ruAccentSizeMb(context)))
+            }
+        }
+    }
 }
 
 /** "Экономить память": the models without ONNX Runtime's memory pools (CpuCores.setLean). */

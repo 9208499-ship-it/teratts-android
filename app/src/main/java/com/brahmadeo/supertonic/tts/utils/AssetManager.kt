@@ -375,6 +375,52 @@ object AssetManager {
         onProgress(1f)
     }
 
+    // ---- 2.00: омографы по RUAccent (ruaccent/accentuator turbo3.1, MIT; сжата до 8 бит) — точнее silero-stress
+    // (на 1741 фразе: 90% против 66% на одних и тех же омографах), но тяжелее: ≈30 мс на фразу на сервере против 2.
+    // Скачивается по включению (≈97 МБ, с проверкой), в памяти — только когда включена. ----
+    private const val KEY_RUA = "homo_ruaccent"
+    private const val RUA_URL = "https://github.com/9208499-ship-it/teratts-android/releases/download/models-ruaccent-v1"
+    private val RUA_FILES = listOf(
+        Remote("model.onnx", 90207095L, "ddfb7f292cab650f43698cd101c89ddd27debf1dd3423a7e2f42fc4eee342e0a"),
+        Remote("tokenizer.json", 5532343L, "eb84a77af38a91f6f327486c7827d8541f8d446250f8d408909999b6be817afa"),
+        Remote("omographs.json", 1256612L, "d4989ae1a04e16454186cfd562da658b5c7be8e26e48760a1c50a8b8e51c8a44")
+    )
+    fun ruaDir(context: Context) = File(context.filesDir, "$MODEL_VERSION/rua")
+    fun ruAccentReady(context: Context) = RUA_FILES.all { File(ruaDir(context), it.name).length() == it.size }
+    fun ruAccentOn(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_RUA, false) &&
+        ruAccentReady(context)
+
+    /** Включить (сначала скачать ≈97 МБ, с проверкой) или выключить; движок берёт со следующей фразы. */
+    suspend fun setRuAccent(context: Context, on: Boolean, onProgress: (Float) -> Unit) {
+        if (on) withContext(Dispatchers.IO) {
+            val dir = ruaDir(context).apply { mkdirs() }
+            val missing = RUA_FILES.filter { File(dir, it.name).length() != it.size }
+            val total = missing.sumOf { it.size }.coerceAtLeast(1L)
+            var done = 0L
+            for (f in missing) {
+                val target = File(dir, f.name)
+                fetchCounting("$RUA_URL/${f.name}", target) { n -> onProgress(((done + n).toFloat() / total).coerceIn(0f, 0.99f)) }
+                if (target.length() != f.size || sha256(target) != f.sha) {
+                    target.delete()
+                    throw java.io.IOException("файл ${f.name} повреждён, попробуйте ещё раз")
+                }
+                done += f.size
+            }
+            onProgress(1f)
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_RUA, on).apply()
+        com.brahmadeo.supertonic.tts.SupertonicTTS.setRuAccent(if (ruAccentOn(context)) ruaDir(context).absolutePath else "")
+    }
+
+    /** Освободить место RUAccent (омографы снова решает встроенная сеть). */
+    fun deleteRuAccent(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_RUA, false).apply()
+        com.brahmadeo.supertonic.tts.SupertonicTTS.setRuAccent("")
+        ruaDir(context).deleteRecursively()
+    }
+
+    fun ruAccentSizeMb(context: Context): Long = (ruaDir(context).listFiles()?.sumOf { it.length() } ?: 0L) / (1024 * 1024)
+
     /** Frees the slow model's space; the fast one speaks again. */
     fun deleteShtormSlow(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_VARIANT, VARIANT_FAST).apply()
@@ -496,6 +542,7 @@ object AssetManager {
         val slow = shtorm && shtormVariant(context) == VARIANT_SLOW
         engineKey = if (slow) "shtorm2:" else if (shtorm) "shtorm:" else if (teacherOn(context)) "tt:" else ""
         com.brahmadeo.supertonic.tts.SupertonicTTS.pocketFast = shtorm && shtormFastOn(context)
+        com.brahmadeo.supertonic.tts.SupertonicTTS.ruAccentDir = if (ruAccentOn(context)) ruaDir(context).absolutePath else ""
         if (slow) { denoiserInto(context, slowDir(context)); return slowDir(context) }
         return if (shtorm) shtormDir(context) else File(context.filesDir, "$MODEL_VERSION/onnx")
     }
