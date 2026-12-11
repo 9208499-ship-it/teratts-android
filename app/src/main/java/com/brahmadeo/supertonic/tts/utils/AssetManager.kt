@@ -290,10 +290,21 @@ object AssetManager {
 
     private fun shtormMain(precision: String) = if (precision == "32") SHTORM_MAIN_FP32 else SHTORM_MAIN_INT8
 
-    /** Another precision: its main graph is downloaded, the other one deleted (it only takes space). */
+    /**
+     * Another precision: its main graph is downloaded, the other one deleted (it only takes space).
+     * The download failed (no internet) — the choice goes back to the one still on the phone, so the
+     * switch never shows a precision that is not there (2.01).
+     */
     suspend fun setShtormPrecision(context: Context, precision: String, onProgress: (Float) -> Unit) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_PRECISION, precision).apply()
-        downloadShtorm(context, onProgress)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val before = shtormPrecision(context)
+        prefs.edit().putString(KEY_PRECISION, precision).apply()
+        try {
+            downloadShtorm(context, onProgress)
+        } catch (e: Exception) {
+            prefs.edit().putString(KEY_PRECISION, before).apply()
+            throw e
+        }
     }
 
     // ---- Pocket TTS: cleaning its speech with a speech-enhancement network (rust/src/denoise.rs) ----
