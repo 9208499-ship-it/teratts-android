@@ -2188,6 +2188,25 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         } catch (_: Exception) { }
     }
 
+    /**
+     * 2.04: the chapter being read live has just come from the server: the reading goes over to its
+     * file at the next phrase (it used to stay live until stopped and started again).
+     */
+    private fun remoteSwitchToFile(chapterText: String) {
+        val a = lastPlay ?: return
+        if (a.text != chapterText || !isPlaying || fromFile) return
+        serviceScope.launch {
+            val at = currentSentenceIndex
+            // the phrase being heard is let to finish: the file takes over from the next one
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            while (currentSentenceIndex == at && android.os.SystemClock.elapsedRealtime() - t0 < 120_000L) delay(100)
+            val now = lastPlay
+            if (now == null || now.text != chapterText || !isPlaying || fromFile || starting) return@launch
+            Log.i(TAG, "Remote: the chapter being read is ready — it goes on from its file at phrase ${currentSentenceIndex + 1}")
+            synthesizeAndPlay(now.text, now.lang, now.style, liveSpeed, now.steps, currentSentenceIndex.coerceAtLeast(0))
+        }
+    }
+
     private suspend fun remotePrepareBook() {
         val rp = com.brahmadeo.supertonic.tts.utils.RemotePrep
         val prep = com.brahmadeo.supertonic.tts.utils.BookPrep
@@ -2305,6 +2324,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             try { rp.call(this, "DELETE", "/v1/job/${rc.id}") } catch (_: Exception) { }
                             ready++; iter.remove()
                             Log.i(TAG, "Remote: chapter ${rc.n} ready (${samples / rate} s)")
+                            remoteSwitchToFile(rc.text)
                         }
                         "failed" -> { failed++; iter.remove(); Log.w(TAG, "Remote: chapter ${rc.n} failed: ${st.optString("error")}") }
                         "working" -> if (working.isEmpty()) working = "глава ${rc.n}, ${st.optInt("done") * 100 / st.optInt("total", 1).coerceAtLeast(1)} %"
