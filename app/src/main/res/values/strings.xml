@@ -288,6 +288,7 @@
     <string name="clear_history_msg">Are you sure you want to delete all history items?</string>
     <string name="search_history_placeholder">Search history...</string>
     <string name="action_retry_download">Retry Download</string>
+    <string name="download_use_vanya">Use «Tiny Vanya» instead (about 105 MB, smaller and faster)</string>
     <string name="download_intro">Downloading TeraTTS models (~390 MB, Russian and English). This happens only once.</string>
     <string name="download_failed">Download Failed</string>
     <string name="download_in_progress">Downloading Models</string>
@@ -429,6 +430,14 @@
     <string name="engine_shtorm_desc_download">Russian PocketTTS by ArtShtorm: speaks in the voice of any short recording, places stress well. Downloaded when chosen, about 215 MB</string>
     <string name="engine_shtorm_desc_ready">Russian PocketTTS by ArtShtorm: speaks in the voice of any short recording. Your own recording is added under «Import voice». Downloaded</string>
     <string name="engine_shtorm_delete">Delete Pocket TTS (%1$d MB)</string>
+    <string name="engine_vanya">Malyok Vanyok (small and fast)</string>
+    <string name="engine_vanya_desc_download">A small Russian model (Tiny Vanya by region23): two voices, male and female, quick even on a weak phone. Downloaded when chosen, about 105 MB</string>
+    <string name="engine_vanya_desc_ready">A small Russian model (Tiny Vanya by region23): two voices, male and female, quick even on a weak phone. Downloaded</string>
+    <string name="engine_vanya_delete">Delete Malyok Vanyok (%1$d MB)</string>
+    <string name="vanya_range_title">Expressiveness</string>
+    <string name="vanya_range_desc">How much the voice rises and falls: %1$s (1 — as the model was trained, 0 — flat). From the next phrase.</string>
+    <string name="vanya_range_flat">Flat</string>
+    <string name="vanya_range_lively">Lively</string>
     <string name="shtorm_liveliness_title">Pocket TTS liveliness</string>
     <string name="shtorm_liveliness_desc">Left: steadier and calmer, fewer slips. Right: livelier and more expressive, but it stumbles more. Now %1$s, usually 0.30</string>
     <string name="shtorm_liveliness_reset">Back to usual (0.30)</string>
@@ -522,6 +531,7 @@
     <string name="sheet_view_page">Page</string>
     <string name="sheet_model">Model</string>
     <string name="sheet_engine_pocket">Pocket TTS</string>
+    <string name="sheet_engine_vanya">Vanyok</string>
     <string name="sheet_all_settings">All settings</string>
     <string name="sleep_chapter_chip">Chapter</string>
     <string name="sleep_strip_minutes">Stops in %1$d min</string>

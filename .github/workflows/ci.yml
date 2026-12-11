@@ -56,6 +56,10 @@ jobs:
           linker = "x86_64-linux-android34-clang"
           EOF
 
+      # 1.92: eSpeak NG for Малёк Ванёк (rust/src/vanya.rs loads it at run time)
+      - name: Build eSpeak NG (libespeak-ng.so)
+        run: tools/vanya/build-espeak-android.sh "${{ steps.setup-ndk.outputs.ndk-path }}" app/src/main/jniLibs/arm64-v8a
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
 

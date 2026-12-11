@@ -28,6 +28,7 @@ object SupertonicTTS {
     private external fun setPauseScale(scale: Float)
     private external fun setNoiseScale(scale: Float)
     private external fun setPocketTemperature(value: Float)
+    private external fun setVanyaPitchRange(value: Float)
     private external fun setPocketBrightness(value: Float)
     private external fun setPocketSteps(value: Int)
     private external fun setPocketDenoise(on: Boolean)
@@ -272,6 +273,7 @@ object SupertonicTTS {
                 catch (e: UnsatisfiedLinkError) { rhythmAvailable = false }
             }
             try { setPocketSteps(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormSteps) } catch (e: UnsatisfiedLinkError) { }
+            try { setVanyaPitchRange(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.vanyaPitchRange) } catch (e: UnsatisfiedLinkError) { }
             // the cleaning network: always, or only where time does not matter (a book made beforehand,
             // an audiobook being saved)
             try {
