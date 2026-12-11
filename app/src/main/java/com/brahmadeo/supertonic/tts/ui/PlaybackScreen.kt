@@ -1319,21 +1319,19 @@ private fun SpeedButton(speed: Float, onChange: (Float) -> Unit, onDone: () -> U
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }) {
-            Text(String.format(java.util.Locale.US, "%.1f×", speed), style = MaterialTheme.typography.titleSmall)
+            Text(speedText(speed) + "×", style = MaterialTheme.typography.titleSmall)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false; onDone() }) {
             Column(modifier = Modifier.width(290.dp).padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Text(
-                    stringResource(AppR.string.speed_label) + "  " + String.format(java.util.Locale.US, "%.1f×", speed),
-                    style = MaterialTheme.typography.titleSmall
-                )
+                Text(stringResource(AppR.string.speed_label), style = MaterialTheme.typography.titleSmall)
                 Slider(
                     value = speed,
                     onValueChange = { onChange(Math.round(it * 10f) / 10f) },
                     onValueChangeFinished = onDone,
-                    valueRange = 0.5f..2.5f,
+                    valueRange = SPEED_MIN..SPEED_MAX,
                     steps = 19
                 )
+                SpeedFine(speed, { onChange(it); onDone() }, Modifier.align(Alignment.CenterHorizontally))
                 Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     for (v in listOf(1.0f, 1.3f, 1.6f, 2.0f)) {
                         TextButton(onClick = { onChange(v); onDone(); open = false }) {

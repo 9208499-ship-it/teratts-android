@@ -388,9 +388,10 @@ fun MainScreen(
                             onValueChange = onSpeedChange,
                             valueRange = 0.5f..2.5f,
                             steps = 19,
-                            displayValue = String.format(Locale.US, "%.2fx", speed),
+                            displayValue = speedText(speed) + "×",
                             leadingIcon = Icons.Default.Speed
                         )
+                        SpeedFine(speed, onSpeedChange, Modifier.align(Alignment.CenterHorizontally))
 
                         // "advanced normalization" only changes French / Spanish / Portuguese;
                         // Russian has its own normalisation that always runs

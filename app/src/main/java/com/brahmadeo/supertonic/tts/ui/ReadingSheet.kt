@@ -203,21 +203,19 @@ internal fun ReadingSheet(
             if (speaking) {
 
             // ---- the pace ----
-            Text(
-                stringResource(AppR.string.speed_label) + "  " + String.format(java.util.Locale.US, "%.1f×", pace),
-                style = MaterialTheme.typography.titleSmall
-            )
+            Text(stringResource(AppR.string.speed_label), style = MaterialTheme.typography.titleSmall)
             Slider(
                 value = pace,
                 onValueChange = { pace = Math.round(it * 10f) / 10f },
                 onValueChangeFinished = { onSpeedChange(pace) },
-                valueRange = 0.5f..2.5f,
+                valueRange = SPEED_MIN..SPEED_MAX,
                 steps = 19
             )
+            SpeedFine(pace, { pace = it; onSpeedChange(it) }, Modifier.align(Alignment.CenterHorizontally))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 for (v in listOf(0.8f, 1.0f, 1.3f, 1.6f, 2.0f)) {
                     FilterChip(
-                        selected = Math.abs(pace - v) < 0.05f,
+                        selected = Math.abs(pace - v) < 0.005f,
                         onClick = { pace = v; onSpeedChange(v) },
                         label = { Text(String.format(java.util.Locale.US, "%.1f", v)) }
                     )
