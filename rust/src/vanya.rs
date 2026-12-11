@@ -187,6 +187,17 @@ struct Unit {
     level: i64,
 }
 
+/// One word's stress, for checking (test stand `vanya-stress`): what TeraTTS asked for, what the phones carry.
+pub struct WordStress {
+    pub word: String,
+    /// stressed vowel asked for (1-based): TeraTTS's mark, else the model's table
+    pub wanted: Option<usize>,
+    /// stressed vowel in the phones that go to the model
+    pub got: Option<usize>,
+    /// where `wanted` comes from: mark, table, form, one (one vowel), espeak (nobody — eSpeak guesses)
+    pub how: &'static str,
+}
+
 /// The model's input for one utterance; `words`: token spans of the words (for the question rise).
 pub struct Phones {
     pub symbols: Vec<String>,
@@ -206,6 +217,22 @@ static DOTS: Lazy<Regex> = Lazy::new(|| Regex::new(r"\.{3,}").unwrap());
 static DASH: Lazy<Regex> = Lazy::new(|| Regex::new(r"-{2,}|\s-\s").unwrap());
 static SPACES: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s+").unwrap());
 const SUFFIXES: [&str; 3] = ["то", "нибудь", "либо"];
+/// 2.02: the particle «-то» unstressed is reduced, «кто-то» [ktotə]; the original (and eSpeak) give an open
+/// «а» (t_ʌ) — the author of Tiny-Vanya-GUI (TV-10) checked by ear that t_ə sounds right.
+const PARTICLE_TO: &str = "t_ə";
+static TWO_STRESSED: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"[а-яёА-ЯЁ+\x{301}]+(?:-[а-яёА-ЯЁ+\x{301}]+)+").unwrap());
+
+/// 2.02: a hyphenated word with a stress mark in two or more parts («све́тло-жёлтого», «ру́сско-англи́йский»)
+/// is read as separate words — the model's front end takes one main stress per word and dropped both marks
+/// (as Tiny-Vanya-GUI does, TV-9).
+fn split_double_stress(text: &str) -> String {
+    TWO_STRESSED.replace_all(text, |c: &regex::Captures| {
+        let w = &c[0];
+        let marked = w.split('-').filter(|p| p.contains(['+', '\u{301}'])).count();
+        if marked >= 2 { w.replace('-', " ") } else { w.to_string() }
+    }).into_owned()
+}
 const DASH_CONJUNCTIONS: [&str; 6] = ["а", "и", "но", "да", "или", "же"];
 
 impl Lexicon {
@@ -507,7 +534,7 @@ impl Lexicon {
         }
         result.push(main);
         if let Some(s) = suffix {
-            result.push(if s == "то" { "t_ʌ".to_string() } else { raw_for(s)?.replace(['ˈ', 'ˌ'], "") });
+            result.push(if s == "то" { PARTICLE_TO.to_string() } else { raw_for(s)?.replace(['ˈ', 'ˌ'], "") });
         }
         Ok(result.join(SEP))
     }
@@ -564,12 +591,43 @@ impl Lexicon {
 
     /// Text (Russian; stress as "+" before or U+0301 after a vowel) to the model's tokens.
     pub fn phonemize(&self, text: &str) -> Result<Option<Phones>> {
+        self.phonemize_diag(text, None)
+    }
+
+    /// Every word's stress: asked for and given to the model (test stand).
+    pub fn stress_report(&self, text: &str) -> Result<Vec<WordStress>> {
+        let mut d = Vec::new();
+        self.phonemize_diag(text, Some(&mut d))?;
+        Ok(d)
+    }
+
+    fn word_diag(&self, word: &str, spelling: &str, raw: &str) -> WordStress {
+        let marks = v2_parse(word).map(|p| p.1).unwrap_or_default();
+        let expected = ru_vowel_count(spelling);
+        let mut lv: Vec<(String, i64)> = raw.split_whitespace().flat_map(|w| self.vowel_levels(w)).collect();
+        if lv.len() != expected {
+            let f: Vec<(String, i64)> = lv.iter().filter(|(p, _)| p != "ɪ^").cloned().collect();
+            if f.len() == expected {
+                lv = f;
+            }
+        }
+        let got = lv.iter().position(|(_, l)| *l == 1).map(|i| i + 1);
+        let table = self.f.defaults.get(spelling).and_then(|d| d.parse().ok());
+        let (wanted, how) = if let Some(&m) = marks.first() { (Some(m), "mark") }
+            else if table.is_some() { (table, "table") }
+            else if self.f.forms.contains_key(spelling) { (self.f.forms.get(spelling).and_then(|f| self.word_stress(f).1), "form") }
+            else if expected <= 1 { (None, "one") }   // one vowel: stressed or a clitic, as eSpeak reads it
+            else { (None, "espeak") };
+        WordStress { word: word.to_string(), wanted, got, how }
+    }
+
+    fn phonemize_diag(&self, text: &str, mut diag: Option<&mut Vec<WordStress>>) -> Result<Option<Phones>> {
         static ANY: Lazy<Regex> = Lazy::new(|| Regex::new(r"[а-яА-ЯёЁa-zA-Z0-9]").unwrap());
         if !ANY.is_match(text) {
             return Ok(None);
         }
         let text = self.normalize_text(text).replace('^', "");
-        let marked = clean_marks(&text);
+        let marked = split_double_stress(&clean_marks(&text));
         let pieces = self.chunks(&marked);
         let word_lists: Vec<Vec<String>> = pieces.iter()
             .map(|(punct, piece)| if *punct { vec![] } else { V2_WORD.find_iter(piece).map(|m| m.as_str().to_string()).collect() })
@@ -630,7 +688,14 @@ impl Lexicon {
                         self.v2_compound(&strip_marks(word), raw, &raw_for).unwrap_or_else(|_| raw.clone())
                     }
                 };
-                let raw = Self::soft_nl(&spelling, &raw);
+                let mut raw = Self::soft_nl(&spelling, &raw);
+                // «кто-то», «где-то», «когда-то»: eSpeak's own reading of the whole word ends in t_ʌ too
+                if spelling.ends_with("-то") && raw.ends_with("t_ʌ") {
+                    raw = format!("{}{PARTICLE_TO}", &raw[..raw.len() - "t_ʌ".len()]);
+                }
+                if let Some(d) = diag.as_deref_mut() {
+                    d.push(self.word_diag(word, &spelling, &raw));
+                }
                 let mut start = symbols.len();
                 for raw_word in raw.split_whitespace() {
                     if symbols.last().map_or(false, |s| spoken(s)) {
@@ -1156,6 +1221,15 @@ impl Vanya {
     }
 
     /// Speech (24 kHz) for `text`; `speed` 1.0 as trained, `pitch_shift` in log F0 (0.058 ≈ one semitone).
+    /// Every word's stress in `text` (as `say` reads it), for the test stand.
+    pub fn stress_report(&self, text: &str) -> Result<Vec<WordStress>> {
+        let mut out = Vec::new();
+        for u in utterances(text) {
+            out.extend(self.lex.stress_report(&u)?);
+        }
+        Ok(out)
+    }
+
     pub fn say(&mut self, text: &str, speed: f32, pitch_shift: f32) -> Result<Vec<f32>> {
         if !self.sessions.contains_key(&self.voice) {
             let v = self.voice.clone();
