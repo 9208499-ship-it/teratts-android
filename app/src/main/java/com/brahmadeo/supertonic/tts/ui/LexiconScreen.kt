@@ -616,6 +616,7 @@ private fun PrepSection() {
                 }
             }
         }
+        RemotePrepRow(book)
     }
 }
 
@@ -666,12 +667,59 @@ private fun UpdateRow() {
     }
 }
 
+/** 2.03: the author's own server voicing books (RemotePrep): shown only when it is set up. */
+@Composable
+private fun RemotePrepRow(book: String?) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val rp = com.brahmadeo.supertonic.tts.utils.RemotePrep
+    if (!rp.configured(context)) return
+    val working = rp.now.value
+    var note by remember { mutableStateOf(rp.note(context)) }
+    LaunchedEffect(working) { note = rp.note(context) }
+    Column(modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)) {
+        if (working != null) Text(working, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        else note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (working == null) TextButton(onClick = { rp.start(context) }, enabled = book != null) { Text("Озвучить книгу на сервере") }
+        else TextButton(onClick = {
+            context.startService(android.content.Intent(context, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java)
+                .setAction(com.brahmadeo.supertonic.tts.utils.BookPrep.ACTION_STOP))
+        }) { Text(stringResource(AppR.string.prep_stop)) }
+    }
+}
+
+/** The server voicing's address and key: asked for after seven taps on the version. */
+@Composable
+private fun RemotePrepDialog(onDone: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val rp = com.brahmadeo.supertonic.tts.utils.RemotePrep
+    var url by remember { mutableStateOf(rp.url(context)) }
+    var key by remember { mutableStateOf(rp.key(context)) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Сервер") },
+        text = {
+            Column {
+                androidx.compose.material3.OutlinedTextField(value = url, onValueChange = { url = it }, singleLine = true,
+                    label = { Text("Адрес") })
+                androidx.compose.material3.OutlinedTextField(value = key, onValueChange = { key = it }, singleLine = true,
+                    label = { Text("Ключ") }, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = { rp.set(context, url, key); onDone() }) { Text(stringResource(android.R.string.ok)) } },
+        dismissButton = { TextButton(onClick = { rp.set(context, "", ""); onDone() }) { Text("Выключить") } }
+    )
+}
+
 /** The version, and where the program lives. */
 @Composable
 private fun AboutRow() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val version = try { context.packageManager.getPackageInfo(context.packageName, 0).versionName } catch (e: Exception) { "?" }
+    var taps by remember { mutableIntStateOf(0) }
+    var server by remember { mutableStateOf(false) }
+    if (server) RemotePrepDialog { server = false; taps = 0 }
     ListItem(
+        modifier = Modifier.clickable { if (++taps >= 7) server = true },
         headlineContent = { Text("TeraTTS $version") },
         supportingContent = { Text(stringResource(AppR.string.settings_about_text), style = MaterialTheme.typography.bodySmall) }
     )

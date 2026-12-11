@@ -466,9 +466,12 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             try { updateNotification(getString(if (isPlaying) R.string.notif_playing else R.string.notif_paused)) } catch (_: Exception) { }
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.BookPrep.ACTION_PREPARE) {
             startPrepare(intent.getBooleanExtra("by_hand", false))
+        } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.RemotePrep.ACTION) {
+            startRemotePrepare()
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.BookPrep.ACTION_STOP) {
             if (intent.getBooleanExtra("hold", false)) com.brahmadeo.supertonic.tts.utils.BookPrep.holdOff(this)
             stopPrepare()
+            remoteJob?.cancel()
         } else if (intent?.action == ACTION_PREVIEW) {
             previewVoice(intent.getStringExtra("text") ?: "", intent.getStringExtra("voice") ?: "",
                 intent.getFloatExtra("speed", 1f))
@@ -2137,6 +2140,196 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         prep.saveIndex(this, book, text, made, rate, starts, subsAll, stylePath, madeWith)
         Log.i(TAG, "Prepare: chapter ready (${samples / rate} s): ${made.name}")
         return PrepEnd.DONE
+    }
+
+    // ---- 2.03: a book voiced on the author's own server (RemotePrep; hidden, his setting only) ----
+    @Volatile private var remoteJob: Job? = null
+
+    private fun startRemotePrepare() {
+        val rp = com.brahmadeo.supertonic.tts.utils.RemotePrep
+        if (remoteJob?.isActive == true) return
+        if (!isServiceActive()) {
+            try { ServiceCompat.startForeground(this, NOTIFICATION_ID, prepNotification("Озвучка на сервере…", -1),
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
+            } catch (e: Exception) { Log.w(TAG, "remote fg: ${e.message}"); return }
+        }
+        rp.now.value = "Озвучка на сервере: начинаю…"
+        val lock = (getSystemService(POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "TeraTTS:remote").apply { setReferenceCounted(false) }
+        remoteJob = serviceScope.launch(Dispatchers.IO) {
+            try {
+                lock.acquire(4 * 60 * 60_000L)
+                remotePrepareBook()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                rp.setNote(this@PlaybackService, "Озвучка на сервере остановлена. Нажмите кнопку ещё раз — сервер продолжит с того же места.")
+            } catch (e: Throwable) {
+                Log.e(TAG, "Remote: failed", e)
+                rp.setNote(this@PlaybackService, "Озвучка на сервере прервалась: ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                try { lock.release() } catch (_: Exception) { }
+                rp.now.value = null
+                withContext(Dispatchers.Main + kotlinx.coroutines.NonCancellable) {
+                    if (!isServiceActive() && !preparing) stopForeground(STOP_FOREGROUND_REMOVE)
+                }
+            }
+        }
+    }
+
+    /** A chapter sent to the server: what is needed to keep it as BookPrep keeps its own. */
+    private class RemoteChapter(val n: Int, val text: String, val phrases: Int, val madeWith: List<Pair<String, String>>,
+                                val pieceOf: IntArray, val marks: IntArray, var id: String = "", var lastState: String = "")
+
+    private fun remoteShow(text: String, percent: Int) {
+        com.brahmadeo.supertonic.tts.utils.RemotePrep.now.value = text
+        if (isServiceActive()) return
+        try {
+            (attributionContext.getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                .notify(NOTIFICATION_ID, prepNotification(text, percent))
+        } catch (_: Exception) { }
+    }
+
+    private suspend fun remotePrepareBook() {
+        val rp = com.brahmadeo.supertonic.tts.utils.RemotePrep
+        val prep = com.brahmadeo.supertonic.tts.utils.BookPrep
+        val am = com.brahmadeo.supertonic.tts.utils.AssetManager
+        val pp = com.brahmadeo.supertonic.tts.utils.PunctuationPrefs
+        if (am.engine(this) != am.ENGINE_SHTORM) { rp.setNote(this, "На сервере озвучивается только Pocket (Шторм). Выберите его в настройках."); return }
+        val book = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this) ?: run { rp.setNote(this, getString(R.string.prep_no_book)); return }
+        val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
+        val lang = prefs.getString("last_lang", "ru") ?: "ru"
+        val steps = prefs.getInt("last_steps", 5)
+        val stylePath = prep.voicePath(this)
+        val scope = File(book).name
+        val isAdvancedEnabled = prefs.getBoolean("is_advanced_normalization", false)
+        val all = com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(this)
+        val saved = com.brahmadeo.supertonic.tts.utils.BookPositions.get(this, scope)
+        val current = com.brahmadeo.supertonic.tts.utils.BookSession.currentIndex(this).takeIf { it >= 0 } ?: saved?.chapter ?: -1
+        // from the chapter being read on (it first), to the end of the book
+        val chapters = all.filter { it.index >= current }
+        val settings = org.json.JSONObject()
+            .put("pause", pp.pauseScale.toDouble()).put("noise", pp.noiseScale.toDouble()).put("para", pp.paragraphPause.toDouble())
+            .put("comma", am.commaQuotes).put("temp", pp.shtormLiveliness.toDouble()).put("bright", pp.shtormBrightness.toDouble())
+            .put("steps", pp.shtormSteps).put("denoise", pp.shtormDenoise != pp.DENOISE_OFF)
+        val variant = am.shtormVariant(this)
+        val rua = am.ruAccentOn(this)
+        val todo = ArrayDeque(chapters)
+        val pending = ArrayList<RemoteChapter>()
+        var ready = 0; var failed = 0; var netErrors = 0
+        val total = chapters.size
+        Log.i(TAG, "Remote: from chapter ${current + 1}, ${chapters.size} of ${all.size}")
+        rp.setNote(this, null)
+        while (todo.isNotEmpty() || pending.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
+            try {
+                // one more chapter sent (each in its turn: the first ones are voiced while the rest are prepared)
+                if (todo.isNotEmpty()) {
+                    val c = todo.removeFirst()
+                    val (text, effLang, sentences) = chapterForSpeech(c.text, lang)
+                    val n = all.indexOf(c) + 1
+                    if (sentences.isEmpty() || prep.find(this, book, text, sentences.size, stylePath) != null) { ready++; continue }
+                    remoteShow("Сервер: отправляю главу $n из ${all.size}", -1)
+                    val madeWith = prep.settings(this, stylePath)
+                    val plan = voicePlan(text, sentences, stylePath, scope, 2) { false }
+                    val paraEnds = paragraphEnds(text, sentences)
+                    val pieces = org.json.JSONArray()
+                    val pieceOf = ArrayList<Int>(); val marks = ArrayList<Int>()
+                    val voices = HashMap<String, String>()
+                    for ((index, chunkText) in sentences.withIndex()) {
+                        val sentStarts = com.brahmadeo.supertonic.tts.utils.SpokenProgress.sentenceStarts(chunkText)
+                        val startLetters = sentStarts.map { p -> chunkText.substring(0, p).count { it.isLetterOrDigit() } }
+                        var lettersDone = 0
+                        var first = true
+                        val piecesHere = plan.pieces(index)
+                        for ((pcAt, pc) in piecesHere.withIndex()) {
+                            val pieceStyle = plan.style(pc)
+                            val pieceSpeed = plan.speed(pc, pieceStyle, 1f)
+                            val pieceGain = plan.gain(pc, pieceStyle)
+                            var wav = File(am.voiceForEngine(pieceStyle).substringBefore(';'))
+                            if (!wav.isFile || !wav.name.endsWith(".wav")) wav = File(wav.parentFile, "ru_m5.wav")
+                            val sha = voices.getOrPut(wav.path) { rp.ensureVoice(this, wav) }
+                            val subsOfPiece = com.brahmadeo.supertonic.tts.utils.SpokenProgress.splitSentences(pc.text)
+                            for ((subAt, sub) in subsOfPiece.withIndex()) {
+                                val paraEnd = paraEnds.getOrElse(index) { false } && pcAt == piecesHere.lastIndex && subAt == subsOfPiece.lastIndex
+                                val mark = if (sentStarts.size > 1) {
+                                    val k = startLetters.indexOfLast { it <= lettersDone + 1 }.coerceAtLeast(0); sentStarts[k]
+                                } else if (first) 0 else -1
+                                first = false
+                                lettersDone += sub.count { it.isLetterOrDigit() }
+                                val normalized = textNormalizer.normalize(sub, effLang, isAdvancedEnabled)
+                                pieces.put(org.json.JSONObject().put("t", if (paraEnd) normalized + " " else normalized)
+                                    .put("v", sha).put("s", pieceSpeed.toDouble()).put("g", pieceGain.toDouble()).put("st", steps)
+                                    .put("w", normalized.any { it.isLetterOrDigit() }))
+                                pieceOf.add(index); marks.add(mark)
+                            }
+                        }
+                    }
+                    val body = org.json.JSONObject().put("variant", variant).put("rua", rua).put("lang", effLang)
+                        .put("settings", settings).put("pieces", pieces).toString().toByteArray()
+                    val r = rp.call(this, "POST", "/v1/job", body)
+                    pending.add(RemoteChapter(n, text, sentences.size, madeWith, pieceOf.toIntArray(), marks.toIntArray(), r.getString("id")))
+                    Log.i(TAG, "Remote: chapter $n sent (${pieces.length()} pieces): ${r.optString("state")}")
+                }
+                // what the server has done
+                val iter = pending.iterator()
+                var working = ""
+                while (iter.hasNext()) {
+                    val rc = iter.next()
+                    val st = rp.call(this, "GET", "/v1/job/${rc.id}")
+                    when (st.optString("state")) {
+                        "done" -> {
+                            if (!st.isNull("failed")) {
+                                failed++; iter.remove()
+                                Log.w(TAG, "Remote: chapter ${rc.n}: a piece gave no sound")
+                                try { rp.call(this, "DELETE", "/v1/job/${rc.id}") } catch (_: Exception) { }
+                                continue
+                            }
+                            val lens = st.getJSONArray("lens")
+                            val rate = st.getInt("rate")
+                            val dir = prep.bookDir(this, book).apply { mkdirs() }
+                            val audio = File(dir, prep.textKey(rc.text) + ".m4a")
+                            rp.download(this, rc.id, audio)
+                            val starts = ArrayList<Long>(); val subsAll = ArrayList<List<Pair<Int, Long>>>()
+                            var samples = 0L; var p = 0
+                            for (phrase in 0 until rc.phrases) {
+                                starts.add(samples)
+                                val subs = ArrayList<Pair<Int, Long>>()
+                                while (p < rc.pieceOf.size && rc.pieceOf[p] == phrase) {
+                                    if (rc.marks[p] >= 0) subs.add(rc.marks[p] to samples)
+                                    samples += lens.getLong(p); p++
+                                }
+                                if (subs.isEmpty()) subs.add(0 to starts.last())
+                                subsAll.add(subs)
+                            }
+                            starts.add(samples)
+                            prep.saveIndex(this, book, rc.text, audio, rate, starts, subsAll, stylePath, rc.madeWith)
+                            try { rp.call(this, "DELETE", "/v1/job/${rc.id}") } catch (_: Exception) { }
+                            ready++; iter.remove()
+                            Log.i(TAG, "Remote: chapter ${rc.n} ready (${samples / rate} s)")
+                        }
+                        "failed" -> { failed++; iter.remove(); Log.w(TAG, "Remote: chapter ${rc.n} failed: ${st.optString("error")}") }
+                        "working" -> if (working.isEmpty()) working = "глава ${rc.n}, ${st.optInt("done") * 100 / st.optInt("total", 1).coerceAtLeast(1)} %"
+                    }
+                }
+                netErrors = 0
+                val sent = total - todo.size
+                remoteShow("Сервер: готово $ready из $total глав" + (if (working.isNotEmpty()) " · сейчас $working" else "") +
+                    (if (todo.isNotEmpty()) " · отправлено $sent" else ""), ready * 100 / total.coerceAtLeast(1))
+                if (todo.isEmpty() && pending.isNotEmpty()) delay(15_000)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: com.brahmadeo.supertonic.tts.utils.RemotePrep.HttpError) {
+                if (e.code == 401) { rp.setNote(this, "Сервер не принял ключ. Проверьте ключ (7 нажатий на версию)."); return }
+                // the server restarting (502 from its front): wait as for no internet
+                if (e.code < 500 || ++netErrors > 120) throw e
+                remoteShow("Сервер: занят или перезапускается, жду… (готово $ready из $total)", -1)
+                delay(30_000)
+            } catch (e: java.io.IOException) {
+                // no internet for a while: wait and go on (up to about an hour)
+                if (++netErrors > 120) throw e
+                remoteShow("Сервер: нет связи, жду… (готово $ready из $total)", -1)
+                delay(30_000)
+            }
+        }
+        rp.setNote(this, if (failed == 0) "Сервер озвучил книгу: готово $ready глав." else "Сервер озвучил книгу, кроме $failed глав (они читаются как обычно).")
     }
 
     /**

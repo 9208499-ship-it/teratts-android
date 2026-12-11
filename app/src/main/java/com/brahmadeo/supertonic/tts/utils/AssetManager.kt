@@ -3,6 +3,7 @@ package com.brahmadeo.supertonic.tts.utils
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -413,7 +414,11 @@ object AssetManager {
         ruAccentReady(context)
 
     /** Включить (сначала скачать ≈97 МБ, с проверкой) или выключить; движок берёт со следующей фразы. */
-    suspend fun setRuAccent(context: Context, on: Boolean, onProgress: (Float) -> Unit) {
+    // 2.03: one download at a time (a double tap started two, and one took the other's file away:
+    // «rename failed: …tokenizer.json.part»)
+    private val ruaLock = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun setRuAccent(context: Context, on: Boolean, onProgress: (Float) -> Unit) = ruaLock.withLock {
         if (on) withContext(Dispatchers.IO) {
             val dir = ruaDir(context).apply { mkdirs() }
             val missing = RUA_FILES.filter { File(dir, it.name).length() != it.size }
@@ -724,7 +729,8 @@ object AssetManager {
 
     private fun fetchCounting(url: String, target: File, onBytes: (Long) -> Unit) {
         target.parentFile?.mkdirs()
-        val part = File(target.path + ".part")
+        // a name of its own: two downloads of one file at once no longer take each other's file away
+        val part = File(target.path + ".part" + android.os.Process.myTid())
         try {
             URL(url).openStream().use { input ->
                 FileOutputStream(part).use { output ->
