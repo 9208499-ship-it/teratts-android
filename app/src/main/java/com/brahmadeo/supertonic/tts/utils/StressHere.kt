@@ -13,17 +13,15 @@ object StressHere {
     private const val PREFS = "StressHere"
 
     /**
-     * 2.08: the place is the book and the chapter, not the phrase alone: the same phrase in another book
-     * (or another chapter) keeps the program's own choice. [chapterText]: the chapter as it is read.
+     * 2.08: the place is the book, the chapter (its whole text, not its beginning) and the phrase's number
+     * in it: the same phrase again in the chapter, in another chapter or another book keeps the program's
+     * own choice. [chapterText]: the chapter as it is read.
      */
-    fun place(c: Context, chapterText: String): String {
-        val book = BookSession.scopeFor(c, chapterText)
-        val start = chapterText.trim().take(160)
-        return book + "|" + Integer.toHexString(start.hashCode())
-    }
+    fun place(c: Context, chapterText: String): String =
+        BookSession.scopeFor(c, chapterText) + "|" + BookPrep.textKey(chapterText)
 
-    fun key(place: String, normalizedPhrase: String): String {
-        val s = place + "\n" + normalizedPhrase
+    fun key(place: String, phrase: Int, normalizedPhrase: String): String {
+        val s = place + "#" + phrase + "\n" + normalizedPhrase
         return Integer.toHexString(s.hashCode()) + "_" + s.length
     }
 

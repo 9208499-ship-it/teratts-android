@@ -433,15 +433,20 @@ object BookPrep {
     }
 
     /**
-     * 2.08: a chapter just saved can really be read: its index is there and the file gives sound at its
-     * first and last phrase. Only then is the server's copy let go.
+     * 2.08: a chapter just saved can really be read: the file gives its first and its last phrase whole
+     * (to the very end: a file cut short gave a fiftieth of the last phrase and passed). Only then is
+     * the server's copy let go. (A few ms may be missing: the codec's own delay.)
      */
     fun readable(index: Index): Boolean {
         if (!index.file.isFile || index.file.length() == 0L || index.starts.size < 2) return false
         val r = Reader(index)
         return try {
             val last = index.starts.size - 2
-            listOf(0, last).distinct().all { i -> r.phrase(i)?.sumOf { it.second.size }?.let { it > 0 } == true }
+            listOf(0, last).distinct().all { i ->
+                val want = index.starts[i + 1] - index.starts[i]
+                val got = (r.phrase(i) ?: return@all false).sumOf { it.second.size.toLong() } / 2
+                got >= want - maxOf(want / 20, 1024L)
+            }.also { if (!it) Log.w(TAG, "not readable whole: ${index.file.name}") }
         } catch (e: Exception) { false } finally { r.close() }
     }
 
