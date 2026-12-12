@@ -612,6 +612,9 @@ impl HomoRuntime {
     /// Put context-dependent stress on homographs ("замок" → "з+амок"/"зам+ок").
     pub fn resolve(&mut self, text: &str) -> Result<String> { self.resolve_with(text, true) }
 
+    /// 2.07: the stress variants of a homograph (lowercase word), none if it is not one.
+    pub fn variants(&self, word_lower: &str) -> Vec<String> { self.data.variants(word_lower).cloned().unwrap_or_default() }
+
     /// 2.07: only what the rules decide (a phrase, the neighbours: "у сестры́" / "мои сёстры"), the
     /// rest left as it is — for RUAccent, which goes after them.
     pub fn resolve_rules(&mut self, text: &str) -> Result<String> { self.resolve_with(text, false) }
@@ -748,6 +751,17 @@ impl TextToSpeech {
             match h.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("homograph pass failed: {e:?}") }
         }
         source
+    }
+
+    /// 2.07: the stress variants of a word (lowercase, without stress) from the homograph data in
+    /// use (silero's and, when on, RUAccent's), each once; fewer than two — not a homograph.
+    pub fn homograph_variants(&mut self, word_lower: &str) -> Vec<String> {
+        self.sync_rua();
+        let mut out: Vec<String> = Vec::new();
+        let mut add = |v: &String| { if !out.iter().any(|o| o.to_lowercase() == v.to_lowercase()) { out.push(v.clone()) } };
+        if let Some(h) = self.homo.as_ref() { for v in h.variants(word_lower) { add(&v) } }
+        if let Some(r) = self.rua.as_ref() { if let Some(vs) = r.data().variants(word_lower) { for v in vs { add(v) } } }
+        out
     }
 
     /// 2.07: the homographs of a whole sentence decided at once, before the reader cuts it into the

@@ -31,6 +31,8 @@ object BookPrep {
     const val MODE_HALF = "charging_or_half"
     const val ACTION_PREPARE = "PREPARE_BOOK"
     const val ACTION_STOP = "STOP_PREPARE"
+    /** 2.07: the chapter in the player made anew (its prepared audio let go; read live from the phrase heard). */
+    const val ACTION_REDO_CHAPTER = "PREP_REDO_CHAPTER"
     private const val TAG = "TeraPrep"
     private const val KEY_HOLD = "hold_until"
     private const val HOLD_MS = 3 * 60 * 60_000L
@@ -288,6 +290,19 @@ object BookPrep {
         val wasKeys = was.keys().asSequence().filter { it !in KEEPS_MADE }.toSet()
         val cur = now.filter { it.first !in KEEPS_MADE }
         return wasKeys == cur.map { it.first }.toSet() && cur.all { (k, v) -> was.optString(k, "\u0000") == v }
+    }
+
+    /** 2.07: one chapter's prepared audio let go: it is read live and made again (its stress put right). */
+    fun deleteChapter(context: Context, bookPath: String, text: String): Boolean {
+        val dir = bookDir(context, bookPath)
+        val key = textKey(text)
+        val json = File(dir, "$key.json")
+        val audio = try { JSONObject(json.readText()).optString("file") } catch (e: Exception) { "" }
+        val had = json.exists()
+        json.delete()
+        File(dir, "$key.m4a").delete()
+        if (audio.isNotEmpty()) File(dir, audio).delete()
+        return had
     }
 
     /** The prepared audio of one book only (the open one): it is made again with today's settings. */

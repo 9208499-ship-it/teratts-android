@@ -468,6 +468,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             startPrepare(intent.getBooleanExtra("by_hand", false))
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.RemotePrep.ACTION) {
             startRemotePrepare(intent.getBooleanExtra("resume", false))
+        } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.BookPrep.ACTION_REDO_CHAPTER) {
+            redoChapter()
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.RemotePrep.ACTION_DEQUEUE) {
             intent.getStringExtra("book")?.let { b -> remoteQueueEdit { it.removeAll { q -> q.first == b } } }
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.RemotePrep.ACTION_STOP) {
@@ -2243,10 +2245,28 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         }
     }
 
+    /**
+     * 2.07: «Озвучить главу заново» (its stress put right): the chapter in the player loses its prepared
+     * audio; being played from it — it goes on live from the phrase heard, with the new stress. The
+     * phone's preparing (or the server) makes it again later.
+     */
+    private fun redoChapter() {
+        val a = lastPlay ?: return
+        val book = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this) ?: return
+        val had = com.brahmadeo.supertonic.tts.utils.BookPrep.deleteChapter(this, book, a.text)
+        Log.i(TAG, "Redo chapter: prepared audio ${if (had) "let go" else "was not there"}")
+        if (isPlaying && fromFile) synthesizeAndPlay(a.text, a.lang, a.style, liveSpeed, a.steps, currentSentenceIndex.coerceAtLeast(0))
+    }
+
     /** 2.07: the phrase's homographs decided on the whole phrase, for its pieces (see StressContext). */
-    private fun stressOf(chunkText: String, lang: String, advanced: Boolean): com.brahmadeo.supertonic.tts.utils.StressContext =
-        com.brahmadeo.supertonic.tts.utils.StressContext.of(
-            if (lang.startsWith("ru")) SupertonicTTS.stressHomographs(textNormalizer.normalize(chunkText, lang, advanced), lang) else null)
+    private fun stressOf(chunkText: String, lang: String, advanced: Boolean): com.brahmadeo.supertonic.tts.utils.StressContext {
+        if (!lang.startsWith("ru")) return com.brahmadeo.supertonic.tts.utils.StressContext.NONE
+        val n = textNormalizer.normalize(chunkText, lang, advanced)
+        val marked = SupertonicTTS.stressHomographs(n, lang) ?: n
+        // «Исправить только здесь»: the reader's choice for this phrase over the program's
+        val sh = com.brahmadeo.supertonic.tts.utils.StressHere
+        return com.brahmadeo.supertonic.tts.utils.StressContext.of(sh.applyTo(this, sh.key(n), marked))
+    }
 
     /** A chapter sent to the server: what is needed to keep it as BookPrep keeps its own. */
     private class RemoteChapter(val n: Int, val text: String, val phrases: Int, val madeWith: List<Pair<String, String>>,

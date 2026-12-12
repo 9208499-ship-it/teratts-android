@@ -1,0 +1,51 @@
+package com.brahmadeo.supertonic.tts.utils
+
+import android.content.Context
+import org.json.JSONObject
+
+/**
+ * 2.07: «Исправить только здесь» — the stress of one homograph in one phrase, chosen by the reader
+ * (the program chose «за́мок» where «замо́к» was meant): only that place, not the word everywhere
+ * (the dictionary does that). Kept by the phrase as it goes to the engine (normalised), the word and
+ * which of its occurrences in the phrase it is.
+ */
+object StressHere {
+    private const val PREFS = "StressHere"
+
+    fun key(normalizedPhrase: String) = Integer.toHexString(normalizedPhrase.hashCode()) + "_" + normalizedPhrase.length
+
+    private fun base(w: String) = w.replace("+", "").replace("́", "").lowercase().replace('ё', 'е')
+
+    /** word|n → the variant chosen ('+' marked), for the phrase [key]. */
+    fun get(c: Context, key: String): Map<String, String> = try {
+        val o = JSONObject(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, null) ?: "{}")
+        o.keys().asSequence().associateWith { o.getString(it) }
+    } catch (e: Exception) { emptyMap() }
+
+    /** [variant] null — back to the program's own choice. */
+    fun set(c: Context, key: String, word: String, nth: Int, variant: String?) {
+        val m = get(c, key).toMutableMap()
+        val k = "${base(word)}|$nth"
+        if (variant == null) m.remove(k) else m[k] = variant
+        val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (m.isEmpty()) p.remove(key) else p.putString(key, JSONObject(m as Map<*, *>).toString())
+        p.apply()
+    }
+
+    fun has(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all.isNotEmpty()
+
+    /** [marked] (the phrase [key] with the program's stress) with the reader's choices put in. */
+    fun applyTo(c: Context, key: String, marked: String): String {
+        val chosen = get(c, key)
+        if (chosen.isEmpty()) return marked
+        val seen = HashMap<String, Int>()
+        return WORD.replace(marked) { m ->
+            val b = base(m.value)
+            val n = seen.getOrDefault(b, 0)
+            seen[b] = n + 1
+            chosen["$b|$n"]?.let { StressContext.withStressOf(m.value.replace("+", ""), it) } ?: m.value
+        }
+    }
+
+    val WORD = Regex("[\\p{L}+]+")
+}

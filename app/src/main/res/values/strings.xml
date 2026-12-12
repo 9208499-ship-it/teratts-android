@@ -834,4 +834,6 @@
     <string name="boost_off">Off</string>
     <string name="folder_failed_title">Could not add %1$d books</string>
     <string name="folder_retry">Try again</string>
+    <string name="stress_phrase">Stress in this phrase</string>
+    <string name="stress_chapter_short">Stress</string>
 </resources>

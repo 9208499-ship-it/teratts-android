@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Subject
 import androidx.compose.material.icons.filled.Timer
@@ -79,6 +80,7 @@ internal fun ReadingSheet(
     onToc: (() -> Unit)?,
     onSearch: (() -> Unit)?,
     onCharacters: () -> Unit,
+    onStress: (() -> Unit)? = null,
     showList: Boolean,
     onToggleList: () -> Unit,
     onSettings: () -> Unit,
@@ -129,12 +131,14 @@ internal fun ReadingSheet(
                 .padding(bottom = 12.dp)
         ) {
             // ---- at hand: the phrase to the quotes, the quotes, the contents, the search, the characters, the view ----
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            // (2.07: seven at most — scrolls sideways on a narrow screen)
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceEvenly) {
                 if (onQuote != null) SheetAction(Icons.Default.Star, stringResource(AppR.string.quote_add_short)) { onQuote() }
                 if (onQuotes != null) SheetAction(Icons.Default.FormatQuote, stringResource(AppR.string.quotes_title)) { onDismiss(); onQuotes() }
                 if (onToc != null) SheetAction(Icons.Default.Toc, stringResource(AppR.string.player_toc)) { onDismiss(); onToc() }
                 if (onSearch != null) SheetAction(Icons.Default.Search, stringResource(AppR.string.sheet_search)) { onDismiss(); onSearch() }
                 SheetAction(Icons.Default.People, stringResource(AppR.string.characters_title)) { onDismiss(); onCharacters() }
+                if (onStress != null) SheetAction(Icons.Default.Spellcheck, stringResource(AppR.string.stress_chapter_short)) { onDismiss(); onStress() }
                 SheetAction(Icons.Default.Subject, stringResource(if (showList) AppR.string.sheet_view_phrase else AppR.string.sheet_view_page)) {
                     onDismiss(); onToggleList()
                 }

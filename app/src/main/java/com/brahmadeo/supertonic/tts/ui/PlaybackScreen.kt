@@ -410,6 +410,16 @@ fun PlaybackScreen(
     val shown = if (!speaking && !followVoice) (eyeAt ?: index) else index
     // a long press on the text: read from here / who says this
     var longFor by remember { mutableStateOf<Int?>(null) }
+    // 2.07: «Ударения»: -1 — the whole chapter, else one phrase
+    var stressFor by remember { mutableStateOf<Int?>(null) }
+    stressFor?.let { at ->
+        HomographDialog(sentences = sentences, only = at.takeIf { it >= 0 }, onDismiss = { stressFor = null }, onRedoChapter = {
+            try {
+                pageCtx.startService(android.content.Intent(pageCtx, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java)
+                    .setAction(com.brahmadeo.supertonic.tts.utils.BookPrep.ACTION_REDO_CHAPTER))
+            } catch (_: Exception) { }
+        })
+    }
     val tapText: (Int) -> Unit = { i -> if (speaking) { if (!navLocked) playFrom(i) else barsHidden = !barsHidden } else chrome = !chrome }
     // reading by eye: the screen stays on; listening: it may go dark
     val view = androidx.compose.ui.platform.LocalView.current
@@ -444,6 +454,7 @@ fun PlaybackScreen(
                 Column {
                     Text(sentences.getOrNull(i)?.take(200) ?: "", style = MaterialTheme.typography.bodyMedium)
                     if (onQuote != null) TextButton(onClick = { longFor = null; onQuote(i) }) { Text(stringResource(AppR.string.player_quote)) }
+                    TextButton(onClick = { longFor = null; stressFor = i }) { Text(stringResource(AppR.string.stress_phrase)) }
                 }
             },
             confirmButton = { TextButton(onClick = { longFor = null; playFrom(i) }) { Text(stringResource(AppR.string.player_read_here)) } },
@@ -469,6 +480,7 @@ fun PlaybackScreen(
             onToc = onToc,
             onSearch = onSearch,
             onCharacters = onCharactersClick,
+            onStress = { stressFor = -1 },
             showList = showList,
             onToggleList = { showList = !showList },
             onSettings = onSettings,

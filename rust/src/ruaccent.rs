@@ -256,6 +256,9 @@ impl RuaData {
         t.chars().count() >= 2 && t.chars().all(|c| c.is_ascii_uppercase() || matches!(c, 'А'..='Я' | 'Ё'))
     }
 
+    /// 2.07: the stress variants RUAccent knows for a word (lowercase), '+' before the stressed vowel.
+    pub fn variants(&self, word_lower: &str) -> Option<&Vec<String>> { self.omo.get(word_lower) }
+
     /// The homographs of [text] (byte ranges), each with its context for the network.
     pub fn find(&self, text: &str) -> Vec<RuaCand> {
         // the model's text: only the characters it was trained on; where each came from

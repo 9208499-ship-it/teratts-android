@@ -26,6 +26,7 @@ object SupertonicTTS {
     private external fun nativeSetLeanMemory(on: Boolean)
     private external fun reset(ptr: Long)
     private external fun nativeStress(ptr: Long, text: String, lang: String): String?
+    private external fun nativeVariants(ptr: Long, word: String): String?
     private external fun setPauseScale(scale: Float)
     private external fun setNoiseScale(scale: Float)
     private external fun setPocketTemperature(value: Float)
@@ -46,6 +47,7 @@ object SupertonicTTS {
     fun setRuAccent(dir: String) {
         ruAccentDir = dir
         try { nativeSetRuAccent(dir.isNotEmpty(), dir) } catch (e: Throwable) { }
+        variantsCache.clear()
     }
 
     /** Can the fast engine run on this phone (processor with dotprod/fp16, library loads)? */
@@ -249,6 +251,19 @@ object SupertonicTTS {
     fun stressHomographs(text: String, lang: String): String? {
         if (nativePtr == 0L || !lang.startsWith("ru")) return null
         return try { nativeStress(nativePtr, text, lang) } catch (e: Throwable) { Log.w("SupertonicTTS", "stress: ${e.message}"); null }
+    }
+
+    private val variantsCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    /** 2.07: a word's stress variants as a homograph ('+' marked); empty — not one (or the engine not loaded). */
+    @Synchronized
+    fun homographVariants(word: String): List<String> {
+        val w = word.replace("+", "").lowercase()
+        variantsCache[w]?.let { return it }
+        if (nativePtr == 0L) return emptyList()
+        val v = try { nativeVariants(nativePtr, w)?.split('\n')?.filter { it.isNotBlank() } ?: emptyList() }
+            catch (e: Throwable) { emptyList() }
+        return v.also { variantsCache[w] = it }
     }
 
     @Synchronized

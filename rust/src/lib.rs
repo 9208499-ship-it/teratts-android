@@ -512,6 +512,22 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativeStr
     env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
+/// 2.07: a word's stress variants as a homograph ('+' marked, one per line); "" — not a homograph.
+#[no_mangle]
+pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativeVariants<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    ptr: jlong,
+    word: JString<'local>,
+) -> jni::sys::jstring {
+    let word: String = env.get_string(&word).map(|s| s.into()).unwrap_or_default();
+    let out = if ptr == 0 { String::new() } else {
+        let engine = unsafe { &mut *(ptr as *mut SupertonicEngine) };
+        engine.tts.homograph_variants(&word.to_lowercase().replace('+', "")).join("\n")
+    };
+    env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_reset(
     _env: JNIEnv,

@@ -834,4 +834,6 @@
     <string name="boost_off">Выкл</string>
     <string name="folder_failed_title">Не удалось добавить книг: %1$d</string>
     <string name="folder_retry">Повторить</string>
+    <string name="stress_phrase">Ударения во фразе</string>
+    <string name="stress_chapter_short">Ударения</string>
 </resources>
