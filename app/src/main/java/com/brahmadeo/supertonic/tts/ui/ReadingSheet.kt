@@ -350,6 +350,25 @@ internal fun ReadingSheet(
                     }
                 }
             }
+            // ---- 2.06: «Усиление громкости» at hand — set while listening ----
+            run {
+                val vb = com.brahmadeo.supertonic.tts.utils.VoiceBoost
+                var boost by remember { mutableStateOf(vb.db(context)) }
+                var open by remember { mutableStateOf(false) }
+                fun label(v: Int) = if (v == 0) context.getString(AppR.string.boost_off) else "+$v дБ"
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text(stringResource(AppR.string.boost_short), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    androidx.compose.foundation.layout.Box {
+                        TextButton(onClick = { open = true }) { Text(label(boost), maxLines = 1) }
+                        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                            for (v in listOf(0, 3, 6, 9, 12)) androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(label(v)) },
+                                onClick = { boost = v; vb.setDb(context, v); open = false }
+                            )
+                        }
+                    }
+                }
+            }
             // ---- the background music (when music is chosen in the settings): on / off at hand ----
             val music = com.brahmadeo.supertonic.tts.utils.BackgroundMusic
             if (remember { music.track(context) != null }) {

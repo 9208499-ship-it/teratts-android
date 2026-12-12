@@ -2445,6 +2445,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             try {
                 audioTrack = builder.build()
                 lastTrackRate = rate
+                // 2.06: «Усиление громкости» on the reading's track
+                audioTrack?.let { com.brahmadeo.supertonic.tts.utils.VoiceBoost.attach(this, it.audioSessionId) }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to create AudioTrack", e)
                 audioTrack = null
@@ -3409,6 +3411,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         // freed under it (SIGSEGV in AudioTrack::write, seen on a Huawei, 15.11.2026).
         // stop() lets a blocked write() return; the wait runs off the main thread.
         val track = synchronized(this) { audioTrack.also { audioTrack = null } }
+        com.brahmadeo.supertonic.tts.utils.VoiceBoost.release()
         isPlaying = false
         try { track?.pause(); track?.flush(); track?.stop() } catch (_: Exception) {}
         val writer = synthesisJob

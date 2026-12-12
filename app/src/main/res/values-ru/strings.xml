@@ -828,4 +828,8 @@
     <string name="sleep_vibrate">Коротко вибрировать в ответ</string>
     <string name="sleep_mark">Отмечать место включения</string>
     <string name="sleep_mark_desc">Фраза подчёркивается, и к ней можно вернуться, если уснули раньше</string>
+    <string name="boost_title">Усиление громкости: +%1$d дБ</string>
+    <string name="boost_desc">Синтезированная речь тише музыки: в наушниках приходится выкручивать громкость телефона почти до максимума, а потом музыка бьёт по ушам. Усиление делает чтение громче (громкие места не хрипят). Действует и на живое чтение, и на подготовленные главы.</string>
+    <string name="boost_short">Усиление громкости</string>
+    <string name="boost_off">Выкл</string>
 </resources>

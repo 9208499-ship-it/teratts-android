@@ -1700,6 +1700,18 @@ private fun SoundSection() {
                 )
             }
         }
+        // 2.06: louder speech in headphones without the phone's volume at the top
+        val vb = com.brahmadeo.supertonic.tts.utils.VoiceBoost
+        var boost by remember { mutableStateOf(vb.db(context).toFloat()) }
+        Text(stringResource(AppR.string.boost_title, boost.toInt()), style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 12.dp))
+        Text(stringResource(AppR.string.boost_desc), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Slider(
+            value = boost,
+            onValueChange = { boost = Math.round(it).toFloat(); vb.setDb(context, boost.toInt()) },
+            valueRange = 0f..vb.MAX_DB.toFloat(), steps = vb.MAX_DB - 1
+        )
     }
 }
 

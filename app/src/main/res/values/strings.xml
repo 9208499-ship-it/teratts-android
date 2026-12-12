@@ -828,4 +828,8 @@
     <string name="sleep_vibrate">A short buzz in reply</string>
     <string name="sleep_mark">Mark where it was set</string>
     <string name="sleep_mark_desc">The phrase is underlined, to go back to it if you fell asleep earlier</string>
+    <string name="boost_title">Volume boost: +%1$d dB</string>
+    <string name="boost_desc">Synthesized speech is quieter than music: in headphones it needs the phone volume near maximum. The boost makes the reading louder (loud places are kept clean), so music after it does not hit the ears. Works for live reading and prepared chapters alike.</string>
+    <string name="boost_short">Volume boost</string>
+    <string name="boost_off">Off</string>
 </resources>
