@@ -832,4 +832,6 @@
     <string name="boost_desc">Синтезированная речь тише музыки: в наушниках приходится выкручивать громкость телефона почти до максимума, а потом музыка бьёт по ушам. Усиление делает чтение громче (громкие места не хрипят). Действует и на живое чтение, и на подготовленные главы.</string>
     <string name="boost_short">Усиление громкости</string>
     <string name="boost_off">Выкл</string>
+    <string name="folder_failed_title">Не удалось добавить книг: %1$d</string>
+    <string name="folder_retry">Повторить</string>
 </resources>

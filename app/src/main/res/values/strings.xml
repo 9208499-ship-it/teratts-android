@@ -832,4 +832,6 @@
     <string name="boost_desc">Synthesized speech is quieter than music: in headphones it needs the phone volume near maximum. The boost makes the reading louder (loud places are kept clean), so music after it does not hit the ears. Works for live reading and prepared chapters alike.</string>
     <string name="boost_short">Volume boost</string>
     <string name="boost_off">Off</string>
+    <string name="folder_failed_title">Could not add %1$d books</string>
+    <string name="folder_retry">Try again</string>
 </resources>

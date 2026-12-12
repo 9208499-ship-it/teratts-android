@@ -246,6 +246,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) uiScope.launch(Dispatchers.IO) {
             try { com.brahmadeo.supertonic.tts.utils.BookPrep.cleanUp(applicationContext) } catch (e: Exception) { }
         }
+        // 2.07: the server voicing left unfinished when the app was closed goes on
+        if (savedInstanceState == null) try { com.brahmadeo.supertonic.tts.utils.RemotePrep.resume(applicationContext) } catch (e: Exception) { }
 
         // As in Moon+ Reader: launching the app opens the last book at its place (paused), with the
         // library under it — "Back" from the book leads to the books, not to this text screen

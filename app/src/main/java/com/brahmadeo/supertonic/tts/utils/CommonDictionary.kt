@@ -149,6 +149,7 @@ object CommonDictionary {
         val app = c.applicationContext
         try { if (using(app)) download(app) } catch (e: Exception) { Log.w(TAG, "download: ${e.message}") }
         try { if (sharing(app)) upload(app) } catch (e: Exception) { Log.w(TAG, "upload: ${e.message}") }
+        try { sendDisputes(app) } catch (e: Exception) { Log.w(TAG, "disputes: ${e.message}") }
     }
 
     private fun download(c: Context, force: Boolean = false) {
@@ -163,6 +164,8 @@ object CommonDictionary {
             when (con.responseCode) {
                 304 -> {
                     val local = File(c.filesDir, FILE).takeIf { it.exists() }?.readText(Charsets.UTF_8)
+                    // 2.07: "not changed" — but the file here is gone: the whole dictionary is taken again
+                    if (local == null) { sp.edit().remove(K_ETAG).apply(); if (!force) download(c, force = true); return }
                     sp.edit().putLong(K_DOWNLOADED, now).apply()
                     local?.let { submitUrl(it) }?.let { sp.edit().putString(K_SUBMIT, it).apply() }
                     return
@@ -171,13 +174,21 @@ object CommonDictionary {
                 404 -> { sp.edit().putLong(K_DOWNLOADED, now).apply(); return }   // ещё не собран
                 else -> throw IllegalStateException("HTTP ${con.responseCode}")
             }
-            val text = con.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+            val bytes = con.inputStream.use { it.readBytes() }
+            // 2.07: only a whole, sound dictionary takes the place of the one checked before: one cut
+            // short or broken is not kept (and the next day the whole one is taken again)
+            val want = con.getHeaderField("Content-Length")?.toLongOrNull()
+            if (want != null && bytes.size.toLong() != want) throw IllegalStateException("cut short: ${bytes.size} of $want")
+            val text = bytes.toString(Charsets.UTF_8)
             val m = parse(text)
+            if (m.isEmpty() && words.isNotEmpty()) throw IllegalStateException("no words in the new dictionary")
             submitUrl(text)?.let { sp.edit().putString(K_SUBMIT, it).apply() }
             val f = File(c.filesDir, FILE)
             val tmp = File(c.filesDir, "$FILE.part")
             tmp.writeText(text, Charsets.UTF_8)
-            tmp.renameTo(f)
+            // the file not replaced while the words in memory were: the old file came back at the next
+            // start, and "not changed" (ETag) kept it — words taken out of the dictionary returned
+            if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) { tmp.delete(); throw IllegalStateException("not saved") } }
             words = m - disputed(c)
             sp.edit().putLong(K_DOWNLOADED, now).putString(K_ETAG, con.getHeaderField("ETag")).apply()
             Log.i(TAG, "downloaded ${m.size} words")
@@ -237,9 +248,23 @@ object CommonDictionary {
         val sp = p(c)
         sp.edit().putStringSet(K_DISPUTED, disputed(c) + word).apply()
         words = words - word
+        // 2.07: kept until the collector has it — sent again at the next start (it was lost with no connection)
+        sp.edit().putStringSet(K_DISPUTE_UNSENT, unsent(c) + word).apply()
+        return sendDisputes(c)
+    }
+
+    private const val K_DISPUTE_UNSENT = "dispute_unsent"
+    private fun unsent(c: Context): Set<String> = p(c).getStringSet(K_DISPUTE_UNSENT, null)?.toSet() ?: emptySet()
+
+    /** The disputes not yet with the collector, sent together (50 at a time); true — these went. */
+    @Synchronized
+    private fun sendDisputes(c: Context): Boolean {
+        val sp = p(c)
+        val left = unsent(c).take(50).toSet()   // the collector takes up to 50 at once
+        if (left.isEmpty()) return true
         val submit = sp.getString(K_SUBMIT, null) ?: return false
         val url = submit.substringBeforeLast("/v1/") + "/v1/dispute"
-        val body = JSONObject().put("v", 1).put("install", installId(c)).put("words", JSONArray().put(word))
+        val body = JSONObject().put("v", 1).put("install", installId(c)).put("words", JSONArray().apply { left.forEach { put(it) } })
         val con = URL(url).openConnection() as HttpURLConnection
         return try {
             con.requestMethod = "POST"
@@ -248,7 +273,7 @@ object CommonDictionary {
             con.setRequestProperty("User-Agent", "TeraTTS")
             con.connectTimeout = 15000; con.readTimeout = 30000
             con.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            con.responseCode == 200
+            (con.responseCode == 200).also { ok -> if (ok) sp.edit().putStringSet(K_DISPUTE_UNSENT, unsent(c) - left).apply() }
         } catch (e: Exception) {
             Log.w(TAG, "dispute: ${e.message}"); false
         } finally {

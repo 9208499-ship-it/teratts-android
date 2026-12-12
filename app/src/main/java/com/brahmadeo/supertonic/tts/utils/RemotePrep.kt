@@ -51,6 +51,25 @@ object RemotePrep {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(i) else c.startService(i)
     }
 
+    /** 2.07: the books for the server (the one being voiced first) kept over the app being closed. */
+    fun saveQueue(c: Context, books: List<Pair<String, Int>>) {
+        val a = org.json.JSONArray()
+        books.forEach { (path, from) -> a.put(org.json.JSONArray().put(path).put(from)) }
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("queue", a.toString()).apply()
+    }
+
+    fun savedQueue(c: Context): List<Pair<String, Int>> = try {
+        val a = org.json.JSONArray(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("queue", "[]"))
+        (0 until a.length()).map { a.getJSONArray(it).let { e -> e.getString(0) to e.getInt(1) } }.filter { File(it.first).exists() }
+    } catch (e: Exception) { emptyList() }
+
+    /** At the app's start: the books left unfinished when it was closed go on (what is done is not redone). */
+    fun resume(c: Context) {
+        if (!configured(c) || nowBook.value != null || savedQueue(c).isEmpty()) return
+        val i = Intent(c, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java).setAction(ACTION).putExtra("resume", true)
+        try { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(i) else c.startService(i) } catch (_: Exception) { }
+    }
+
     /** The book [book] out of the queue (not the one being voiced). */
     fun dequeue(c: Context, book: String) {
         c.startService(Intent(c, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java)
