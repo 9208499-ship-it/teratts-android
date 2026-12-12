@@ -373,6 +373,24 @@ internal fun ReadingSheet(
                     }
                 }
             }
+            // ---- 2.09: the step of ⏪ ⏩ (and of the headphones' buttons) ----
+            run {
+                val ss = com.brahmadeo.supertonic.tts.utils.SkipStep
+                var sec by remember { mutableStateOf(ss.seconds(context)) }
+                var open by remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text(stringResource(AppR.string.skip_short), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    androidx.compose.foundation.layout.Box {
+                        TextButton(onClick = { open = true }) { Text("$sec с", maxLines = 1) }
+                        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                            for (v in ss.CHOICES) androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("$v с") },
+                                onClick = { sec = v; ss.setSeconds(context, v); open = false }
+                            )
+                        }
+                    }
+                }
+            }
             // ---- the background music (when music is chosen in the settings): on / off at hand ----
             val music = com.brahmadeo.supertonic.tts.utils.BackgroundMusic
             if (remember { music.track(context) != null }) {

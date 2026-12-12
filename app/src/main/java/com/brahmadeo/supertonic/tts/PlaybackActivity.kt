@@ -161,7 +161,7 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     /** Show [raw] (a chapter of the book) in the player; keep reading if it was reading. */
-    private fun openChapter(raw: String, atPlace: Boolean) {
+    private fun openChapter(raw: String, atPlace: Boolean, pick: ((String, List<String>) -> Int)? = null) {
         val wasPlaying = isPlayingState.value
         val t = raw.trim()
         val prepared = if (currentLang.lowercase().startsWith("ko") || t.endsWith(" .")) t else "$t ."
@@ -170,23 +170,26 @@ class PlaybackActivity : ComponentActivity() {
             .putString("last_text", prepared)
             .putLong("last_text_time", System.currentTimeMillis().also { textLoadedAt = it }).apply()
         setupList(prepared)
-        currentIndexState.intValue = if (atPlace) {
+        currentIndexState.intValue = if (pick != null) {
+            // 2.09: a step through the chapter's edge: where in this one (reading goes on from there)
+            pick(prepared, sentencesState.value).coerceIn(0, (sentencesState.value.size - 1).coerceAtLeast(0))
+        } else if (atPlace) {
             PlaybackService.resumeIndex(this, prepared, sentencesState.value, currentSpeed) ?: 0
         } else 0
         jumpSeq.intValue++
-        if (wasPlaying || atPlace) playFromIndex(currentIndexState.intValue)
+        if (wasPlaying || atPlace || pick != null) playFromIndex(currentIndexState.intValue)
         else try { if (playbackService?.isServiceActive == true) playbackService?.stop() } catch (_: Exception) {}
     }
 
     /** The chapter before ([dir] = -1) or after (+1) the one on screen. */
-    private fun stepChapter(dir: Int) {
+    private fun stepChapter(dir: Int, pick: ((String, List<String>) -> Int)? = null) {
         com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this, currentText)
         uiScope.launch {
             val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try { com.brahmadeo.supertonic.tts.utils.BookSession.stepChapter(this@PlaybackActivity, dir) } catch (e: Exception) { null }
             }
             if (text == null) Toast.makeText(this@PlaybackActivity, getString(R.string.player_no_chapter), Toast.LENGTH_SHORT).show()
-            else openChapter(text, atPlace = false)
+            else openChapter(text, atPlace = false, pick = pick)
         }
     }
     private var currentIndexState = mutableIntStateOf(-1)
@@ -455,6 +458,7 @@ class PlaybackActivity : ComponentActivity() {
                     currentFraction = if (isPlayingState.value) spokenFractionState.floatValue else -1f,
                     onToc = if (isBookState.value) ({ openToc() }) else null,
                     onPrevChapter = if (isBookState.value) ({ stepChapter(-1) }) else null,
+                    onCrossChapter = if (isBookState.value) ({ dir, pick -> stepChapter(dir, pick) }) else null,
                     onNextChapter = if (isBookState.value) ({ stepChapter(1) }) else null,
                     sleepLeft = sleepLeftState.value,
                     sleepMark = sleepMarkState.value,

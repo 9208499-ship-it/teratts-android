@@ -407,8 +407,9 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 override fun onPlay() { this@PlaybackService.playOrResume() }
                 override fun onPause() { this@PlaybackService.pause() }
                 override fun onStop() { this@PlaybackService.stopServicePlayback() }
-                override fun onSkipToNext() { this@PlaybackService.skipPhrase(1) }
-                override fun onSkipToPrevious() { this@PlaybackService.skipPhrase(-1) }
+                // 2.09: the headphones' and the lock screen's ⏮ ⏭ — a step in time, as in audiobook players
+                override fun onSkipToNext() { this@PlaybackService.skipTime(1) }
+                override fun onSkipToPrevious() { this@PlaybackService.skipTime(-1) }
             })
             isActive = true
         }
@@ -736,6 +737,21 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val a = lastPlay ?: return
         val i = (currentSentenceIndex.coerceAtLeast(0) + d).coerceAtLeast(0)
         synthesizeAndPlay(a.text, a.lang, a.style, liveSpeed, a.steps, i)
+    }
+
+    /** 2.09: [d] steps of the chosen time (SkipStep); on past the chapter's end — the next chapter of the book. */
+    fun skipTime(d: Int) {
+        val a = lastPlay ?: return
+        val sentences = textNormalizer.splitIntoSentences(a.text, autoDetectRussian(a.text, a.lang))
+        val ss = com.brahmadeo.supertonic.tts.utils.SkipStep
+        val to = ss.byTime(sentences, currentSentenceIndex.coerceAtLeast(0), d, ss.seconds(this), liveSpeed)
+        when {
+            to != null -> synthesizeAndPlay(a.text, a.lang, a.style, liveSpeed, a.steps, to)
+            // (the chapter goes on until the next one is opened: starting it stops this one)
+            d > 0 && com.brahmadeo.supertonic.tts.utils.BookSession.matches(this, a.text) ->
+                continueWithNextChapter(a.lang, a.style, a.steps)
+            else -> synthesizeAndPlay(a.text, a.lang, a.style, liveSpeed, a.steps, if (d < 0) 0 else (sentences.size - 1).coerceAtLeast(0))
+        }
     }
 
     fun synthesizeAndPlay(text: String, lang: String, stylePath: String, speed: Float, steps: Int, startIndex: Int = 0) {

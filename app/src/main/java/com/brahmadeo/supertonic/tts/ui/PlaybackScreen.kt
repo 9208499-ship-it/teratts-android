@@ -24,6 +24,13 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Replay5
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Replay30
+import androidx.compose.material.icons.filled.Forward5
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Pause
@@ -209,6 +216,9 @@ fun PlaybackScreen(
     // a book: its contents and the chapters around this one (null — not a book)
     onToc: (() -> Unit)? = null,
     onPrevChapter: (() -> Unit)? = null,
+    // 2.09: a step past the chapter's start / end goes on in the chapter before / after; [pick] gives
+    // the phrase to start from in it (from its text and phrases)
+    onCrossChapter: ((dir: Int, pick: (String, List<String>) -> Int) -> Unit)? = null,
     onNextChapter: (() -> Unit)? = null,
     // sleep timer: minutes left, SleepTimer.CHAPTER_END, or null (off); set: minutes / CHAPTER_END / 0
     sleepLeft: Int? = null,
@@ -342,6 +352,25 @@ fun PlaybackScreen(
     }
     // ⏪ ⏩ a paragraph back / on: the start of this paragraph (or of the one before, if already
     // there), the start of the next one; plain text without paragraphs — five phrases
+    // 2.09: the steps go through chapters: past the start — the chapter before (its last paragraph,
+    // or the last seconds), past the end — the next chapter from its start
+    fun paraGo(d: Int) {
+        val atStart = index <= 0
+        val atEnd = index >= n - 1
+        if (d < 0 && atStart && onCrossChapter != null) onCrossChapter(-1) { t, s -> com.brahmadeo.supertonic.tts.utils.SkipStep.lastParagraph(t, s) }
+        else if (d > 0 && atEnd && onCrossChapter != null) onCrossChapter(1) { _, _ -> 0 }
+        else playFrom(paraStep(d))
+    }
+    fun timeGo(d: Int) {
+        val sec = com.brahmadeo.supertonic.tts.utils.SkipStep.seconds(pageCtx)
+        val to = com.brahmadeo.supertonic.tts.utils.SkipStep.byTime(sentences, index, d, sec, speed)
+        when {
+            to != null -> playFrom(to)
+            onCrossChapter == null -> playFrom(if (d < 0) 0 else (n - 1).coerceAtLeast(0))
+            d < 0 -> onCrossChapter(-1) { _, s -> com.brahmadeo.supertonic.tts.utils.SkipStep.fromEnd(s, sec, speed) }
+            else -> onCrossChapter(1) { _, _ -> 0 }
+        }
+    }
     fun paraStep(d: Int): Int {
         if (n == 0) return 0
         val pc = book?.paraOfChunk ?: return (index + 5 * d).coerceIn(0, n - 1)
@@ -698,24 +727,28 @@ fun PlaybackScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (speaking) {
-                                    // the voice (after eReader Prestigio): ⚙ the reading's sheet, ⏪ paragraph back,
-                                    // ⏮ phrase back, play/pause, ⏭ phrase on, ⏩ paragraph on, ■ stop (stay with the text)
+                                    // the voice: ⚙ the reading's sheet, ⏮ paragraph back, ↺ 30 s back (long press: a
+                                    // phrase), play/pause, ↻ 30 s on (long press: a phrase), ⏭ paragraph on, ■ stop
+                                    // (2.09, as audiobook players; all of them go through chapters)
                                     IconButton(onClick = { sheetOpen = true }, modifier = Modifier.size(44.dp)) {
                                         Icon(Icons.Default.Settings, contentDescription = stringResource(AppR.string.sheet_title))
                                     }
-                                    SkipButton(
-                                        icon = Icons.Default.FastRewind,
-                                        description = stringResource(AppR.string.player_prev_para),
-                                        enabled = !navLocked && index > 0,
-                                        onClick = { playFrom(paraStep(-1)) },
-                                        onLongClick = { playFrom(paraStep(-1)) }
-                                    )
+                                    val canBack = !navLocked && (index > 0 || onCrossChapter != null)
+                                    val canOn = !navLocked && (index < n - 1 || onCrossChapter != null)
+                                    val sec = remember(sheetOpen) { com.brahmadeo.supertonic.tts.utils.SkipStep.seconds(pageCtx) }
                                     SkipButton(
                                         icon = Icons.Default.SkipPrevious,
-                                        description = stringResource(AppR.string.player_prev),
-                                        enabled = !navLocked && index > 0,
-                                        onClick = { playFrom((index - 1).coerceAtLeast(0)) },
-                                        onLongClick = { playFrom((index - 5).coerceAtLeast(0)) }
+                                        description = stringResource(AppR.string.player_prev_para),
+                                        enabled = canBack,
+                                        onClick = { paraGo(-1) },
+                                        onLongClick = { paraGo(-1) }
+                                    )
+                                    SkipButton(
+                                        icon = when (sec) { 10 -> Icons.Default.Replay10; 30 -> Icons.Default.Replay30; 5 -> Icons.Default.Replay5; else -> Icons.Default.Replay },
+                                        description = stringResource(AppR.string.player_back_time, sec),
+                                        enabled = canBack,
+                                        onClick = { timeGo(-1) },
+                                        onLongClick = { playFrom((index - 1).coerceAtLeast(0)) }
                                     )
                                     FilledIconButton(
                                         onClick = {
@@ -734,18 +767,18 @@ fun PlaybackScreen(
                                         )
                                     }
                                     SkipButton(
-                                        icon = Icons.Default.SkipNext,
-                                        description = stringResource(AppR.string.player_next),
-                                        enabled = !navLocked && index < n - 1,
-                                        onClick = { playFrom((index + 1).coerceAtMost(n - 1)) },
-                                        onLongClick = { playFrom((index + 5).coerceAtMost(n - 1)) }
+                                        icon = when (sec) { 10 -> Icons.Default.Forward10; 30 -> Icons.Default.Forward30; 5 -> Icons.Default.Forward5; else -> Icons.Default.FastForward },
+                                        description = stringResource(AppR.string.player_on_time, sec),
+                                        enabled = canOn,
+                                        onClick = { timeGo(1) },
+                                        onLongClick = { playFrom((index + 1).coerceAtMost((n - 1).coerceAtLeast(0))) }
                                     )
                                     SkipButton(
-                                        icon = Icons.Default.FastForward,
+                                        icon = Icons.Default.SkipNext,
                                         description = stringResource(AppR.string.player_next_para),
-                                        enabled = !navLocked && index < n - 1,
-                                        onClick = { playFrom(paraStep(1)) },
-                                        onLongClick = { playFrom(paraStep(1)) }
+                                        enabled = canOn,
+                                        onClick = { paraGo(1) },
+                                        onLongClick = { paraGo(1) }
                                     )
                                     IconButton(onClick = onStopReading, modifier = Modifier.size(44.dp)) {
                                         Icon(Icons.Default.Stop, contentDescription = stringResource(AppR.string.player_stop_reading))

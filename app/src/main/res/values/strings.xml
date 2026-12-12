@@ -539,6 +539,9 @@
     <string name="sleep_plus15">+15 min</string>
     <string name="player_prev_para">Paragraph back</string>
     <string name="player_next_para">Paragraph on</string>
+    <string name="player_back_time">%1$d seconds back (long press: a phrase)</string>
+    <string name="player_on_time">%1$d seconds on (long press: a phrase)</string>
+    <string name="skip_short">Rewind step</string>
     <string name="player_quote">★ To quotes</string>
     <string name="quote_add_short">To quotes</string>
     <string name="quotes_title">Quotes</string>

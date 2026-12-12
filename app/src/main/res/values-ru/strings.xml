@@ -539,6 +539,9 @@
     <string name="sleep_plus15">+15 мин</string>
     <string name="player_prev_para">Абзац назад</string>
     <string name="player_next_para">Абзац вперёд</string>
+    <string name="player_back_time">Назад на %1$d с (долгое нажатие: на фразу)</string>
+    <string name="player_on_time">Вперёд на %1$d с (долгое нажатие: на фразу)</string>
+    <string name="skip_short">Шаг перемотки</string>
     <string name="player_quote">★ В цитаты</string>
     <string name="quote_add_short">В цитаты</string>
     <string name="quotes_title">Цитаты</string>
