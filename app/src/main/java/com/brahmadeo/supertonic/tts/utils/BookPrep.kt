@@ -516,7 +516,10 @@ object BookPrep {
             // 2.10: every free input buffer is filled at once, without waiting, and only the output is
             // waited for — one packet in, then 5 ms waits each way, made a phrase of Opus (20 ms packets)
             // take seconds to read: pauses between phrases played from the file
-            repeat(200) {
+            // (given up only after 15 s with no sound: a busy phone — the server's chapters being got ready,
+            // a hot CPU — once let it give up after half a second, and the phrase came out cut short)
+            val until = android.os.SystemClock.elapsedRealtime() + 15_000L
+            while (android.os.SystemClock.elapsedRealtime() < until) {
                 while (!inEos) {
                     val inIdx = c.dequeueInputBuffer(0)
                     if (inIdx < 0) break
