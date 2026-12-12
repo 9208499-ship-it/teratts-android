@@ -376,7 +376,15 @@ object BookPrep {
     }
 
     /** One prepared chapter: phrase i lies at samples [start[i], start[i+1]); [subs]: its sentences. */
-    class Index(val file: File, val rate: Int, val starts: LongArray, val subs: List<List<Pair<Int, Long>>>)
+    class Index(val file: File, val rate: Int, val starts: LongArray, val subs: List<List<Pair<Int, Long>>>) {
+        /**
+         * 2.07: the rate the samples really are at. Chapters voiced on the server before 12.12.2026 were
+         * labelled 24 kHz (Pocket's own rate) while holding the engine's 44.1 kHz: right in the player
+         * (it plays at the engine's rate), 1.84x slow outside it — such a chapter is saved at its real rate.
+         * [rate] stays what the file says: the reader seeks in the file's own time.
+         */
+        val pcmRate: Int get() = if (rate == 24_000) 44_100 else rate
+    }
 
     /** The chapter [text] of [bookPath], made with these settings, if it is there whole. */
     fun find(context: Context, bookPath: String, text: String, phrases: Int, voicePath: String): Index? {

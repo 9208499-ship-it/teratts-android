@@ -3089,8 +3089,9 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                                      progress: suspend (Int, Int) -> Unit): String? {
         val tmpDir = File(cacheDir, "export").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
         val music = if (com.brahmadeo.supertonic.tts.utils.BackgroundMusic.ready(this) && com.brahmadeo.supertonic.tts.utils.BackgroundMusic.exportChoice(this))
-            com.brahmadeo.supertonic.tts.utils.MusicStream.open(this, index.rate) else null
-        val asIs = kotlin.math.abs(speed - 1f) < 0.01f
+            com.brahmadeo.supertonic.tts.utils.MusicStream.open(this, index.pcmRate) else null
+        // (a file labelled with a wrong rate is not copied as it is: made again at its real rate)
+        val asIs = kotlin.math.abs(speed - 1f) < 0.01f && index.pcmRate == index.rate
         if (asIs && music == null) {
             // nothing to change: the file itself (with the chapter's title, the book and the cover)
             val made = File(tmpDir, "chapter." + index.file.extension)
@@ -3101,9 +3102,9 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 return saveOut(made, relDir, baseName + "." + made.extension, hidden)
             } finally { made.delete() }
         }
-        val (writer, made) = com.brahmadeo.supertonic.tts.utils.AudioFileWriter.open(File(tmpDir, "chapter.m4a"), index.rate)
+        val (writer, made) = com.brahmadeo.supertonic.tts.utils.AudioFileWriter.open(File(tmpDir, "chapter.m4a"), index.pcmRate)
         val reader = com.brahmadeo.supertonic.tts.utils.BookPrep.Reader(index)
-        val color = com.brahmadeo.supertonic.tts.utils.SoundColor.stream(this, index.rate)   // 1.85: «Звучание» — и в файле
+        val color = com.brahmadeo.supertonic.tts.utils.SoundColor.stream(this, index.pcmRate)   // 1.85: «Звучание» — и в файле
         var complete = false
         try {
             var i = 0
