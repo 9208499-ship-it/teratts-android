@@ -2392,7 +2392,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     val (text, effLang, sentences) = chapterForSpeech(c.text, lang)
                     val n = all.indexOf(c) + 1
                     if (sentences.isEmpty() || prep.find(this, book, text, sentences.size, stylePath) != null) { todo.removeFirst(); ready++; continue }
-                    remoteShow("Сервер: отправляю главу $n из ${all.size}", -1)
+                    // 2.10: what is already back is shown while sending too (it looked as if nothing was voiced yet)
+                    remoteShow("Сервер: готово $ready из $total · отправляю главу $n из ${all.size}", -1)
                     val madeWith = prep.settings(this, stylePath)
                     val plan = voicePlan(text, sentences, stylePath, scope, 2) { false }
                     val paraEnds = paragraphEnds(text, sentences)
