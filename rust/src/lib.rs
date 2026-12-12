@@ -493,6 +493,25 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_getSample
     engine.tts.sample_rate as jint
 }
 
+/// 2.07: the homographs of a whole sentence decided before it is cut into the pieces voiced one by
+/// one; the text comes back with '+' before the stressed vowels (as the pieces will carry it).
+#[no_mangle]
+pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativeStress<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    ptr: jlong,
+    text: JString<'local>,
+    lang: JString<'local>,
+) -> jni::sys::jstring {
+    let text: String = env.get_string(&text).map(|s| s.into()).unwrap_or_default();
+    let lang: String = env.get_string(&lang).map(|s| s.into()).unwrap_or_default();
+    let out = if ptr == 0 { text } else {
+        let engine = unsafe { &mut *(ptr as *mut SupertonicEngine) };
+        engine.tts.stress_text(&text, &lang)
+    };
+    env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_reset(
     _env: JNIEnv,

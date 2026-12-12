@@ -729,6 +729,36 @@ impl TextToSpeech {
         }
     }
 
+    /// Context-dependent stress on the homographs of a Russian text (stress already written stays).
+    fn homographs(&mut self, mut source: String) -> String {
+        if let Some(ra) = self.rua.as_mut() {
+            // 2.07: RUAccent no longer takes the place of the built-in pass wholly: the clear cases
+            // by the rules first (RUAccent left "сестры" undecided every time, the rules tell
+            // "у сестры́" from "мои сёстры"), then RUAccent (better on "замок", "мука", "атлас"),
+            // then silero's network for the homographs RUAccent does not know. A word given its
+            // stress by one is left alone by the next.
+            if let Some(h) = self.homo.as_mut() {
+                match h.resolve_rules(&source) { Ok(t) => source = t, Err(e) => log::warn!("homograph rules failed: {e:?}") }
+            }
+            match ra.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("RUAccent pass failed: {e:?}") }
+            if let Some(h) = self.homo.as_mut() {
+                match h.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("homograph pass failed: {e:?}") }
+            }
+        } else if let Some(h) = self.homo.as_mut() {
+            match h.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("homograph pass failed: {e:?}") }
+        }
+        source
+    }
+
+    /// 2.07: the homographs of a whole sentence decided at once, before the reader cuts it into the
+    /// pieces it voices one by one (RUAccent lost right answers on the pieces: less context); the
+    /// pieces then carry the stress already written. Not Russian — as it is.
+    pub fn stress_text(&mut self, text: &str, lang: &str) -> String {
+        if !lang.starts_with("ru") { return text.to_string() }
+        self.sync_rua();
+        self.homographs(tera::pre_normalize(text))
+    }
+
     /// One utterance through the TeraTTS graphs (spec: teratts.py `_generate_latent`).
     /// `_total_step` is ignored: the distilled sampler has its 8-step Euler
     /// schedule baked in. `speed` > 1 speaks faster (duration_scale = 1/speed).
@@ -749,22 +779,7 @@ impl TextToSpeech {
         let mut source = tera::pre_normalize(&text_list[0]);
         if lang.starts_with("ru") {
             self.sync_rua();
-            if let Some(ra) = self.rua.as_mut() {
-                // 2.07: RUAccent no longer takes the place of the built-in pass wholly: the clear cases
-                // by the rules first (RUAccent left "сестры" undecided every time, the rules tell
-                // "у сестры́" from "мои сёстры"), then RUAccent (better on "замок", "мука", "атлас"),
-                // then silero's network for the homographs RUAccent does not know. A word given its
-                // stress by one is left alone by the next.
-                if let Some(h) = self.homo.as_mut() {
-                    match h.resolve_rules(&source) { Ok(t) => source = t, Err(e) => log::warn!("homograph rules failed: {e:?}") }
-                }
-                match ra.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("RUAccent pass failed: {e:?}") }
-                if let Some(h) = self.homo.as_mut() {
-                    match h.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("homograph pass failed: {e:?}") }
-                }
-            } else if let Some(h) = self.homo.as_mut() {
-                match h.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("homograph pass failed: {e:?}") }
-            }
+            source = self.homographs(source);
         }
 
         if self.kind == ModelKind::Vanya {

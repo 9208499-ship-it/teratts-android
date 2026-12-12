@@ -25,6 +25,7 @@ object SupertonicTTS {
     private external fun close(ptr: Long)
     private external fun nativeSetLeanMemory(on: Boolean)
     private external fun reset(ptr: Long)
+    private external fun nativeStress(ptr: Long, text: String, lang: String): String?
     private external fun setPauseScale(scale: Float)
     private external fun setNoiseScale(scale: Float)
     private external fun setPocketTemperature(value: Float)
@@ -239,6 +240,16 @@ object SupertonicTTS {
 
     @Volatile
     private var sessionIdCounter: Long = 0
+
+    /**
+     * 2.07: the homographs of a whole sentence decided at once ('+' before the stressed vowel), before
+     * the reader cuts it into pieces; null — not now (the engine not loaded, an older library).
+     */
+    @Synchronized
+    fun stressHomographs(text: String, lang: String): String? {
+        if (nativePtr == 0L || !lang.startsWith("ru")) return null
+        return try { nativeStress(nativePtr, text, lang) } catch (e: Throwable) { Log.w("SupertonicTTS", "stress: ${e.message}"); null }
+    }
 
     @Synchronized
     fun generateAudio(text: String, lang: String, stylePath: String, speed: Float = 1.0f, bufferDuration: Float = 0.0f, steps: Int = 5, gain: Float = 1.0f, listener: ProgressListener? = null): ByteArray? {

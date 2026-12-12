@@ -1129,6 +1129,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         // sentences of this phrase: where each starts, counted in letters (pieces are
                         // cut from the book text, the phrase from the splitter — letters match in both)
                         val chunkText = sentences[index]
+                        val stress by lazy { stressOf(chunkText, effectiveLang, isAdvancedEnabled) }
                         val sentStarts = com.brahmadeo.supertonic.tts.utils.SpokenProgress.sentenceStarts(chunkText)
                         val startLetters = sentStarts.map { p -> chunkText.substring(0, p).count { it.isLetterOrDigit() } }
                         var lettersDone = 0
@@ -1177,7 +1178,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                                     try { channel.send(m) } catch (_: Exception) { break }
                                 }
                                 lettersDone += sub.count { it.isLetterOrDigit() }
-                                val normalizedText = textNormalizer.normalize(sub, effectiveLang, isAdvancedEnabled)
+                                val normalizedText = stress.apply(textNormalizer.normalize(sub, effectiveLang, isAdvancedEnabled))
                                 // Streaming: each finished chunk inside generateAudio is
                                 // pushed via streamingListener.onAudioChunk into the
                                 // channel, where the consumer above picks it up.
@@ -1374,6 +1375,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         var seconds = 0f
         var first = true
         for (index in 0 until minOf(sentences.size, 8)) {
+            val stress = stressOf(sentences[index], effLang, isAdvancedEnabled)
             for (pc in plan.pieces(index)) {
                 val style = plan.style(pc)
                 val sp = plan.speed(pc, style, speed)
@@ -1382,7 +1384,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 if (first) { subs = quickStartSplit(subs); first = false }
                 for (sub in subs) {
                     if (a.stop || ahead !== a || aheadEpoch != epoch || SupertonicTTS.isCancelled()) return
-                    val norm = textNormalizer.normalize(sub, effLang, isAdvancedEnabled)
+                    val norm = stress.apply(textNormalizer.normalize(sub, effLang, isAdvancedEnabled))
                     val d = kotlinx.coroutines.CompletableDeferred<ByteArray?>()
                     a.pcm[aheadKey(norm, effLang, style, sp, gain, steps)] = d
                     var r: ByteArray? = null
@@ -2094,6 +2096,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 val startLetters = sentStarts.map { p -> chunkText.substring(0, p).count { it.isLetterOrDigit() } }
                 var lettersDone = 0
                 val subsHere = ArrayList<Pair<Int, Long>>()
+                val stress = stressOf(chunkText, lang, isAdvancedEnabled)
                 val piecesHere = plan.pieces(index)
                 for ((pcAt, pc) in piecesHere.withIndex()) {
                     val pieceStyle = plan.style(pc)
@@ -2109,7 +2112,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             subsHere.add(sentStarts[k] to samples)
                         } else if (subsHere.isEmpty()) subsHere.add(0 to samples)
                         lettersDone += sub.count { it.isLetterOrDigit() }
-                        val normalized = textNormalizer.normalize(sub, lang, isAdvancedEnabled)
+                        val normalized = stress.apply(textNormalizer.normalize(sub, lang, isAdvancedEnabled))
                         // a piece with no letters or digits («…», «—») may give no sound by right
                         val hasWords = normalized.any { it.isLetterOrDigit() }
                         val toEngine = if (paraEnd) normalized + "\u2029" else normalized
@@ -2240,6 +2243,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         }
     }
 
+    /** 2.07: the phrase's homographs decided on the whole phrase, for its pieces (see StressContext). */
+    private fun stressOf(chunkText: String, lang: String, advanced: Boolean): com.brahmadeo.supertonic.tts.utils.StressContext =
+        com.brahmadeo.supertonic.tts.utils.StressContext.of(
+            if (lang.startsWith("ru")) SupertonicTTS.stressHomographs(textNormalizer.normalize(chunkText, lang, advanced), lang) else null)
+
     /** A chapter sent to the server: what is needed to keep it as BookPrep keeps its own. */
     private class RemoteChapter(val n: Int, val text: String, val phrases: Int, val madeWith: List<Pair<String, String>>,
                                 val pieceOf: IntArray, val marks: IntArray, var id: String = "", var lastState: String = "",
@@ -2322,6 +2330,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     val pieceOf = ArrayList<Int>(); val marks = ArrayList<Int>()
                     val voices = HashMap<String, String>()
                     for ((index, chunkText) in sentences.withIndex()) {
+                        val stress = stressOf(chunkText, effLang, isAdvancedEnabled)
                         val sentStarts = com.brahmadeo.supertonic.tts.utils.SpokenProgress.sentenceStarts(chunkText)
                         val startLetters = sentStarts.map { p -> chunkText.substring(0, p).count { it.isLetterOrDigit() } }
                         var lettersDone = 0
@@ -2342,7 +2351,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                                 } else if (first) 0 else -1
                                 first = false
                                 lettersDone += sub.count { it.isLetterOrDigit() }
-                                val normalized = textNormalizer.normalize(sub, effLang, isAdvancedEnabled)
+                                val normalized = stress.apply(textNormalizer.normalize(sub, effLang, isAdvancedEnabled))
                                 pieces.put(org.json.JSONObject().put("t", if (paraEnd) normalized + " " else normalized)
                                     .put("v", sha).put("s", pieceSpeed.toDouble()).put("g", pieceGain.toDouble()).put("st", steps)
                                     .put("w", normalized.any { it.isLetterOrDigit() }))
