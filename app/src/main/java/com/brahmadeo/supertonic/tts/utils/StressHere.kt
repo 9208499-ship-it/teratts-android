@@ -12,7 +12,20 @@ import org.json.JSONObject
 object StressHere {
     private const val PREFS = "StressHere"
 
-    fun key(normalizedPhrase: String) = Integer.toHexString(normalizedPhrase.hashCode()) + "_" + normalizedPhrase.length
+    /**
+     * 2.08: the place is the book and the chapter, not the phrase alone: the same phrase in another book
+     * (or another chapter) keeps the program's own choice. [chapterText]: the chapter as it is read.
+     */
+    fun place(c: Context, chapterText: String): String {
+        val book = BookSession.scopeFor(c, chapterText)
+        val start = chapterText.trim().take(160)
+        return book + "|" + Integer.toHexString(start.hashCode())
+    }
+
+    fun key(place: String, normalizedPhrase: String): String {
+        val s = place + "\n" + normalizedPhrase
+        return Integer.toHexString(s.hashCode()) + "_" + s.length
+    }
 
     private fun base(w: String) = w.replace("+", "").replace("́", "").lowercase().replace('ё', 'е')
 

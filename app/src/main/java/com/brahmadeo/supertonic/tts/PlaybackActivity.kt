@@ -417,6 +417,7 @@ class PlaybackActivity : ComponentActivity() {
                     onEyePlace = { i -> saveEyePlace(i) },
                     jumpSeq = jumpSeq.intValue,
                     sentences = sentencesState.value,
+                    chapterText = currentText,
                     text = textState.value,
                     title = textState.value.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }?.take(80) ?: "",
                     currentIndex = currentIndexState.intValue,

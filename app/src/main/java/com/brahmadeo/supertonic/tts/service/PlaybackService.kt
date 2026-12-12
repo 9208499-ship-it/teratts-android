@@ -1131,7 +1131,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         // sentences of this phrase: where each starts, counted in letters (pieces are
                         // cut from the book text, the phrase from the splitter — letters match in both)
                         val chunkText = sentences[index]
-                        val stress by lazy { stressOf(chunkText, effectiveLang, isAdvancedEnabled) }
+                        val stress by lazy { stressOf(text, chunkText, effectiveLang, isAdvancedEnabled) }
                         val sentStarts = com.brahmadeo.supertonic.tts.utils.SpokenProgress.sentenceStarts(chunkText)
                         val startLetters = sentStarts.map { p -> chunkText.substring(0, p).count { it.isLetterOrDigit() } }
                         var lettersDone = 0
@@ -1377,7 +1377,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         var seconds = 0f
         var first = true
         for (index in 0 until minOf(sentences.size, 8)) {
-            val stress = stressOf(sentences[index], effLang, isAdvancedEnabled)
+            val stress = stressOf(text, sentences[index], effLang, isAdvancedEnabled)
             for (pc in plan.pieces(index)) {
                 val style = plan.style(pc)
                 val sp = plan.speed(pc, style, speed)
@@ -2098,7 +2098,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 val startLetters = sentStarts.map { p -> chunkText.substring(0, p).count { it.isLetterOrDigit() } }
                 var lettersDone = 0
                 val subsHere = ArrayList<Pair<Int, Long>>()
-                val stress = stressOf(chunkText, lang, isAdvancedEnabled)
+                val stress = stressOf(text, chunkText, lang, isAdvancedEnabled)
                 val piecesHere = plan.pieces(index)
                 for ((pcAt, pc) in piecesHere.withIndex()) {
                     val pieceStyle = plan.style(pc)
@@ -2150,7 +2150,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             Log.e(TAG, "Prepare: the chapter's file could not be finished: ${made.name}")
             return PrepEnd.FAILED_WRITE
         }
-        prep.saveIndex(this, book, text, made, rate, starts, subsAll, stylePath, madeWith)
+        if (!prep.saveIndex(this, book, text, made, rate, starts, subsAll, stylePath, madeWith)) {
+            made.delete()
+            Log.e(TAG, "Prepare: the chapter's index could not be saved: ${made.name}")
+            return PrepEnd.FAILED_WRITE
+        }
         File(dir, "$key.webm").delete()   // 2.08: a server chapter of the same text, made before
         Log.i(TAG, "Prepare: chapter ready (${samples / rate} s): ${made.name}")
         return PrepEnd.DONE
@@ -2260,19 +2264,20 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     }
 
     /** 2.07: the phrase's homographs decided on the whole phrase, for its pieces (see StressContext). */
-    private fun stressOf(chunkText: String, lang: String, advanced: Boolean): com.brahmadeo.supertonic.tts.utils.StressContext {
+    private fun stressOf(chapterText: String, chunkText: String, lang: String, advanced: Boolean): com.brahmadeo.supertonic.tts.utils.StressContext {
         if (!lang.startsWith("ru")) return com.brahmadeo.supertonic.tts.utils.StressContext.NONE
         val n = textNormalizer.normalize(chunkText, lang, advanced)
         val marked = SupertonicTTS.stressHomographs(n, lang) ?: n
         // «Исправить только здесь»: the reader's choice for this phrase over the program's
         val sh = com.brahmadeo.supertonic.tts.utils.StressHere
-        return com.brahmadeo.supertonic.tts.utils.StressContext.of(sh.applyTo(this, sh.key(n), marked))
+        return com.brahmadeo.supertonic.tts.utils.StressContext.of(sh.applyTo(this, sh.key(sh.place(this, chapterText), n), marked))
     }
 
     /** A chapter sent to the server: what is needed to keep it as BookPrep keeps its own. */
     private class RemoteChapter(val n: Int, val text: String, val phrases: Int, val madeWith: List<Pair<String, String>>,
                                 val pieceOf: IntArray, val marks: IntArray, var id: String = "", var lastState: String = "",
-                                val src: com.brahmadeo.supertonic.tts.utils.BookSession.TitledChapter? = null)
+                                val src: com.brahmadeo.supertonic.tts.utils.BookSession.TitledChapter? = null,
+                                var saveFails: Int = 0)
 
     private fun remoteShow(text: String, percent: Int) {
         com.brahmadeo.supertonic.tts.utils.RemotePrep.now.value = text
@@ -2351,7 +2356,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     val pieceOf = ArrayList<Int>(); val marks = ArrayList<Int>()
                     val voices = HashMap<String, String>()
                     for ((index, chunkText) in sentences.withIndex()) {
-                        val stress = stressOf(chunkText, effLang, isAdvancedEnabled)
+                        val stress = stressOf(text, chunkText, effLang, isAdvancedEnabled)
                         val sentStarts = com.brahmadeo.supertonic.tts.utils.SpokenProgress.sentenceStarts(chunkText)
                         val startLetters = sentStarts.map { p -> chunkText.substring(0, p).count { it.isLetterOrDigit() } }
                         var lettersDone = 0
@@ -2432,7 +2437,17 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                                 subsAll.add(subs)
                             }
                             starts.add(samples)
-                            prep.saveIndex(this, book, rc.text, audio, rate, starts, subsAll, stylePath, rc.madeWith)
+                            // 2.08: the server's copy is let go only when the chapter reads on the phone;
+                            // otherwise it is downloaded again (memory full: it waits on the server)
+                            val saved = prep.saveIndex(this, book, rc.text, audio, rate, starts, subsAll, stylePath, rc.madeWith) &&
+                                prep.readable(com.brahmadeo.supertonic.tts.utils.BookPrep.Index(audio, rate, starts.toLongArray(), subsAll))
+                            if (!saved) {
+                                prep.deleteChapter(this, book, rc.text)
+                                rc.saveFails++
+                                Log.w(TAG, "Remote: chapter ${rc.n} did not save on the phone (try ${rc.saveFails})")
+                                if (rc.saveFails >= 3) { notReady.add(rc.n); iter.remove() }
+                                continue
+                            }
                             try { rp.call(this, "DELETE", "/v1/job/${rc.id}") } catch (_: Exception) { }
                             ready++; iter.remove()
                             Log.i(TAG, "Remote: chapter ${rc.n} ready (${samples / rate} s)")

@@ -102,6 +102,12 @@ object CommonDictionary {
         return m
     }
 
+    private const val K_UPDATED = "updated"
+
+    /** «# [name]: value» from the dictionary's head. */
+    private fun header(text: String, name: String): String? = text.lineSequence().take(20)
+        .firstOrNull { it.startsWith("# $name:") }?.substringAfter(':')?.trim()?.takeIf { it.isNotEmpty() }
+
     /** «# submit: https://…» из шапки словаря — только https. */
     fun submitUrl(text: String): String? = text.lineSequence().take(20)
         .firstOrNull { it.startsWith("# submit:") }
@@ -182,6 +188,12 @@ object CommonDictionary {
             val text = bytes.toString(Charsets.UTF_8)
             val m = parse(text)
             if (m.isEmpty() && words.isNotEmpty()) throw IllegalStateException("no words in the new dictionary")
+            // 2.08: the head says how many words and of what day: a dictionary cut short (no length from the
+            // network) or an older copy (a stale cache) would bring back words taken out — the one here stays
+            header(text, "words")?.toIntOrNull()?.let { if (m.size != it) throw IllegalStateException("${m.size} words of $it") }
+            val day = header(text, "updated")
+            val had = sp.getString(K_UPDATED, null)
+            if (day != null && had != null && day < had) throw IllegalStateException("older than the one here: $day < $had")
             submitUrl(text)?.let { sp.edit().putString(K_SUBMIT, it).apply() }
             val f = File(c.filesDir, FILE)
             val tmp = File(c.filesDir, "$FILE.part")
@@ -189,8 +201,9 @@ object CommonDictionary {
             // the file not replaced while the words in memory were: the old file came back at the next
             // start, and "not changed" (ETag) kept it — words taken out of the dictionary returned
             if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) { tmp.delete(); throw IllegalStateException("not saved") } }
-            words = m - disputed(c)
-            sp.edit().putLong(K_DOWNLOADED, now).putString(K_ETAG, con.getHeaderField("ETag")).apply()
+            synchronized(this) { words = m - disputed(c) }
+            sp.edit().putLong(K_DOWNLOADED, now).putString(K_ETAG, con.getHeaderField("ETag"))
+                .apply { if (day != null) putString(K_UPDATED, day) }.apply()
             Log.i(TAG, "downloaded ${m.size} words")
         } finally {
             con.disconnect()
@@ -246,8 +259,11 @@ object CommonDictionary {
      */
     fun dispute(c: Context, word: String): Boolean {
         val sp = p(c)
-        sp.edit().putStringSet(K_DISPUTED, disputed(c) + word).apply()
-        words = words - word
+        // (together with a dictionary being taken in: it must not put the word back)
+        synchronized(this) {
+            sp.edit().putStringSet(K_DISPUTED, disputed(c) + word).apply()
+            words = words - word
+        }
         // 2.07: kept until the collector has it — sent again at the next start (it was lost with no connection)
         sp.edit().putStringSet(K_DISPUTE_UNSENT, unsent(c) + word).apply()
         return sendDisputes(c)

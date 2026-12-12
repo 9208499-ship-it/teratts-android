@@ -183,6 +183,7 @@ private fun mapSub(text: String, r: IntRange, chunk: String, sub: IntRange): Int
 @Composable
 fun PlaybackScreen(
     sentences: List<String>,
+    chapterText: String = "",   // 2.08: «Исправить только здесь» is kept for this book and chapter
     currentIndex: Int,
     isPlaying: Boolean,
     isServiceActive: Boolean,
@@ -413,7 +414,7 @@ fun PlaybackScreen(
     // 2.07: «Ударения»: -1 — the whole chapter, else one phrase
     var stressFor by remember { mutableStateOf<Int?>(null) }
     stressFor?.let { at ->
-        HomographDialog(sentences = sentences, only = at.takeIf { it >= 0 }, onDismiss = { stressFor = null }, onRedoChapter = {
+        HomographDialog(chapterText = chapterText, sentences = sentences, only = at.takeIf { it >= 0 }, onDismiss = { stressFor = null }, onRedoChapter = {
             try {
                 pageCtx.startService(android.content.Intent(pageCtx, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java)
                     .setAction(com.brahmadeo.supertonic.tts.utils.BookPrep.ACTION_REDO_CHAPTER))

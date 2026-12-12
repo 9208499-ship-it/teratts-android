@@ -415,7 +415,7 @@ object BookPrep {
      * was being made (roles turned off) must not give it today's fingerprint.
      */
     fun saveIndex(context: Context, bookPath: String, text: String, audio: File, rate: Int, starts: List<Long>,
-                  subs: List<List<Pair<Int, Long>>>, voicePath: String, madeWith: List<Pair<String, String>>? = null) {
+                  subs: List<List<Pair<Int, Long>>>, voicePath: String, madeWith: List<Pair<String, String>>? = null): Boolean {
         val list = madeWith ?: settings(context, voicePath)
         val made = JSONObject().apply { list.forEach { (k, v) -> put(k, v) } }
         val o = JSONObject()
@@ -425,8 +425,24 @@ object BookPrep {
             .put("subs", JSONArray(subs.map { s -> JSONArray(s.map { (c, at) -> JSONArray(listOf(c, at)) }) }))
         val f = File(bookDir(context, bookPath), textKey(text) + ".json")
         val part = File(f.path + ".part")
-        part.writeText(o.toString())
-        part.renameTo(f)
+        // 2.08: false if it could not be written (full memory): the chapter is not ready then
+        return try {
+            part.writeText(o.toString())
+            part.renameTo(f) || run { part.delete(); false }
+        } catch (e: Exception) { Log.w(TAG, "index not saved: ${e.message}"); part.delete(); false }
+    }
+
+    /**
+     * 2.08: a chapter just saved can really be read: its index is there and the file gives sound at its
+     * first and last phrase. Only then is the server's copy let go.
+     */
+    fun readable(index: Index): Boolean {
+        if (!index.file.isFile || index.file.length() == 0L || index.starts.size < 2) return false
+        val r = Reader(index)
+        return try {
+            val last = index.starts.size - 2
+            listOf(0, last).distinct().all { i -> r.phrase(i)?.sumOf { it.second.size }?.let { it > 0 } == true }
+        } catch (e: Exception) { false } finally { r.close() }
     }
 
     /** Chapters of [bookPath] ready with today's settings, and the space all prepared audio takes. */
