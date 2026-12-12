@@ -459,7 +459,7 @@ object BookPrep {
         private val pending = java.io.ByteArrayOutputStream()
         private var eos = false
         // 2.08: a file at another rate than the index (Opus: always 48 kHz) is brought to the index's rate
-        private var resampler: Resampler? = null
+        private var resampler: PcmResampler? = null
 
         private fun openAt(sample: Long) {
             close()
@@ -483,7 +483,7 @@ object BookPrep {
         }
 
         private fun setOutRate(r: Int) {
-            resampler = if (r > 0 && r != index.rate) Resampler(r, index.rate) else null
+            resampler = if (r > 0 && r != index.rate) PcmResampler(r, index.rate) else null
         }
 
         private fun decodeMore(): Boolean {

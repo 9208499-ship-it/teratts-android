@@ -6,7 +6,7 @@ package com.brahmadeo.supertonic.tts.utils
  * input time n·from/to; before the first input sample there is silence, so output 0 = input 0.
  * Used for server chapters in Opus (always 48 kHz) played at the engine's 44.1 kHz.
  */
-class Resampler(from: Int, to: Int) {
+class PcmResampler(from: Int, to: Int) {
     private val up: Int
     private val down: Int
     private val span: Int
