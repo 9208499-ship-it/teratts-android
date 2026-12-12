@@ -947,6 +947,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 fun playbackStopped() = gen != playGen.get() ||
                     (!playingFile.get() && SupertonicTTS.isCancelled())
                 fromFile = prepared != null
+                if (prepared != null) com.brahmadeo.supertonic.tts.utils.BookSession.log(this@PlaybackService, "file: playing from ${prepared.file.name} (${prepared.rate} Hz), phrase ${requestedIndex + 1}")
                 // made beforehand: the engine is free — the book is prepared further meanwhile (if it may);
                 // voiced now: preparing alongside the last chapter gives the engine back
                 if (prepared != null) withContext(Dispatchers.Main) { prepAlongside() } else yieldPrep()
@@ -1178,8 +1179,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             val want = st[index + 1] - st[index]
                             r.sumOf { it.second.size.toLong() } / 2 >= want - maxOf(want / 20, 1024L)
                         }
+                        if (playingFile.get() && got == null)
+                            com.brahmadeo.supertonic.tts.utils.BookSession.log(this@PlaybackService, "file: phrase ${index + 1} not read (${prepReader?.lastError}): live from here")
                         if (got != null && ready == null) {
                             Log.w(TAG, "the chapter's file is cut short at phrase ${index + 1}: read live, the file let go")
+                            com.brahmadeo.supertonic.tts.utils.BookSession.log(this@PlaybackService, "file: phrase ${index + 1} cut short: live from here, the file let go")
                             prepBook?.let { b -> try { com.brahmadeo.supertonic.tts.utils.BookPrep.deleteChapter(this@PlaybackService, b, text) } catch (_: Exception) { } }
                         }
                         if (ready == null && playingFile.get()) {
@@ -2338,14 +2342,22 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
      */
     private fun remoteSwitchToFile(chapterText: String) {
         val a = lastPlay ?: return
-        if (a.text != chapterText || !isPlaying || fromFile) return
+        if (a.text != chapterText || !isPlaying || fromFile) {
+            if (a.text == chapterText) com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "server: the chapter being read is ready (playing=$isPlaying, fromFile=$fromFile)")
+            return
+        }
+        com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "server: the chapter being read is ready — to its file after this phrase")
         serviceScope.launch {
             val at = currentSentenceIndex
             // the phrase being heard is let to finish: the file takes over from the next one
             val t0 = android.os.SystemClock.elapsedRealtime()
             while (currentSentenceIndex == at && android.os.SystemClock.elapsedRealtime() - t0 < 120_000L) delay(100)
             val now = lastPlay
-            if (now == null || now.text != chapterText || !isPlaying || fromFile || starting) return@launch
+            if (now == null || now.text != chapterText || !isPlaying || fromFile || starting) {
+                com.brahmadeo.supertonic.tts.utils.BookSession.log(this@PlaybackService,
+                    "server: not switched (same chapter ${now?.text == chapterText}, playing=$isPlaying, fromFile=$fromFile, starting=$starting)")
+                return@launch
+            }
             Log.i(TAG, "Remote: the chapter being read is ready — it goes on from its file at phrase ${currentSentenceIndex + 1}")
             synthesizeAndPlay(now.text, now.lang, now.style, liveSpeed, now.steps, currentSentenceIndex.coerceAtLeast(0))
         }
@@ -2400,6 +2412,12 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     val pieces = org.json.JSONArray()
                     val pieceOf = ArrayList<Int>(); val marks = ArrayList<Int>()
                     val voices = HashMap<String, String>()
+                    // 2.10: getting a chapter ready to send (stress of every phrase) at a background priority:
+                    // at full speed beside the reading it made the voice wait — pauses between phrases
+                    val tid = android.os.Process.myTid()
+                    val wasPriority = try { android.os.Process.getThreadPriority(tid) } catch (_: Exception) { 0 }
+                    try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Exception) { }
+                    try {
                     for ((index, chunkText) in sentences.withIndex()) {
                         val stress = stressOf(text, index, chunkText, effLang, isAdvancedEnabled)
                         val sentStarts = com.brahmadeo.supertonic.tts.utils.SpokenProgress.sentenceStarts(chunkText)
@@ -2430,6 +2448,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             }
                         }
                     }
+                    } finally { try { android.os.Process.setThreadPriority(tid, wasPriority) } catch (_: Exception) { } }
                     val body = org.json.JSONObject().put("variant", variant).put("rua", rua).put("lang", effLang)
                         .put("settings", settings).put("pieces", pieces).toString().toByteArray()
                     val r = rp.call(this, "POST", "/v1/job", body)
@@ -2499,12 +2518,14 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                                 prep.deleteChapter(this, book, rc.text)
                                 rc.saveFails++
                                 Log.w(TAG, "Remote: chapter ${rc.n} did not save on the phone (try ${rc.saveFails})")
+                                com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "server: chapter ${rc.n} did not read back whole (try ${rc.saveFails})")
                                 if (rc.saveFails >= 3) { notReady.add(rc.n); iter.remove() }
                                 continue
                             }
                             try { rp.call(this, "DELETE", "/v1/job/${rc.id}") } catch (_: Exception) { }
                             ready++; iter.remove()
                             Log.i(TAG, "Remote: chapter ${rc.n} ready (${samples / rate} s)")
+                            com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "server: chapter ${rc.n} saved as ${file.name}")
                             remoteSwitchToFile(rc.text)
                         }
                         "failed" -> { notReady.add(rc.n); iter.remove(); Log.w(TAG, "Remote: chapter ${rc.n} failed: ${st.optString("error")}") }

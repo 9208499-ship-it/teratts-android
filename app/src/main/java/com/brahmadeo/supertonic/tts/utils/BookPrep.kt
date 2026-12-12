@@ -481,10 +481,11 @@ object BookPrep {
         private var eos = false
         // 2.08: a file at another rate than the index (Opus: always 48 kHz) is brought to the index's rate
         private var resampler: PcmResampler? = null
+        private var inEos = false   // the file's end handed to the codec (once: more after it threw)
 
         private fun openAt(sample: Long) {
             close()
-            pending.reset(); eos = false
+            pending.reset(); eos = false; inEos = false
             if (index.file.name.endsWith(".wav")) {
                 wav = RandomAccessFile(index.file, "r").also { it.seek(44 + sample * 2) }
                 pos = sample
@@ -512,15 +513,19 @@ object BookPrep {
             val c = codec ?: return false
             if (eos) return false
             val info = MediaCodec.BufferInfo()
-            repeat(50) {
-                val inIdx = c.dequeueInputBuffer(5_000)
-                if (inIdx >= 0) {
+            // 2.10: every free input buffer is filled at once, without waiting, and only the output is
+            // waited for — one packet in, then 5 ms waits each way, made a phrase of Opus (20 ms packets)
+            // take seconds to read: pauses between phrases played from the file
+            repeat(200) {
+                while (!inEos) {
+                    val inIdx = c.dequeueInputBuffer(0)
+                    if (inIdx < 0) break
                     val buf = c.getInputBuffer(inIdx)!!
                     val n = e.readSampleData(buf, 0)
-                    if (n < 0) c.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    if (n < 0) { c.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inEos = true }
                     else { c.queueInputBuffer(inIdx, 0, n, e.sampleTime, 0); e.advance() }
                 }
-                val o = c.dequeueOutputBuffer(info, 5_000)
+                val o = c.dequeueOutputBuffer(info, 10_000)
                 if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     val f = c.outputFormat
                     if (f.containsKey(MediaFormat.KEY_SAMPLE_RATE)) setOutRate(f.getInteger(MediaFormat.KEY_SAMPLE_RATE))
@@ -578,7 +583,10 @@ object BookPrep {
                 if (pos != at) openAt(at)
                 charAt to take(end - at)
             }
-        } catch (e: Exception) { Log.w(TAG, "read: ${e.message}"); close(); null }
+        } catch (e: Exception) { Log.w(TAG, "read: ${e.message}"); lastError = "${e.javaClass.simpleName}: ${e.message}"; close(); null }
+
+        /** 2.10: why the last [phrase] gave null (for the book's journal). */
+        var lastError: String? = null
 
         fun close() {
             try { codec?.stop() } catch (_: Exception) { }
