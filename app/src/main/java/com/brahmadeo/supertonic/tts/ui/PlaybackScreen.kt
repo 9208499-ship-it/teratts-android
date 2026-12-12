@@ -352,6 +352,23 @@ fun PlaybackScreen(
     }
     // ⏪ ⏩ a paragraph back / on: the start of this paragraph (or of the one before, if already
     // there), the start of the next one; plain text without paragraphs — five phrases
+    fun paraStep(d: Int): Int {
+        if (n == 0) return 0
+        val pc = book?.paraOfChunk ?: return (index + 5 * d).coerceIn(0, n - 1)
+        val p = pc.getOrElse(index) { 0 }
+        if (d > 0) {
+            for (i in index + 1 until n) if (pc.getOrElse(i) { p } > p) return i
+            return n - 1
+        }
+        var first = index
+        while (first > 0 && pc.getOrElse(first - 1) { -1 } == p) first--
+        if (first < index) return first
+        if (first == 0) return 0
+        val pp = pc.getOrElse(first - 1) { 0 }
+        var s = first - 1
+        while (s > 0 && pc.getOrElse(s - 1) { -1 } == pp) s--
+        return s
+    }
     // 2.09: the steps go through chapters: past the start — the chapter before (its last paragraph,
     // or the last seconds), past the end — the next chapter from its start
     fun paraGo(d: Int) {
@@ -370,23 +387,6 @@ fun PlaybackScreen(
             d < 0 -> onCrossChapter(-1) { _, s -> com.brahmadeo.supertonic.tts.utils.SkipStep.fromEnd(s, sec, speed) }
             else -> onCrossChapter(1) { _, _ -> 0 }
         }
-    }
-    fun paraStep(d: Int): Int {
-        if (n == 0) return 0
-        val pc = book?.paraOfChunk ?: return (index + 5 * d).coerceIn(0, n - 1)
-        val p = pc.getOrElse(index) { 0 }
-        if (d > 0) {
-            for (i in index + 1 until n) if (pc.getOrElse(i) { p } > p) return i
-            return n - 1
-        }
-        var first = index
-        while (first > 0 && pc.getOrElse(first - 1) { -1 } == p) first--
-        if (first < index) return first
-        if (first == 0) return 0
-        val pp = pc.getOrElse(first - 1) { 0 }
-        var s = first - 1
-        while (s > 0 && pc.getOrElse(s - 1) { -1 } == pp) s--
-        return s
     }
 
     // time left: remaining characters at the current pace
