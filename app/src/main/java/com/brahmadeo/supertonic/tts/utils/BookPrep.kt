@@ -17,7 +17,7 @@ import java.io.RandomAccessFile
  * reading itself. When such a chapter is read, the player plays the file instead of the neural
  * network: as cheap as any audio player, and it never stalls on a phone that cuts the CPU.
  *
- * A chapter is kept as <text hash>.m4a (AAC; .wav on a phone without an encoder) with an index
+ * A chapter is kept as <text hash>.m4a (2.08: .webm, Opus 32 kbit/s, when voiced on the server) (AAC; .wav on a phone without an encoder) with an index
  * (.json): where every phrase starts and, inside it, every sentence (for the highlight), and the
  * "fingerprint" of the settings it was made with. Other settings (another voice, model, roles…) —
  * the file is not used; the chapter is read live and made again. A changed dictionary does not (1.89).
@@ -301,6 +301,7 @@ object BookPrep {
         val had = json.exists()
         json.delete()
         File(dir, "$key.m4a").delete()
+        File(dir, "$key.webm").delete()
         if (audio.isNotEmpty()) File(dir, audio).delete()
         return had
     }
@@ -457,6 +458,8 @@ object BookPrep {
         private var pos = -1L                       // the next sample the stream gives
         private val pending = java.io.ByteArrayOutputStream()
         private var eos = false
+        // 2.08: a file at another rate than the index (Opus: always 48 kHz) is brought to the index's rate
+        private var resampler: Resampler? = null
 
         private fun openAt(sample: Long) {
             close()
@@ -470,12 +473,17 @@ object BookPrep {
             e.selectTrack(0)
             e.seekTo(sample * 1_000_000L / index.rate, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             val fmt = e.getTrackFormat(0)
+            setOutRate(if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) else index.rate)
             val c = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
             c.configure(fmt, null, null, 0); c.start()
             ex = e; codec = c
             pos = -1L
             // decode up to [sample]: what lies before it is dropped
             skipTo(sample)
+        }
+
+        private fun setOutRate(r: Int) {
+            resampler = if (r > 0 && r != index.rate) Resampler(r, index.rate) else null
         }
 
         private fun decodeMore(): Boolean {
@@ -492,14 +500,19 @@ object BookPrep {
                     else { c.queueInputBuffer(inIdx, 0, n, e.sampleTime, 0); e.advance() }
                 }
                 val o = c.dequeueOutputBuffer(info, 5_000)
+                if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    val f = c.outputFormat
+                    if (f.containsKey(MediaFormat.KEY_SAMPLE_RATE)) setOutRate(f.getInteger(MediaFormat.KEY_SAMPLE_RATE))
+                }
                 if (o >= 0) {
                     val out = c.getOutputBuffer(o)!!
                     if (pos < 0) pos = info.presentationTimeUs * index.rate / 1_000_000L
                     val bytes = ByteArray(info.size)
                     out.position(info.offset); out.get(bytes)
                     c.releaseOutputBuffer(o, false)
-                    pending.write(bytes)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) eos = true
+                    val last = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                    pending.write(resampler?.push(bytes, end = last) ?: bytes)
+                    if (last) eos = true
                     return true
                 }
             }
@@ -551,7 +564,7 @@ object BookPrep {
             try { codec?.release() } catch (_: Exception) { }
             try { ex?.release() } catch (_: Exception) { }
             try { wav?.close() } catch (_: Exception) { }
-            codec = null; ex = null; wav = null; pos = -1L
+            codec = null; ex = null; wav = null; pos = -1L; resampler = null
         }
     }
 }

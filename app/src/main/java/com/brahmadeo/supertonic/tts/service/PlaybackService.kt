@@ -2151,6 +2151,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             return PrepEnd.FAILED_WRITE
         }
         prep.saveIndex(this, book, text, made, rate, starts, subsAll, stylePath, madeWith)
+        File(dir, "$key.webm").delete()   // 2.08: a server chapter of the same text, made before
         Log.i(TAG, "Prepare: chapter ready (${samples / rate} s): ${made.name}")
         return PrepEnd.DONE
     }
@@ -2408,8 +2409,16 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             val lens = st.getJSONArray("lens")
                             val rate = st.getInt("rate")
                             val dir = prep.bookDir(this, book).apply { mkdirs() }
-                            val audio = File(dir, prep.textKey(rc.text) + ".m4a")
-                            rp.download(this, rc.id, audio)
+                            // 2.08: Opus 32 kbit/s (half the size of AAC 64 — mobile data); a server
+                            // without it, or a chapter made before it, gives the .m4a
+                            val key = prep.textKey(rc.text)
+                            val audio = try {
+                                File(dir, "$key.webm").also { rp.download(this, rc.id, it, opus = true) }
+                            } catch (e: com.brahmadeo.supertonic.tts.utils.RemotePrep.HttpError) {
+                                if (e.code != 404) throw e
+                                File(dir, "$key.m4a").also { rp.download(this, rc.id, it) }
+                            }
+                            File(dir, if (audio.extension == "webm") "$key.m4a" else "$key.webm").delete()
                             val starts = ArrayList<Long>(); val subsAll = ArrayList<List<Pair<Int, Long>>>()
                             var samples = 0L; var p = 0
                             for (phrase in 0 until rc.phrases) {
@@ -3091,7 +3100,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val music = if (com.brahmadeo.supertonic.tts.utils.BackgroundMusic.ready(this) && com.brahmadeo.supertonic.tts.utils.BackgroundMusic.exportChoice(this))
             com.brahmadeo.supertonic.tts.utils.MusicStream.open(this, index.pcmRate) else null
         // (a file labelled with a wrong rate is not copied as it is: made again at its real rate)
-        val asIs = kotlin.math.abs(speed - 1f) < 0.01f && index.pcmRate == index.rate
+        val asIs = kotlin.math.abs(speed - 1f) < 0.01f && index.pcmRate == index.rate &&
+            index.file.extension != "webm"   // 2.08: Opus from the server goes into Music as .m4a, like the rest
         if (asIs && music == null) {
             // nothing to change: the file itself (with the chapter's title, the book and the cover)
             val made = File(tmpDir, "chapter." + index.file.extension)
