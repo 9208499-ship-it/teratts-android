@@ -33,6 +33,14 @@ object Updater {
     val found = mutableStateOf<Release?>(null)
 
     private fun p(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /**
+     * 2.07: trial versions — the author's own phone only (set in the hidden settings, seven taps on the
+     * version): GitHub's pre-releases are offered there too; everyone else gets only the releases.
+     */
+    fun trials(c: Context) = p(c).getBoolean("trials", RemotePrep.configured(c))   // on where the author's server is set up
+    fun setTrials(c: Context, on: Boolean) { p(c).edit().putBoolean("trials", on).remove("checked").apply(); withTrials = on }
+    @Volatile private var withTrials = false
     fun auto(c: Context) = p(c).getBoolean("auto", true)
     fun setAuto(c: Context, on: Boolean) = p(c).edit().putBoolean("auto", on).apply()
     fun skip(c: Context, version: String) = p(c).edit().putString("skipped", version).apply()
@@ -76,7 +84,7 @@ object Updater {
                 for (i in 0 until a.length()) {
                     val o = a.getJSONObject(i)
                     val pre = o.optBoolean("prerelease")
-                    if (o.optBoolean("draft") || pre) continue
+                    if (o.optBoolean("draft") || (pre && !withTrials)) continue
                     val tag = o.optString("tag_name")
                     if (!Regex("""v\d+(\.\d+)*""").matches(tag)) continue
                     val assets = o.optJSONArray("assets") ?: continue
@@ -99,6 +107,7 @@ object Updater {
     /** At start: once a day, if allowed, a newer release (not skipped) becomes [found]; offered at every
      *  start until it is installed, put off («Позже») or skipped. */
     suspend fun checkAtStart(c: Context) {
+        withTrials = trials(c)
         // the APK of an update already installed is not needed any more
         withContext(Dispatchers.IO) { File(c.cacheDir, "updates").listFiles()?.forEach { it.delete() } }
         if (!auto(c)) return
@@ -114,6 +123,7 @@ object Updater {
 
     /** By hand (Settings → About): true if a newer one was found (then shown as [found]). */
     suspend fun checkNow(c: Context): Boolean? {
+        withTrials = trials(c)
         val r = latest() ?: return null
         p(c).edit().putLong("checked", System.currentTimeMillis()).apply()
         return if (newer(r.version, current(c))) { found.value = r; true } else false

@@ -711,6 +711,8 @@ private fun RemotePrepDialog(onDone: () -> Unit) {
     val rp = com.brahmadeo.supertonic.tts.utils.RemotePrep
     var url by remember { mutableStateOf(rp.url(context)) }
     var key by remember { mutableStateOf(rp.key(context)) }
+    val up = com.brahmadeo.supertonic.tts.utils.Updater
+    var trials by remember { mutableStateOf(up.trials(context)) }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDone,
         title = { Text("Сервер") },
@@ -720,6 +722,11 @@ private fun RemotePrepDialog(onDone: () -> Unit) {
                     label = { Text("Адрес") })
                 androidx.compose.material3.OutlinedTextField(value = key, onValueChange = { key = it }, singleLine = true,
                     label = { Text("Ключ") }, modifier = Modifier.padding(top = 8.dp))
+                // 2.07: trial versions on this phone only
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("Пробные версии", modifier = Modifier.weight(1f))
+                    Switch(checked = trials, onCheckedChange = { trials = it; up.setTrials(context, it) })
+                }
             }
         },
         confirmButton = { TextButton(onClick = { rp.set(context, url, key); onDone() }) { Text(stringResource(android.R.string.ok)) } },
