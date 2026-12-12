@@ -2513,18 +2513,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                                 ok = try { rp.download(this, rc.id, file); check(file) } catch (e: Exception) { Log.w(TAG, "Remote: AAC too: ${e.message}"); false }
                                 Log.w(TAG, "Remote: chapter ${rc.n}: Opus did not read, AAC " + if (ok) "did" else "did not either")
                             }
-                            var saved = ok && prep.saveIndex(this, book, rc.text, file, rate, starts, subsAll, stylePath, rc.madeWith)
-                            // 2.12: Opus only travels: kept as AAC (it played; Opus on the phone gave silence);
-                            // not turned — the chapter in AAC from the server instead
-                            if (saved && file.extension == "webm" && !prep.toAac(this, File(dir, "$key.json"))) {
-                                prep.deleteChapter(this, book, rc.text)
-                                file = File(dir, "$key.m4a")
-                                saved = try {
-                                    rp.download(this, rc.id, file)
-                                    check(file) && prep.saveIndex(this, book, rc.text, file, rate, starts, subsAll, stylePath, rc.madeWith)
-                                } catch (e: Exception) { Log.w(TAG, "Remote: AAC: ${e.message}"); false }
-                            }
-                            if (saved && file.extension == "webm") file = File(dir, "$key.m4a")
+                            val saved = ok && prep.saveIndex(this, book, rc.text, file, rate, starts, subsAll, stylePath, rc.madeWith)
                             if (!saved) {
                                 prep.deleteChapter(this, book, rc.text)
                                 rc.saveFails++
