@@ -248,6 +248,12 @@ class MainActivity : ComponentActivity() {
         }
         // 2.07: the server voicing left unfinished when the app was closed goes on
         if (savedInstanceState == null) try { com.brahmadeo.supertonic.tts.utils.RemotePrep.resume(applicationContext) } catch (e: Exception) { }
+        // 2.12: chapters kept in Opus by 2.08–2.11 turned into AAC (they gave silence on a Huawei), in the background
+        if (savedInstanceState == null) {
+            val app = applicationContext
+            Thread { try { com.brahmadeo.supertonic.tts.utils.BookPrep.aacAll(app) } catch (e: Exception) { } }
+                .apply { priority = Thread.MIN_PRIORITY }.start()
+        }
 
         // As in Moon+ Reader: launching the app opens the last book at its place (paused), with the
         // library under it — "Back" from the book leads to the books, not to this text screen

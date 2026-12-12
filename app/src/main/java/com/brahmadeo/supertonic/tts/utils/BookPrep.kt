@@ -398,6 +398,9 @@ object BookPrep {
             if (!fits(o, fingerprints(context, voicePath), settings(context, voicePath)) || o.getInt("phrases") != phrases) return null
             val audio = File(dir, o.getString("file"))
             if (!audio.isFile) return null
+            // 2.12: Opus is only how a chapter travels; kept as AAC (see [toAac]) — one still in Opus is
+            // read live until it is turned (the phone's own Opus reading gave silence on a Huawei)
+            if (audio.extension == "webm") return null
             val st = o.getJSONArray("starts")
             val starts = LongArray(st.length()) { st.getLong(it) }
             val sb = o.getJSONArray("subs")
@@ -407,6 +410,74 @@ object BookPrep {
             }
             if (starts.size != phrases + 1) null else Index(audio, o.getInt("rate"), starts, subs)
         } catch (e: Exception) { Log.w(TAG, "index: ${e.message}"); null }
+    }
+
+    /**
+     * 2.12: a chapter that came in Opus (.webm, half the traffic) is kept as AAC (.m4a), the way every
+     * chapter played well before: read through once from its start (no seeking), written by the phone's
+     * own AAC encoder at the index's rate. The index then points at the .m4a; the .webm is let go.
+     * false: not turned (the .webm stays; nothing else changes).
+     */
+    @Synchronized
+    fun toAac(context: Context, json: File): Boolean {
+        return try {
+            val o = JSONObject(json.readText())
+            val dir = json.parentFile ?: return false
+            val webm = File(dir, o.getString("file"))
+            if (webm.extension != "webm" || !webm.isFile) return false
+            val rate = o.getInt("rate")
+            val st = o.getJSONArray("starts")
+            val starts = LongArray(st.length()) { st.getLong(it) }
+            val sb = o.getJSONArray("subs")
+            val subs = (0 until sb.length()).map { i ->
+                val a = sb.getJSONArray(i)
+                (0 until a.length()).map { k -> val e = a.getJSONArray(k); e.getInt(0) to e.getLong(1) }
+            }
+            val index = Index(webm, rate, starts, subs)
+            val m4a = File(dir, webm.nameWithoutExtension + ".m4a")
+            val (writer, made) = AudioFileWriter.open(File(dir, webm.nameWithoutExtension + ".part.m4a"), rate)
+            val r = Reader(index)
+            var ok = false
+            try {
+                for (i in 0 until starts.size - 1) {
+                    // each phrase exactly as long as the index says: the places in the new file stay right
+                    val want = ((starts[i + 1] - starts[i]) * 2).toInt()
+                    val got = r.phrase(i) ?: throw IllegalStateException("phrase ${i + 1}: ${r.lastError}")
+                    val pcm = java.io.ByteArrayOutputStream(want)
+                    got.forEach { pcm.write(it.second) }
+                    val b = pcm.toByteArray()
+                    if (b.size < want - maxOf(want / 20, 2048)) throw IllegalStateException("phrase ${i + 1} short: ${b.size} of $want")
+                    writer.write(if (b.size == want) b else b.copyOf(want))
+                }
+                ok = writer.finish()
+            } finally {
+                r.close()
+                if (!ok) { try { writer.abort() } catch (_: Exception) { }; made.delete() }
+            }
+            if (!ok) return false
+            val target = if (made.extension == "m4a") m4a else File(dir, webm.nameWithoutExtension + ".wav")
+            if (!made.renameTo(target)) { made.delete(); return false }
+            o.put("file", target.name)
+            val part = File(json.path + ".part")
+            part.writeText(o.toString())
+            if (!part.renameTo(json)) { part.delete(); target.delete(); return false }
+            webm.delete()
+            Log.i(TAG, "toAac: ${webm.name} → ${target.name}")
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "toAac ${json.name}: ${e.message}")
+            BookSession.log(context, "server: Opus → AAC failed for ${json.name}: ${e.message}")
+            false
+        }
+    }
+
+    /** 2.12: every chapter still kept in Opus (from 2.08–2.11) turned into AAC; in the background, at start. */
+    fun aacAll(context: Context) {
+        val base = File(context.getExternalFilesDir(null) ?: context.filesDir, "prepared")
+        base.walkTopDown().filter { it.isFile && it.name.endsWith(".json") }.forEach { j ->
+            val f = try { JSONObject(j.readText()).optString("file") } catch (e: Exception) { "" }
+            if (f.endsWith(".webm")) toAac(context, j)
+        }
     }
 
     /** Writes the index of a chapter just made into [audio]. */
