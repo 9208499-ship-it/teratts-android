@@ -610,7 +610,13 @@ impl HomoRuntime {
     }
 
     /// Put context-dependent stress on homographs ("замок" → "з+амок"/"зам+ок").
-    pub fn resolve(&mut self, text: &str) -> Result<String> {
+    pub fn resolve(&mut self, text: &str) -> Result<String> { self.resolve_with(text, true) }
+
+    /// 2.07: only what the rules decide (a phrase, the neighbours: "у сестры́" / "мои сёстры"), the
+    /// rest left as it is — for RUAccent, which goes after them.
+    pub fn resolve_rules(&mut self, text: &str) -> Result<String> { self.resolve_with(text, false) }
+
+    fn resolve_with(&mut self, text: &str, net: bool) -> Result<String> {
         let candidates = self.data.find(text);
         if candidates.is_empty() {
             return Ok(text.to_string());
@@ -628,6 +634,7 @@ impl HomoRuntime {
                     .or_else(|| crate::homo::neut_rule(text, &c, vars)));
             let variant = match c.phrase_choice.clone().or(by_case) {
                 Some(v) => v,
+                None if !net => continue,
                 None => {
                     let Some(vars) = self.data.variants(&c.word_lower).cloned() else { continue };
                     let ids = self.data.encode(&c.raw_mark);
@@ -742,12 +749,21 @@ impl TextToSpeech {
         let mut source = tera::pre_normalize(&text_list[0]);
         if lang.starts_with("ru") {
             self.sync_rua();
-            let r = if let Some(ra) = self.rua.as_mut() { Some(ra.resolve(&source)) }
-                else { self.homo.as_mut().map(|h| h.resolve(&source)) };
-            match r {
-                Some(Ok(t)) => source = t,
-                Some(Err(e)) => log::warn!("homograph pass failed: {e:?}"),
-                None => {}
+            if let Some(ra) = self.rua.as_mut() {
+                // 2.07: RUAccent no longer takes the place of the built-in pass wholly: the clear cases
+                // by the rules first (RUAccent left "сестры" undecided every time, the rules tell
+                // "у сестры́" from "мои сёстры"), then RUAccent (better on "замок", "мука", "атлас"),
+                // then silero's network for the homographs RUAccent does not know. A word given its
+                // stress by one is left alone by the next.
+                if let Some(h) = self.homo.as_mut() {
+                    match h.resolve_rules(&source) { Ok(t) => source = t, Err(e) => log::warn!("homograph rules failed: {e:?}") }
+                }
+                match ra.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("RUAccent pass failed: {e:?}") }
+                if let Some(h) = self.homo.as_mut() {
+                    match h.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("homograph pass failed: {e:?}") }
+                }
+            } else if let Some(h) = self.homo.as_mut() {
+                match h.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("homograph pass failed: {e:?}") }
             }
         }
 
