@@ -199,8 +199,8 @@ object BookSession {
      * Every chapter of the current book with real text and its title from the table of contents
      * (the first entry pointing to that file), for saving the book to audio files. The session is not moved.
      */
-    suspend fun chaptersWithTitles(context: Context): List<TitledChapter> {
-        val path = currentPath(context) ?: return emptyList()
+    suspend fun chaptersWithTitles(context: Context, bookPath: String? = null): List<TitledChapter> {
+        val path = bookPath ?: currentPath(context) ?: return emptyList()
         val file = File(path)
         if (!file.exists()) return emptyList()
         val parser = EbookParser(context)

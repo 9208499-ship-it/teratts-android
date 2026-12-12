@@ -24,6 +24,14 @@ object RemotePrep {
     /** What the server voicing does right now (for the settings); null — nothing. */
     val now = androidx.compose.runtime.mutableStateOf<String?>(null)
 
+    /** 2.05: the book (its path) the server voices now; null — none. */
+    val nowBook = androidx.compose.runtime.mutableStateOf<String?>(null)
+
+    /** 2.05: books waiting their turn (paths), the next one first: one book after another, each into its own folder. */
+    val queued = androidx.compose.runtime.mutableStateOf<List<String>>(emptyList())
+    const val ACTION_DEQUEUE = "REMOTE_PREPARE_DEQUEUE"
+    const val ACTION_STOP = "REMOTE_PREPARE_STOP"
+
     fun url(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("url", "") ?: ""
     fun key(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("key", "") ?: ""
     fun configured(c: Context) = url(c).isNotEmpty() && key(c).isNotEmpty()
@@ -33,12 +41,25 @@ object RemotePrep {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("url", u).putString("key", key.trim()).apply()
     }
 
-    fun note(c: Context): String? = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("note", null)
-    fun setNote(c: Context, s: String?) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("note", s).apply()
+    /** 2.05: what came of the book's last server voicing (each book its own). */
+    fun note(c: Context, book: String): String? = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("note:$book", null)
+    fun setNote(c: Context, book: String, s: String?) =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("note:$book", s).apply()
 
     fun start(c: Context) {
         val i = Intent(c, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java).setAction(ACTION)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(i) else c.startService(i)
+    }
+
+    /** The book [book] out of the queue (not the one being voiced). */
+    fun dequeue(c: Context, book: String) {
+        c.startService(Intent(c, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java)
+            .setAction(ACTION_DEQUEUE).putExtra("book", book))
+    }
+
+    /** Stops the server voicing: the book being voiced and the queue (the phone's own preparing goes on). */
+    fun stop(c: Context) {
+        c.startService(Intent(c, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java).setAction(ACTION_STOP))
     }
 
     class HttpError(val code: Int, val body: String) : java.io.IOException("HTTP $code: ${body.take(200)}")

@@ -468,10 +468,17 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             startPrepare(intent.getBooleanExtra("by_hand", false))
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.RemotePrep.ACTION) {
             startRemotePrepare()
+        } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.RemotePrep.ACTION_DEQUEUE) {
+            intent.getStringExtra("book")?.let { b -> remoteQueueEdit { it.removeAll { q -> q.first == b } } }
+        } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.RemotePrep.ACTION_STOP) {
+            remoteJob?.cancel()
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.BookPrep.ACTION_STOP) {
+            // 2.05: the phone's own preparing stopped (its switch, its button) no longer stops the server
+            // voicing; the shared notification's "stop" stops the server only when nothing else is prepared
+            val wasPreparing = preparing
             if (intent.getBooleanExtra("hold", false)) com.brahmadeo.supertonic.tts.utils.BookPrep.holdOff(this)
             stopPrepare()
-            remoteJob?.cancel()
+            if (!wasPreparing && intent.getBooleanExtra("hold", false)) remoteJob?.cancel()
         } else if (intent?.action == ACTION_PREVIEW) {
             previewVoice(intent.getStringExtra("text") ?: "", intent.getStringExtra("voice") ?: "",
                 intent.getFloatExtra("speed", 1f))
@@ -2145,28 +2152,68 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     // ---- 2.03: a book voiced on the author's own server (RemotePrep; hidden, his setting only) ----
     @Volatile private var remoteJob: Job? = null
 
+    /** 2.05: books waiting for the server (path, the chapter to begin with), the next one first. */
+    private val remoteQueue = ArrayDeque<Pair<String, Int>>()
+
+    private fun remoteQueueEdit(change: (ArrayDeque<Pair<String, Int>>) -> Unit) {
+        synchronized(remoteQueue) {
+            change(remoteQueue)
+            com.brahmadeo.supertonic.tts.utils.RemotePrep.queued.value = remoteQueue.map { it.first }
+        }
+    }
+
+    /**
+     * The open book to the server: voiced now, or (2.05) put in the queue if another book is being
+     * voiced — the books go one after another, each into its own folder.
+     */
     private fun startRemotePrepare() {
         val rp = com.brahmadeo.supertonic.tts.utils.RemotePrep
-        if (remoteJob?.isActive == true) return
+        val book = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this) ?: return
+        // from the chapter being read on (as it is now: the book may be left before its turn comes)
+        val from = com.brahmadeo.supertonic.tts.utils.BookSession.currentIndex(this).takeIf { it >= 0 }
+            ?: com.brahmadeo.supertonic.tts.utils.BookPositions.get(this, File(book).name)?.chapter ?: -1
+        var added = false
+        remoteQueueEdit { q -> if (rp.nowBook.value != book && q.none { it.first == book }) { q.addLast(book to from); added = true } }
+        if (added) rp.setNote(this, book, null)
+        // started with startForegroundService: in the foreground within 5 seconds, also when only queued
+        // (a reading service is in the foreground already: its card stays as it is)
         if (!isServiceActive()) {
-            try { ServiceCompat.startForeground(this, NOTIFICATION_ID, prepNotification("Озвучка на сервере…", -1),
+            try { ServiceCompat.startForeground(this, NOTIFICATION_ID, prepNotification(rp.now.value ?: "Озвучка на сервере…", -1),
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
-            } catch (e: Exception) { Log.w(TAG, "remote fg: ${e.message}"); return }
+            } catch (e: Exception) {
+                Log.w(TAG, "remote fg: ${e.message}")
+                if (remoteJob?.isActive != true) { remoteQueueEdit { it.clear() }; return }
+            }
         }
+        if (remoteJob?.isActive == true) return
         rp.now.value = "Озвучка на сервере: начинаю…"
         val lock = (getSystemService(POWER_SERVICE) as android.os.PowerManager)
             .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "TeraTTS:remote").apply { setReferenceCounted(false) }
         remoteJob = serviceScope.launch(Dispatchers.IO) {
             try {
-                lock.acquire(4 * 60 * 60_000L)
-                remotePrepareBook()
+                while (true) {
+                    var next: Pair<String, Int>? = null
+                    remoteQueueEdit { q -> next = q.removeFirstOrNull() }
+                    val (b, f) = next ?: break
+                    rp.nowBook.value = b
+                    rp.now.value = "Озвучка на сервере: начинаю…"
+                    lock.acquire(4 * 60 * 60_000L)
+                    try {
+                        if (!remotePrepareBook(b, f)) break
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                    } catch (e: Throwable) {
+                        Log.e(TAG, "Remote: failed", e)
+                        rp.setNote(this@PlaybackService, b, "Озвучка на сервере прервалась: ${e.message ?: e.javaClass.simpleName}")
+                    }
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
-                rp.setNote(this@PlaybackService, "Озвучка на сервере остановлена. Нажмите кнопку ещё раз — сервер продолжит с того же места.")
-            } catch (e: Throwable) {
-                Log.e(TAG, "Remote: failed", e)
-                rp.setNote(this@PlaybackService, "Озвучка на сервере прервалась: ${e.message ?: e.javaClass.simpleName}")
+                val stopped = "Озвучка на сервере остановлена. Нажмите кнопку ещё раз — сервер продолжит с того же места."
+                rp.nowBook.value?.let { rp.setNote(this@PlaybackService, it, stopped) }
+                synchronized(remoteQueue) { remoteQueue.forEach { rp.setNote(this@PlaybackService, it.first, stopped) } }
             } finally {
+                remoteQueueEdit { it.clear() }
                 try { lock.release() } catch (_: Exception) { }
+                rp.nowBook.value = null
                 rp.now.value = null
                 withContext(Dispatchers.Main + kotlinx.coroutines.NonCancellable) {
                     if (!isServiceActive() && !preparing) stopForeground(STOP_FOREGROUND_REMOVE)
@@ -2207,22 +2254,21 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         }
     }
 
-    private suspend fun remotePrepareBook() {
+    /** One book voiced on the server, from chapter [current] on; false — the rest of the queue is not worth trying (the key). */
+    private suspend fun remotePrepareBook(book: String, current: Int): Boolean {
         val rp = com.brahmadeo.supertonic.tts.utils.RemotePrep
         val prep = com.brahmadeo.supertonic.tts.utils.BookPrep
         val am = com.brahmadeo.supertonic.tts.utils.AssetManager
         val pp = com.brahmadeo.supertonic.tts.utils.PunctuationPrefs
-        if (am.engine(this) != am.ENGINE_SHTORM) { rp.setNote(this, "На сервере озвучивается только Pocket (Шторм). Выберите его в настройках."); return }
-        val book = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this) ?: run { rp.setNote(this, getString(R.string.prep_no_book)); return }
+        if (am.engine(this) != am.ENGINE_SHTORM) { rp.setNote(this, book, "На сервере озвучивается только Pocket (Шторм). Выберите его в настройках."); return false }
         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
         val lang = prefs.getString("last_lang", "ru") ?: "ru"
         val steps = prefs.getInt("last_steps", 5)
         val stylePath = prep.voicePath(this)
         val scope = File(book).name
         val isAdvancedEnabled = prefs.getBoolean("is_advanced_normalization", false)
-        val all = com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(this)
-        val saved = com.brahmadeo.supertonic.tts.utils.BookPositions.get(this, scope)
-        val current = com.brahmadeo.supertonic.tts.utils.BookSession.currentIndex(this).takeIf { it >= 0 } ?: saved?.chapter ?: -1
+        val all = com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(this, book)
+        if (all.isEmpty()) { rp.setNote(this, book, getString(R.string.prep_no_book)); return true }
         // from the chapter being read on (it first), to the end of the book
         val chapters = all.filter { it.index >= current }
         val settings = org.json.JSONObject()
@@ -2236,7 +2282,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         var ready = 0; var failed = 0; var netErrors = 0
         val total = chapters.size
         Log.i(TAG, "Remote: from chapter ${current + 1}, ${chapters.size} of ${all.size}")
-        rp.setNote(this, null)
+        rp.setNote(this, book, null)
         while (todo.isNotEmpty() || pending.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
             try {
@@ -2337,7 +2383,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 if (todo.isEmpty() && pending.isNotEmpty()) delay(15_000)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: com.brahmadeo.supertonic.tts.utils.RemotePrep.HttpError) {
-                if (e.code == 401) { rp.setNote(this, "Сервер не принял ключ. Проверьте ключ (7 нажатий на версию)."); return }
+                if (e.code == 401) { rp.setNote(this, book, "Сервер не принял ключ. Проверьте ключ (7 нажатий на версию)."); return false }
                 // the server restarting (502 from its front): wait as for no internet
                 if (e.code < 500 || ++netErrors > 120) throw e
                 remoteShow("Сервер: занят или перезапускается, жду… (готово $ready из $total)", -1)
@@ -2349,7 +2395,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 delay(30_000)
             }
         }
-        rp.setNote(this, if (failed == 0) "Сервер озвучил книгу: готово $ready глав." else "Сервер озвучил книгу, кроме $failed глав (они читаются как обычно).")
+        rp.setNote(this, book, if (failed == 0) "Сервер озвучил книгу: готово $ready глав." else "Сервер озвучил книгу, кроме $failed глав (они читаются как обычно).")
+        return true
     }
 
     /**

@@ -674,16 +674,33 @@ private fun RemotePrepRow(book: String?) {
     val rp = com.brahmadeo.supertonic.tts.utils.RemotePrep
     if (!rp.configured(context)) return
     val working = rp.now.value
-    var note by remember { mutableStateOf(rp.note(context)) }
-    LaunchedEffect(working) { note = rp.note(context) }
+    val nowBook = rp.nowBook.value
+    val queued = rp.queued.value
+    // 2.05: several books, one after another: this book is being voiced, waits its turn, or neither
+    val mine = book != null && nowBook == book
+    val place = if (book == null) -1 else queued.indexOf(book)
+    var note by remember { mutableStateOf(book?.let { rp.note(context, it) }) }
+    LaunchedEffect(working, nowBook, queued) { note = book?.let { rp.note(context, it) } }
     Column(modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)) {
-        if (working != null) Text(working, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-        else note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (working == null) TextButton(onClick = { rp.start(context) }, enabled = book != null) { Text("Озвучить книгу на сервере") }
-        else TextButton(onClick = {
-            context.startService(android.content.Intent(context, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java)
-                .setAction(com.brahmadeo.supertonic.tts.utils.BookPrep.ACTION_STOP))
-        }) { Text(stringResource(AppR.string.prep_stop)) }
+        when {
+            mine && working != null -> Text(working, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            place >= 0 -> Text("Книга в очереди на сервер: перед ней ${place + if (nowBook != null) 1 else 0} кн. Начнётся сама, когда дойдёт черёд.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            else -> {
+                note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (nowBook != null) Text("Сервер сейчас озвучивает другую книгу" + (if (queued.isNotEmpty()) ", в очереди ещё ${queued.size}" else "") +
+                    ". Эта встанет в очередь за ними.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        when {
+            mine -> TextButton(onClick = { rp.stop(context) }) {
+                Text(if (queued.isEmpty()) stringResource(AppR.string.prep_stop) else "Остановить (и очередь)")
+            }
+            place >= 0 -> TextButton(onClick = { rp.dequeue(context, book!!) }) { Text("Убрать из очереди") }
+            else -> TextButton(onClick = { rp.start(context) }, enabled = book != null) {
+                Text(if (nowBook != null) "Поставить в очередь на сервер" else "Озвучить книгу на сервере")
+            }
+        }
     }
 }
 
