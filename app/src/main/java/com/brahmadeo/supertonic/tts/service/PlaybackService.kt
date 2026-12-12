@@ -750,6 +750,22 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             // (the chapter goes on until the next one is opened: starting it stops this one)
             d > 0 && com.brahmadeo.supertonic.tts.utils.BookSession.matches(this, a.text) ->
                 continueWithNextChapter(a.lang, a.style, a.steps)
+            // back from the chapter's start: the last seconds of the chapter before (as the screen's button)
+            d < 0 && com.brahmadeo.supertonic.tts.utils.BookSession.matches(this, a.text) -> serviceScope.launch {
+                val gen = playGen.get()
+                val prev = try {
+                    withContext(Dispatchers.IO) { com.brahmadeo.supertonic.tts.utils.BookSession.stepChapter(this@PlaybackService, -1) }
+                } catch (e: Exception) { null }
+                if (gen != playGen.get()) return@launch
+                if (prev == null) { synthesizeAndPlay(a.text, a.lang, a.style, liveSpeed, a.steps, 0); return@launch }
+                val t = prev.trim()
+                val text = if (a.lang.lowercase().startsWith("ko") || t.endsWith(" .")) t else "$t ."
+                getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).edit().putString("last_text", text)
+                    .putLong("last_text_time", System.currentTimeMillis()).apply()
+                notifyListenerTextChanged()
+                val s = textNormalizer.splitIntoSentences(text, autoDetectRussian(text, a.lang))
+                synthesizeAndPlay(text, a.lang, a.style, liveSpeed, a.steps, ss.fromEnd(s, ss.seconds(this@PlaybackService), liveSpeed))
+            }
             else -> synthesizeAndPlay(a.text, a.lang, a.style, liveSpeed, a.steps, if (d < 0) 0 else (sentences.size - 1).coerceAtLeast(0))
         }
     }
@@ -1153,7 +1169,19 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         var lettersDone = 0
                         var sentenceBytes = 0L
                         // made beforehand: the phrase's sentences from the file, at the reading's pace
-                        val ready = if (playingFile.get()) prepReader?.phrase(index) else null
+                        val got = if (playingFile.get()) prepReader?.phrase(index) else null
+                        // 2.09: a phrase the file gives cut short (a chapter saved broken before 2.09): read
+                        // live from here, and the chapter's file let go — it is made again
+                        val ready = got?.takeIf { r ->
+                            val st = prepared?.starts ?: return@takeIf true
+                            if (index + 1 >= st.size) return@takeIf true
+                            val want = st[index + 1] - st[index]
+                            r.sumOf { it.second.size.toLong() } / 2 >= want - maxOf(want / 20, 1024L)
+                        }
+                        if (got != null && ready == null) {
+                            Log.w(TAG, "the chapter's file is cut short at phrase ${index + 1}: read live, the file let go")
+                            prepBook?.let { b -> try { com.brahmadeo.supertonic.tts.utils.BookPrep.deleteChapter(this@PlaybackService, b, text) } catch (_: Exception) { } }
+                        }
                         if (ready == null && playingFile.get()) {
                             // A damaged file falls back to live synthesis for the rest of the chapter.
                             yieldPrep()
@@ -2286,7 +2314,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val marked = SupertonicTTS.stressHomographs(n, lang) ?: n
         // «Исправить только здесь»: the reader's choice for this phrase over the program's
         val sh = com.brahmadeo.supertonic.tts.utils.StressHere
-        return com.brahmadeo.supertonic.tts.utils.StressContext.of(sh.applyTo(this, sh.key(sh.place(this, chapterText), at, n), marked))
+        return com.brahmadeo.supertonic.tts.utils.StressContext.of(sh.applyTo(this, sh.keyFor(this, chapterText, at, n), marked))
     }
 
     /** A chapter sent to the server: what is needed to keep it as BookPrep keeps its own. */

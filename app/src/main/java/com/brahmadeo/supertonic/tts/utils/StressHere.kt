@@ -20,6 +20,30 @@ object StressHere {
     fun place(c: Context, chapterText: String): String =
         BookSession.scopeFor(c, chapterText) + "|" + BookPrep.textKey(chapterText)
 
+    /**
+     * The key of the phrase [phrase] of [chapterText]; a choice kept the 2.07 / 2.08 way (by the phrase
+     * alone / by the book and the chapter's beginning) moves to it — the first time that phrase is met,
+     * so a repeat of the same phrase later does not take it.
+     */
+    fun keyFor(c: Context, chapterText: String, phrase: Int, normalizedPhrase: String): String {
+        val k = key(place(c, chapterText), phrase, normalizedPhrase)
+        val sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (sp.contains(k) || sp.all.isEmpty()) return k
+        val start = chapterText.trim().take(160)
+        val s08 = BookSession.scopeFor(c, chapterText) + "|" + Integer.toHexString(start.hashCode()) + "\n" + normalizedPhrase
+        val k08 = Integer.toHexString(s08.hashCode()) + "_" + s08.length
+        val k07 = Integer.toHexString(normalizedPhrase.hashCode()) + "_" + normalizedPhrase.length
+        synchronized(this) {
+            if (sp.contains(k)) return k
+            for (old in listOf(k08, k07)) {
+                val v = sp.getString(old, null) ?: continue
+                sp.edit().putString(k, v).remove(old).apply()
+                break
+            }
+        }
+        return k
+    }
+
     fun key(place: String, phrase: Int, normalizedPhrase: String): String {
         val s = place + "#" + phrase + "\n" + normalizedPhrase
         return Integer.toHexString(s.hashCode()) + "_" + s.length
