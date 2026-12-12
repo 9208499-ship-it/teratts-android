@@ -941,7 +941,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 val prepBook = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this@PlaybackService)
                     ?.takeIf { bookScope.isNotEmpty() }
                 val prepared = prepBook?.let { com.brahmadeo.supertonic.tts.utils.BookPrep.find(this@PlaybackService, it, text, totalSentences, stylePath) }
-                val prepReader = prepared?.let { com.brahmadeo.supertonic.tts.utils.BookPrep.Reader(it) }
+                val prepReader = prepared?.let { com.brahmadeo.supertonic.tts.utils.BookPrep.Reader(it) { m -> com.brahmadeo.supertonic.tts.utils.BookSession.log(this@PlaybackService, m) } }
                 if (prepared != null) Log.i(TAG, "Prepared audio: the chapter plays from its file")
                 val playingFile = java.util.concurrent.atomic.AtomicBoolean(prepared != null)
                 fun playbackStopped() = gen != playGen.get() ||
@@ -2203,7 +2203,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             Log.e(TAG, "Prepare: the chapter's index could not be saved: ${made.name}")
             return PrepEnd.FAILED_WRITE
         }
-        File(dir, "$key.webm").delete()   // 2.08: a server chapter of the same text, made before
+        File(dir, "$key.webm").delete(); File(dir, "$key.mp4").delete()   // 2.08: a server chapter of the same text, made before
         Log.i(TAG, "Prepare: chapter ready (${samples / rate} s): ${made.name}")
         return PrepEnd.DONE
     }
@@ -2481,13 +2481,16 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             // 2.08: Opus 32 kbit/s (half the size of AAC 64 — mobile data); a server
                             // without it, or a chapter made before it, gives the .m4a
                             val key = prep.textKey(rc.text)
+                            // 2.12: Opus in MP4 (Android 10+ reads it, and seeks in it as in AAC; Opus in WebM
+                            // seeked badly — silence); older phones and older servers: AAC
                             val audio = try {
-                                File(dir, "$key.webm").also { rp.download(this, rc.id, it, opus = true) }
+                                if (android.os.Build.VERSION.SDK_INT < 29) throw com.brahmadeo.supertonic.tts.utils.RemotePrep.HttpError(404, "")
+                                File(dir, "$key.mp4").also { rp.download(this, rc.id, it, opus = true) }
                             } catch (e: com.brahmadeo.supertonic.tts.utils.RemotePrep.HttpError) {
                                 if (e.code != 404) throw e
                                 File(dir, "$key.m4a").also { rp.download(this, rc.id, it) }
                             }
-                            File(dir, if (audio.extension == "webm") "$key.m4a" else "$key.webm").delete()
+                            for (x in listOf("m4a", "mp4", "webm")) if (x != audio.extension) File(dir, "$key.$x").delete()
                             val starts = ArrayList<Long>(); val subsAll = ArrayList<List<Pair<Int, Long>>>()
                             var samples = 0L; var p = 0
                             for (phrase in 0 until rc.phrases) {
@@ -2506,7 +2509,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             fun check(f: File) = prep.readable(com.brahmadeo.supertonic.tts.utils.BookPrep.Index(f, rate, starts.toLongArray(), subsAll))
                             var file = audio
                             var ok = check(file)
-                            if (!ok && file.extension == "webm") {
+                            if (!ok && file.extension == "mp4") {
                                 // this phone does not read the Opus file well: the same chapter in AAC
                                 file.delete()
                                 file = File(dir, "$key.m4a")
@@ -3191,7 +3194,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             com.brahmadeo.supertonic.tts.utils.MusicStream.open(this, index.pcmRate) else null
         // (a file labelled with a wrong rate is not copied as it is: made again at its real rate)
         val asIs = kotlin.math.abs(speed - 1f) < 0.01f && index.pcmRate == index.rate &&
-            index.file.extension != "webm"   // 2.08: Opus from the server goes into Music as .m4a, like the rest
+            index.file.extension !in setOf("webm", "mp4")   // 2.08: Opus from the server goes into Music as .m4a, like the rest
         if (asIs && music == null) {
             // nothing to change: the file itself (with the chapter's title, the book and the cover)
             val made = File(tmpDir, "chapter." + index.file.extension)

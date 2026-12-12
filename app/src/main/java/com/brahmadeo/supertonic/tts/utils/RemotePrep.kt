@@ -110,7 +110,7 @@ object RemotePrep {
 
     /** The chapter's audio into [target] (via .part). */
     fun download(c: Context, id: String, target: File, opus: Boolean = false) {
-        val h = open(c, "GET", "/v1/job/$id/" + if (opus) "opus" else "audio")
+        val h = open(c, "GET", "/v1/job/$id/" + if (opus) "opus4" else "audio")
         h.readTimeout = 120_000
         val part = File(target.path + ".part")
         try {

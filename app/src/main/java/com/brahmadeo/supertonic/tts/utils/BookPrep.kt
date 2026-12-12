@@ -302,6 +302,7 @@ object BookPrep {
         json.delete()
         File(dir, "$key.m4a").delete()
         File(dir, "$key.webm").delete()
+        File(dir, "$key.mp4").delete()
         if (audio.isNotEmpty()) File(dir, audio).delete()
         return had
     }
@@ -398,6 +399,9 @@ object BookPrep {
             if (!fits(o, fingerprints(context, voicePath), settings(context, voicePath)) || o.getInt("phrases") != phrases) return null
             val audio = File(dir, o.getString("file"))
             if (!audio.isFile) return null
+            // 2.12: Opus in WebM (2.08–2.11) seeks badly on some phones (silence): read live; the server's
+            // Opus now comes in MP4, which seeks as AAC does
+            if (audio.extension == "webm") return null
             val st = o.getJSONArray("starts")
             val starts = LongArray(st.length()) { st.getLong(it) }
             val sb = o.getJSONArray("subs")
@@ -440,13 +444,21 @@ object BookPrep {
     fun readable(index: Index): Boolean {
         if (!index.file.isFile || index.file.length() == 0L || index.starts.size < 2) return false
         val r = Reader(index)
+        val t0 = android.os.SystemClock.elapsedRealtime()
         return try {
             val last = index.starts.size - 2
             listOf(0, last).distinct().all { i ->
                 val want = index.starts[i + 1] - index.starts[i]
                 val got = (r.phrase(i) ?: return@all false).sumOf { it.second.size.toLong() } / 2
                 got >= want - maxOf(want / 20, 1024L)
-            }.also { if (!it) Log.w(TAG, "not readable whole: ${index.file.name}") }
+            }.let { whole ->
+                // 2.12: and quickly: a file this phone reaches the end of only slowly (cannot seek in it)
+                // would be silence for seconds at every jump in the chapter
+                val ms = android.os.SystemClock.elapsedRealtime() - t0
+                if (!whole) Log.w(TAG, "not readable whole: ${index.file.name}")
+                if (ms > 5_000) Log.w(TAG, "read too slowly: ${index.file.name}, $ms ms")
+                whole && ms <= 5_000
+            }
         } catch (e: Exception) { false } finally { r.close() }
     }
 
@@ -472,7 +484,7 @@ object BookPrep {
      * [phrase] returns the phrase's sentences as PCM 16-bit, each with where it starts in the phrase
      * text (for the highlight); null if the file cannot be read (then the phrase is voiced live).
      */
-    class Reader(private val index: Index) {
+    class Reader(private val index: Index, private val log: ((String) -> Unit)? = null) {
         private var ex: MediaExtractor? = null
         private var codec: MediaCodec? = null
         private var wav: RandomAccessFile? = null
@@ -491,18 +503,35 @@ object BookPrep {
                 pos = sample
                 return
             }
+            val t0 = android.os.SystemClock.elapsedRealtime()
             val e = MediaExtractor().also { it.setDataSource(index.file.path) }
             e.selectTrack(0)
-            e.seekTo(sample * 1_000_000L / index.rate, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            val wantUs = sample * 1_000_000L / index.rate
+            e.seekTo(wantUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            val landedUs = e.sampleTime
             val fmt = e.getTrackFormat(0)
-            setOutRate(if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) else index.rate)
+            val fileRate = if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) else index.rate
+            setOutRate(fileRate)
             val c = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
             c.configure(fmt, null, null, 0); c.start()
             ex = e; codec = c
             pos = -1L
+            firstPts = -1L
             // decode up to [sample]: what lies before it is dropped
             skipTo(sample)
+            // 2.12: the journal sees how a compressed chapter is opened: where the seek landed, the codec,
+            // what it gives, how long it took (Opus on a Huawei gave silence and nothing told why)
+            val ms = android.os.SystemClock.elapsedRealtime() - t0
+            if (log != null && (opens++ < 2 || ms > 700)) {
+                val of = try { c.outputFormat } catch (_: Exception) { null }
+                fun k(f: MediaFormat?, key: String) = try { if (f != null && f.containsKey(key)) f.getInteger(key).toString() else "-" } catch (_: Exception) { "?" }
+                log.invoke("file ${index.file.name}: ${fmt.getString(MediaFormat.KEY_MIME)} ${fileRate} Hz ch ${k(fmt, MediaFormat.KEY_CHANNEL_COUNT)}, " +
+                    "codec ${try { c.name } catch (_: Exception) { "?" }}, out ${k(of, MediaFormat.KEY_SAMPLE_RATE)} Hz ch ${k(of, MediaFormat.KEY_CHANNEL_COUNT)} pcm ${k(of, "pcm-encoding")}; " +
+                    "seek ${wantUs / 1000} ms → ${landedUs / 1000} ms, first out ${firstPts / 1000} ms, at ${pos} of ${sample}, $ms ms")
+            }
         }
+        private var opens = 0
+        private var firstPts = -1L
 
         private fun setOutRate(r: Int) {
             resampler = if (r > 0 && r != index.rate) PcmResampler(r, index.rate) else null
@@ -535,7 +564,7 @@ object BookPrep {
                 }
                 if (o >= 0) {
                     val out = c.getOutputBuffer(o)!!
-                    if (pos < 0) pos = info.presentationTimeUs * index.rate / 1_000_000L
+                    if (pos < 0) { pos = info.presentationTimeUs * index.rate / 1_000_000L; firstPts = info.presentationTimeUs }
                     val bytes = ByteArray(info.size)
                     out.position(info.offset); out.get(bytes)
                     c.releaseOutputBuffer(o, false)
@@ -551,6 +580,9 @@ object BookPrep {
         private fun skipTo(sample: Long) {
             while (true) {
                 if (pos >= 0 && pos + pending.size() / 2 > sample) break
+                // 2.12: what lies wholly before [sample] is dropped as it comes (a seek that landed far
+                // before — or at the start — kept minutes of sound in memory: tens of MB, long silence)
+                if (pos >= 0 && pending.size() > (1 shl 20)) { pos += pending.size() / 2; pending.reset() }
                 if (!decodeMore()) break
             }
             if (pos >= 0 && pos < sample) {
