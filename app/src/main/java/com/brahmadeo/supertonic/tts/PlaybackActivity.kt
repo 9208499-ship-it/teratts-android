@@ -57,6 +57,7 @@ class PlaybackActivity : ComponentActivity() {
 
     /** 2.00: back to the phrase where the sleep timer was set (another chapter of this book — it is opened). */
     private fun goToSleepMark() {
+        endPeek(show = true)
         val m = com.brahmadeo.supertonic.tts.utils.SleepTimer.markPlace(this) ?: return
         val session = com.brahmadeo.supertonic.tts.utils.BookSession
         if (currentText.trim().take(160) == m.prefix) {
@@ -108,6 +109,7 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     private fun openSearch() {
+        endPeek(show = true)
         com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this, currentText)
         if (com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this) == null) {
             Toast.makeText(this, getString(R.string.search_no_book), Toast.LENGTH_SHORT).show(); return
@@ -117,6 +119,7 @@ class PlaybackActivity : ComponentActivity() {
 
     /** A chapter shown at a found place ([offset] in its text): that phrase lit, read from it if it was reading. */
     private fun openChapterAt(raw: String, offset: Int) {
+        peekState.value = null
         val wasPlaying = isPlayingState.value
         val t = raw.trim()
         val prepared = if (currentLang.lowercase().startsWith("ko") || t.endsWith(" .")) t else "$t ."
@@ -156,12 +159,14 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     private fun openToc() {
+        endPeek(show = true)
         val path = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this) ?: return
         tocLauncher.launch(Intent(this, EbookOutlineActivity::class.java).putExtra(EbookOutlineActivity.EXTRA_URI, path))
     }
 
     /** Show [raw] (a chapter of the book) in the player; keep reading if it was reading. */
-    private fun openChapter(raw: String, atPlace: Boolean, pick: ((String, List<String>) -> Int)? = null) {
+    private fun openChapter(raw: String, atPlace: Boolean, pick: ((String, List<String>) -> Int)? = null, play: Boolean? = null) {
+        peekState.value = null
         val wasPlaying = isPlayingState.value
         val t = raw.trim()
         val prepared = if (currentLang.lowercase().startsWith("ko") || t.endsWith(" .")) t else "$t ."
@@ -177,8 +182,61 @@ class PlaybackActivity : ComponentActivity() {
             PlaybackService.resumeIndex(this, prepared, sentencesState.value, currentSpeed) ?: 0
         } else 0
         jumpSeq.intValue++
-        if (wasPlaying || atPlace || pick != null) playFromIndex(currentIndexState.intValue)
+        if (play ?: (wasPlaying || atPlace || pick != null)) playFromIndex(currentIndexState.intValue)
         else try { if (playbackService?.isServiceActive == true) playbackService?.stop() } catch (_: Exception) {}
+    }
+
+    // ---- 2.17: another chapter looked at by eye while the voice reads its own (as Voice Dream: the place on
+    // the screen and the voice's place are apart; «К голосу» brings the screen back, «Читать отсюда» moves
+    // the voice there). The book's session stays with the voice, so it goes on to its own next chapter.
+    class Peek(val voiceText: String, val shown: Int)
+    private val peekState = mutableStateOf<Peek?>(null)
+    private var voiceIndex = 0
+    private var voiceFraction = -1f
+
+    private fun voiceAlive() = isPlayingState.value || isServiceActiveState.value ||
+        (try { playbackService?.isServiceActive == true } catch (_: Exception) { false })
+
+    /** Past the last page (or ‹ › while looking): the next / previous chapter, to look at only. */
+    private fun peekStep(dir: Int) {
+        val bs = com.brahmadeo.supertonic.tts.utils.BookSession
+        val p = peekState.value
+        if (p == null && !voiceAlive()) { stepChapter(dir); return }
+        val from = p?.shown ?: bs.currentIndex(this)
+        uiScope.launch {
+            val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try { bs.peekChapter(this@PlaybackActivity, from, dir) } catch (e: Exception) { null }
+            }
+            if (got == null) { Toast.makeText(this@PlaybackActivity, getString(R.string.player_no_chapter), Toast.LENGTH_SHORT).show(); return@launch }
+            val t = got.second.trim()
+            val prepared = if (currentLang.lowercase().startsWith("ko") || t.endsWith(" .")) t else "$t ."
+            val cur = peekState.value
+            val voiceText = cur?.voiceText ?: currentText
+            if (cur == null) { voiceIndex = currentIndexState.intValue.coerceAtLeast(0) }
+            if (prepared == voiceText) { endPeek(show = true); return@launch }
+            peekState.value = Peek(voiceText, got.first)
+            currentText = prepared
+            setupList(prepared, adopt = false)
+            currentIndexState.intValue = if (dir < 0) (sentencesState.value.size - 1).coerceAtLeast(0) else 0
+        }
+    }
+
+    /** «К голосу»: the voice's chapter on the screen again, at the phrase heard ([show] false: only forgotten). */
+    private fun endPeek(show: Boolean) {
+        val p = peekState.value ?: return
+        peekState.value = null
+        if (!show) return
+        currentText = p.voiceText
+        setupList(p.voiceText)
+        currentIndexState.intValue = voiceIndex
+        spokenFractionState.floatValue = voiceFraction
+        jumpSeq.intValue++
+    }
+
+    /** «Читать отсюда» in a chapter looked at: it becomes the book's chapter and the voice reads from [i]. */
+    private fun readHere(i: Int) {
+        currentIndexState.intValue = i
+        playFromIndex(i)
     }
 
     /** The chapter before ([dir] = -1) or after (+1) the one on screen. */
@@ -239,6 +297,9 @@ class PlaybackActivity : ComponentActivity() {
                 if (isExportingState.value) {
                     exportCurrentState.intValue = current
                     exportTotalState.intValue = total
+                } else if (peekState.value != null) {
+                    voiceIndex = current
+                    updateIndexState(current)
                 } else {
                     currentIndexState.intValue = current
                     updateIndexState(current)
@@ -253,11 +314,15 @@ class PlaybackActivity : ComponentActivity() {
             runOnUiThread {
                 isPlayingState.value = false
                 isServiceActiveState.value = false
+                // the voice stopped while another chapter was looked at: the screen's chapter is the book's now
+                if (peekState.value != null) { peekState.value = null; com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this@PlaybackActivity, currentText) }
             }
         }
 
         override fun onSpokenPosition(index: Int, fraction: Float) {
             runOnUiThread {
+                voiceIndex = index; voiceFraction = fraction
+                if (peekState.value != null) return@runOnUiThread
                 if (index != currentIndexState.intValue) currentIndexState.intValue = index
                 spokenFractionState.floatValue = fraction
             }
@@ -267,6 +332,14 @@ class PlaybackActivity : ComponentActivity() {
             // the next chapter started by itself: show its text
             runOnUiThread {
                 val newText = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("last_text", "") ?: ""
+                val p = peekState.value
+                if (p != null && newText.isNotEmpty()) {
+                    voiceIndex = 0
+                    // the voice came to the chapter being looked at: they are together again
+                    if (newText == currentText) { peekState.value = null; currentIndexState.intValue = 0; jumpSeq.intValue++ }
+                    else if (newText != p.voiceText) peekState.value = Peek(newText, p.shown)
+                    return@runOnUiThread
+                }
                 if (newText.isNotEmpty() && newText != currentText) {
                     currentText = newText
                     textLoadedAt = System.currentTimeMillis()
@@ -392,7 +465,7 @@ class PlaybackActivity : ComponentActivity() {
                 var chapterIdx by remember { mutableStateOf(-1) }
                 LaunchedEffect(textState.value, isBookState.value) {
                     if (!isBookState.value) { bookLens = null; return@LaunchedEffect }
-                    chapterIdx = com.brahmadeo.supertonic.tts.utils.BookSession.currentIndex(this@PlaybackActivity)
+                    chapterIdx = peekState.value?.shown ?: com.brahmadeo.supertonic.tts.utils.BookSession.currentIndex(this@PlaybackActivity)
                     val path = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this@PlaybackActivity) ?: return@LaunchedEffect
                     bookLens = com.brahmadeo.supertonic.tts.utils.BookProgress.lengths(this@PlaybackActivity, path)
                 }
@@ -449,17 +522,23 @@ class PlaybackActivity : ComponentActivity() {
                         // reading, the phrase being heard is made again at the new one, so the change
                         // is heard at once; paused — the next "play" starts afresh at the new pace
                         if (changed) try {
+                            endPeek(show = true)
                             val i = currentIndexState.intValue
                             if (isPlayingState.value && i >= 0) playFromIndex(i)
                             else if (isServiceActiveState.value) restartOnPlay = true
                         } catch (_: Exception) { }
                     },
                     onSentenceLongClick = { i -> showSpeakerDialog(i) },
-                    currentFraction = if (isPlayingState.value) spokenFractionState.floatValue else -1f,
+                    currentFraction = if (isPlayingState.value && peekState.value == null) spokenFractionState.floatValue else -1f,
+                    peeking = peekState.value != null,
+                    onPageEnd = if (isBookState.value) ({ peekStep(1) }) else null,
+                    onToVoice = { endPeek(show = true) },
+                    onReadHere = { i -> readHere(i) },
                     onToc = if (isBookState.value) ({ openToc() }) else null,
-                    onPrevChapter = if (isBookState.value) ({ stepChapter(-1) }) else null,
-                    onCrossChapter = if (isBookState.value) ({ dir, pick -> stepChapter(dir, pick) }) else null,
-                    onNextChapter = if (isBookState.value) ({ stepChapter(1) }) else null,
+                    // ‹ ›: while another chapter is looked at — on looking; else the voice's chapter, as before
+                    onPrevChapter = if (isBookState.value) ({ if (peekState.value != null) peekStep(-1) else stepChapter(-1) }) else null,
+                    onCrossChapter = if (isBookState.value) ({ dir, pick -> endPeek(show = true); stepChapter(dir, pick) }) else null,
+                    onNextChapter = if (isBookState.value) ({ if (peekState.value != null) peekStep(1) else stepChapter(1) }) else null,
                     sleepLeft = sleepLeftState.value,
                     sleepMark = sleepMarkState.value,
                     onSleepMark = if (sleepHasMark.value) ({ goToSleepMark() }) else null,
@@ -490,16 +569,7 @@ class PlaybackActivity : ComponentActivity() {
                     val qList = remember(quotesTick.intValue, qBook) { com.brahmadeo.supertonic.tts.utils.Quotes.of(this@PlaybackActivity, qBook) }
                     com.brahmadeo.supertonic.tts.ui.QuotesDialog(
                         quotes = qList,
-                        onGo = { q ->
-                            val i = sentencesState.value.indexOfFirst { it.trim() == q.text }
-                            if (i >= 0) {
-                                quotesOpenState.value = false
-                                // listening: read on from the quote; reading by eye: just show it
-                                if (isServiceActiveState.value) playFromIndex(i)
-                                else { currentIndexState.intValue = i; jumpSeq.intValue++ }
-                            }
-                            else Toast.makeText(this@PlaybackActivity, getString(R.string.quote_other_chapter, q.chapter), Toast.LENGTH_SHORT).show()
-                        },
+                        onGo = { q -> openQuote(q) },
                         onShare = { q ->
                             try {
                                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -618,7 +688,13 @@ class PlaybackActivity : ComponentActivity() {
         val newer = prefs0.getLong("last_text_time", 0L) > textLoadedAt
         // only when the service really moved on (a newer text): a book just opened from the
         // library ("is_resume" + its own text) used to be replaced here by the old last_text
-        if (newer) {
+        val peek = peekState.value
+        if (newer && peek != null) {
+            // another chapter is looked at: the screen stays on it, only the voice's chapter is kept up to date
+            val newText = prefs0.getString("last_text", "") ?: ""
+            textLoadedAt = prefs0.getLong("last_text_time", 0L)
+            if (newText.isNotEmpty() && newText != peek.voiceText) peekState.value = Peek(newText, peek.shown)
+        } else if (newer) {
             val prefs = prefs0
             val newText = prefs.getString("last_text", "") ?: ""
             if (newText != currentText) {
@@ -643,7 +719,8 @@ class PlaybackActivity : ComponentActivity() {
                 playbackService?.setListener(playbackListenerStub)
                 val serviceIndex = playbackService?.getCurrentIndex() ?: -1
                 if (serviceIndex != -1) {
-                    currentIndexState.intValue = serviceIndex
+                    if (peekState.value != null) voiceIndex = serviceIndex
+                    else currentIndexState.intValue = serviceIndex
                 }
             } catch (e: RemoteException) {
                 e.printStackTrace()
@@ -651,12 +728,12 @@ class PlaybackActivity : ComponentActivity() {
         }
     }
 
-    private fun setupList(text: String) {
+    private fun setupList(text: String, adopt: Boolean = true) {
         val normalizer = TextNormalizer()
         val sentences = normalizer.splitIntoSentences(text, currentLang)
         textState.value = text
         // a chapter of the open book (seen before): contents and chapter arrows are offered
-        com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this, text)
+        if (adopt) com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this, text)
         isBookState.value = com.brahmadeo.supertonic.tts.utils.BookSession.scopeFor(this, text).isNotEmpty()
         sentencesState.value = sentences
     }
@@ -667,7 +744,7 @@ class PlaybackActivity : ComponentActivity() {
                 // a real pause: the sound stops at once and goes on from the same word
                 playbackService?.pause()
             } else if (isServiceActiveState.value) {
-                if (restartOnPlay) { restartOnPlay = false; playFromIndex(currentIndexState.intValue.coerceAtLeast(0)) }
+                if (restartOnPlay) { endPeek(show = true); restartOnPlay = false; playFromIndex(currentIndexState.intValue.coerceAtLeast(0)) }
                 else playbackService?.play()
             } else {
                 if (currentIndexState.intValue >= 0) {
@@ -775,17 +852,58 @@ class PlaybackActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * 2.17: a quote is a bookmark — it opens in its own chapter, also from another one (the chapter is kept
+     * with it; quotes kept before 2.17 are looked for in the book's chapters). Listening: the voice reads on
+     * from it; reading by eye: it is just shown.
+     */
+    private fun openQuote(q: com.brahmadeo.supertonic.tts.utils.Quotes.Quote) {
+        fun at(sentences: List<String>) = sentences.indexOfFirst { it.trim() == q.text }
+        val here = at(sentencesState.value)
+        if (here >= 0) {
+            quotesOpenState.value = false
+            endPeek(show = false)
+            if (isServiceActiveState.value) playFromIndex(here)
+            else { currentIndexState.intValue = here; jumpSeq.intValue++ }
+            return
+        }
+        uiScope.launch {
+            val bs = com.brahmadeo.supertonic.tts.utils.BookSession
+            val ch = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (q.ch >= 0) q.ch else {
+                    var found = -1
+                    try { bs.forEachChapter(this@PlaybackActivity) { i, _, text -> if (text.contains(q.text)) { found = i; false } else true } } catch (_: Exception) { }
+                    found
+                }
+            }
+            val text = if (ch < 0) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try { bs.chapterAt(this@PlaybackActivity, ch) } catch (e: Exception) { null }
+            }
+            if (text == null) {
+                Toast.makeText(this@PlaybackActivity, getString(R.string.quote_other_chapter, q.chapter), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            quotesOpenState.value = false
+            peekState.value = null
+            openChapter(text, atPlace = false, pick = { _, s -> at(s).coerceAtLeast(0) }, play = isServiceActiveState.value)
+        }
+    }
+
     /** ★: phrase [i] (the one being heard) to the book's quotes. */
     private fun addQuote(i: Int) {
         val s = sentencesState.value.getOrNull(i) ?: return
         val book = com.brahmadeo.supertonic.tts.utils.BookSession.scopeFor(this, currentText)
         val chapter = currentText.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }?.take(80) ?: ""
-        val added = com.brahmadeo.supertonic.tts.utils.Quotes.add(this, book, chapter, s)
+        val ch = if (com.brahmadeo.supertonic.tts.utils.BookSession.isCurrent(this, currentText))
+            com.brahmadeo.supertonic.tts.utils.BookSession.currentIndex(this) else -1
+        val added = com.brahmadeo.supertonic.tts.utils.Quotes.add(this, book, chapter, s, ch)
         Toast.makeText(this, getString(if (added) R.string.quote_added else R.string.quote_already), Toast.LENGTH_SHORT).show()
     }
 
     private fun playFromIndex(index: Int) {
         if (currentText.isEmpty()) return
+        // 2.17: the voice comes to the chapter looked at — it is the book's chapter now
+        if (peekState.value != null) { peekState.value = null; com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this, currentText) }
         restartOnPlay = false
         saveState()
         try {
@@ -848,7 +966,7 @@ class PlaybackActivity : ComponentActivity() {
 
     private fun saveState() {
         getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).edit {
-            putString("last_text", currentText)
+            putString("last_text", peekState.value?.voiceText ?: currentText)
                 .putString("last_voice_path", currentVoicePath)
                 .putFloat("last_speed", currentSpeed)
                 .putInt("last_steps", currentSteps)

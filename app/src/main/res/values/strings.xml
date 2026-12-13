@@ -199,7 +199,7 @@
     <string name="speaker_unknown">Unknown</string>
     <string name="speaker_narrator">Not a line (narrator reads it)</string>
     <string name="speaker_no_line">There is no direct speech in this phrase</string>
-    <string name="player_to_current">Back to the voice</string>
+    <string name="player_to_current">To the voice</string>
     <string name="player_nav_lock">Lock the jumps</string>
     <string name="player_lock_hint">Jumps locked: buttons and the slider ignore stray taps</string>
     <string name="player_nav_unlock">Unlock the jumps</string>

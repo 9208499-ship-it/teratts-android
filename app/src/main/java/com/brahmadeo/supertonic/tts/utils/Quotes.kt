@@ -10,7 +10,8 @@ import java.io.File
  * book, with the chapter they are from. One small JSON file in the app.
  */
 object Quotes {
-    class Quote(val book: String, val chapter: String, val text: String, val at: Long)
+    /** [ch]: the chapter's place in the book's reading order (2.17, a bookmark opens it from any chapter); -1 — not known. */
+    class Quote(val book: String, val chapter: String, val text: String, val at: Long, val ch: Int = -1)
 
     private fun file(c: Context) = File(c.filesDir, "quotes.json")
 
@@ -19,26 +20,26 @@ object Quotes {
         val a = JSONArray(file(c).takeIf { it.isFile }?.readText() ?: "[]")
         (0 until a.length()).mapTo(ArrayList()) { i ->
             val o = a.getJSONObject(i)
-            Quote(o.optString("b"), o.optString("c"), o.optString("t"), o.optLong("at"))
+            Quote(o.optString("b"), o.optString("c"), o.optString("t"), o.optLong("at"), o.optInt("ch", -1))
         }
     } catch (_: Exception) { ArrayList() }
 
     @Synchronized
     private fun save(c: Context, list: List<Quote>) {
         val a = JSONArray()
-        for (q in list) a.put(JSONObject().put("b", q.book).put("c", q.chapter).put("t", q.text).put("at", q.at))
+        for (q in list) a.put(JSONObject().put("b", q.book).put("c", q.chapter).put("t", q.text).put("at", q.at).put("ch", q.ch))
         val part = File(file(c).path + ".part")
         part.writeText(a.toString())
         if (!part.renameTo(file(c))) { part.copyTo(file(c), overwrite = true); part.delete() }
     }
 
     /** Keeps [text] (once: the same phrase of the same book is not kept twice). False if it was there. */
-    fun add(c: Context, book: String, chapter: String, text: String): Boolean {
+    fun add(c: Context, book: String, chapter: String, text: String, ch: Int = -1): Boolean {
         val t = text.trim()
         if (t.isEmpty()) return false
         val list = all(c)
         if (list.any { it.book == book && it.text == t }) return false
-        list.add(Quote(book, chapter.trim().take(80), t, System.currentTimeMillis()))
+        list.add(Quote(book, chapter.trim().take(80), t, System.currentTimeMillis(), ch))
         save(c, list)
         return true
     }

@@ -157,6 +157,32 @@ object BookSession {
         return null
     }
 
+    /**
+     * 2.17: the chapter before ([dir] = -1) or after (+1) chapter [from], with real text, to look at by eye
+     * while the voice reads its own: the session does NOT move (the voice goes on to its own next chapter);
+     * the chapter is only remembered, so that «Читать отсюда» can make it the session's later.
+     */
+    suspend fun peekChapter(context: Context, from: Int, dir: Int): Pair<Int, String>? {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val path = p.getString(KEY_PATH, null) ?: return null
+        if (from < 0) return null
+        val file = File(path)
+        if (!file.exists()) return null
+        val parser = EbookParser(context)
+        val publication = parser.openPublication(file).getOrNull() ?: return null
+        val order = publication.readingOrder
+        var i = from + dir
+        while (i in order.indices) {
+            val text = parser.extractText(publication, order[i]).getOrNull()?.trim()
+            if (text != null && text.length >= MIN_CHAPTER_CHARS) {
+                rememberChapter(context, prefixOf(text), i)
+                return i to text
+            }
+            i += dir
+        }
+        return null
+    }
+
     /** Chapter [i] (reading order) of the current book; the session moves to it. null if it has no text. */
     suspend fun chapterAt(context: Context, i: Int): String? {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

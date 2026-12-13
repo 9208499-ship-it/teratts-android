@@ -252,7 +252,13 @@ fun PlaybackScreen(
     // read by eye: the phrase at the top after scrolling / turning a page by hand (kept as the book's place)
     onEyePlace: (Int) -> Unit = {},
     // bumped when a place in this chapter is chosen (search, contents, a quote): the screen goes to it
-    jumpSeq: Int = 0
+    jumpSeq: Int = 0,
+    // 2.17: another chapter is looked at while the voice reads its own; past the last page (to look on);
+    // «К голосу» back to the voice's chapter; «Читать отсюда» — the voice moves to phrase i of the screen
+    peeking: Boolean = false,
+    onPageEnd: (() -> Unit)? = null,
+    onToVoice: () -> Unit = {},
+    onReadHere: (Int) -> Unit = {}
 ) {
     // ⚙ while reading: the sheet of the reading's settings
     var sheetOpen by remember { mutableStateOf(false) }
@@ -297,6 +303,10 @@ fun PlaybackScreen(
     var followVoice by remember(text) { mutableStateOf(true) }
     val dragged by listState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(dragged) { if (dragged) followVoice = false }
+    // looking at another chapter: the screen does not follow the voice (it is elsewhere)
+    LaunchedEffect(peeking, text) { if (peeking) followVoice = false }
+    // the phrase shaded as heard: none in a chapter only looked at
+    val heardIdx = if (peeking) -1 else currentIndex
     // read by eye: the phrase at the top after scrolling / turning by hand — the place shown (%, the
     // line, ★) follows it, not the voice's place; and where the pages stand (kept through a rotation)
     var eyeAt by remember(text) { mutableStateOf<Int?>(null) }
@@ -608,11 +618,13 @@ fun PlaybackScreen(
         ) {
             if (paged && book != null) {
                 PagedBookView(
-                    book = book, sentences = sentences, index = index,
+                    book = book, sentences = sentences, index = if (peeking) -1 else index,
                     fraction = currentFraction,
                     heardAt = if (pageAnchor >= 0) pageAnchor else heardWord ?: heard?.first ?: book.ranges.getOrNull(index)?.first ?: -1,
                     speaking = speaking, followVoice = followVoice, onFollow = { followVoice = it },
-                    toCurrent = true,
+                    toCurrent = true, peeking = peeking,
+                    onToVoice = { if (peeking) onToVoice() else followVoice = true },
+                    onReadHere = { i -> if (peeking) onReadHere(i) else playFrom(i) },
                     anim = pageAnim, pageStyle = pageStyle,
                     // not reading: only the line of the place under the text (the bars, when shown, lie over
                     // the page); reading: the panel's height (the largest seen, so the pages are not cut anew
@@ -624,7 +636,7 @@ fun PlaybackScreen(
                     onBlankTap = { if (speaking) barsHidden = !barsHidden else chrome = !chrome },
                     footer = if (!speaking && !chrome) placeLabel else null,
                     onTap = { i -> tapText(i) }, onLongPress = { i -> longFor = i }, onWord = onWordDoubleTap,
-                    onNextChapter = onNextChapter,
+                    onNextChapter = onPageEnd ?: onNextChapter,
                     register = { t, j -> pagedTop = t; pagedJump = j },
                     onPageShown = eyePlace,
                     modifier = Modifier.fillMaxSize()
@@ -652,7 +664,7 @@ fun PlaybackScreen(
                             items(book.paragraphs.size) { p ->
                                 BookParagraph(
                                     book = book, p = p, sentences = sentences,
-                                    current = if (p in curParas) index else -1,
+                                    current = if (p in curParas && heardIdx >= 0) index else -1,
                                     mark = sleepMark,
                                     fraction = if (p in curParas) currentFraction else -1f,
                                     onLayout = { layouts[p] = it },
@@ -662,7 +674,9 @@ fun PlaybackScreen(
                                 )
                             }
                         }
-                        ToCurrentButton(!followVoice && speaking, listState.isScrollInProgress) { followVoice = true }
+                        AwayButtons(!followVoice && speaking, listState.isScrollInProgress, stay = peeking,
+                            onToVoice = { if (peeking) onToVoice() else followVoice = true },
+                            onReadHere = { val i = topVisibleChunk(); if (peeking) onReadHere(i) else playFrom(i) })
                     } else if (showList) {
                         LazyColumn(
                             state = listState,
@@ -671,13 +685,15 @@ fun PlaybackScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             itemsIndexed(sentences) { i, sentence ->
-                                SentenceItem(text = sentence, isActive = i == currentIndex, sleepMark = i == sleepMark,
+                                SentenceItem(text = sentence, isActive = i == heardIdx, sleepMark = i == sleepMark,
                                     spokenFraction = if (i == currentIndex) currentFraction else -1f, onClick = {
                                     tapText(i)
                                 }, onLongClick = { longFor = i })
                             }
                         }
-                        ToCurrentButton(!followVoice && speaking, listState.isScrollInProgress) { followVoice = true }
+                        AwayButtons(!followVoice && speaking, listState.isScrollInProgress, stay = peeking,
+                            onToVoice = { if (peeking) onToVoice() else followVoice = true },
+                            onReadHere = { val i = topVisibleChunk(); if (peeking) onReadHere(i) else playFrom(i) })
                     } else {
                         KaraokeText(sentences, index, onClick = { if (speaking) { if (navLocked) barsHidden = !barsHidden else showList = true } else chrome = !chrome },
                             onLongClick = { longFor = index }, fraction = currentFraction)
@@ -796,8 +812,9 @@ fun PlaybackScreen(
                                     )
                                     FilledIconButton(
                                         onClick = {
-                                            if (!isPlaying && showList && !followVoice && n > 0) {
-                                                // scrolled by hand: start from the top phrase on screen
+                                            // 2.17: a pause goes on where it stopped (another place: «Читать отсюда»);
+                                            // stopped, read by eye and scrolled: from the top phrase on screen
+                                            if (!isServiceActive && !isPlaying && showList && !followVoice && n > 0) {
                                                 playFrom(topVisibleChunk())
                                             } else onPlayPauseClick()
                                         },
@@ -944,17 +961,20 @@ private class BookPageOut(val frags: List<PageFrag>, val start: Int)
  * a few seconds of no scrolling (it covered the text: pallado, 4PDA) — back on the next scroll.
  */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.ToCurrentButton(show: Boolean, scrolling: Boolean, onClick: () -> Unit) {
+private fun androidx.compose.foundation.layout.BoxScope.AwayButtons(
+    show: Boolean, scrolling: Boolean, stay: Boolean = false, onToVoice: () -> Unit, onReadHere: () -> Unit
+) {
     var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(show, scrolling) {
+    LaunchedEffect(show, scrolling, stay) {
         visible = show
-        if (show && !scrolling) { kotlinx.coroutines.delay(5000); visible = false }
+        if (show && !scrolling && !stay) { kotlinx.coroutines.delay(5000); visible = false }
     }
     if (visible) {
-        ExtendedFloatingActionButton(
-            onClick = onClick,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
-        ) { Text(stringResource(AppR.string.player_to_current)) }
+        // 2.17 (as Voice Dream): the screen apart from the voice — back to it, or the voice comes here
+        Row(modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.FilledTonalButton(onClick = onReadHere) { Text(stringResource(AppR.string.player_read_here)) }
+            ExtendedFloatingActionButton(onClick = onToVoice) { Text(stringResource(AppR.string.player_to_current)) }
+        }
     }
 }
 
@@ -1027,6 +1047,9 @@ private fun PagedBookView(
     onAnchor: (Int) -> Unit = {},
     onBlankTap: () -> Unit = {},
     toCurrent: Boolean = true,      // «К текущему месту» may be shown (not while the jumps are locked)
+    peeking: Boolean = false,
+    onToVoice: () -> Unit = { onFollow(true) },
+    onReadHere: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val dens = LocalDensity.current
@@ -1183,11 +1206,13 @@ private fun PagedBookView(
                         }
                     }
                 }
-                if (!followVoice && speaking && toCurrent) {
-                    ExtendedFloatingActionButton(
-                        onClick = { onFollow(true) },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                    ) { Text(stringResource(AppR.string.player_to_current)) }
+                if ((!followVoice || peeking) && speaking && toCurrent) {
+                    Row(modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.FilledTonalButton(onClick = {
+                            onReadHere(book.chunkAt(starts[pager.currentPage.coerceIn(0, pages.size - 1)]))
+                        }) { Text(stringResource(AppR.string.player_read_here)) }
+                        ExtendedFloatingActionButton(onClick = onToVoice) { Text(stringResource(AppR.string.player_to_current)) }
+                    }
                 }
                 // under the text: the page of the chapter and the place in the book (the panel covers it)
                 if (footer != null) {

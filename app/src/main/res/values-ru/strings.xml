@@ -210,7 +210,7 @@
     <string name="speaker_unknown">Неизвестный</string>
     <string name="speaker_narrator">Это не реплика (читает рассказчик)</string>
     <string name="speaker_no_line">В этой фразе нет прямой речи</string>
-    <string name="player_to_current">К текущему месту</string>
+    <string name="player_to_current">К голосу</string>
     <string name="player_nav_lock">Заблокировать переходы</string>
     <string name="player_lock_hint">Переходы закрыты: кнопки и ползунок не сработают от случайного касания</string>
     <string name="player_nav_unlock">Разблокировать переходы</string>

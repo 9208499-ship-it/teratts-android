@@ -227,7 +227,9 @@ internal object BookFont {
      */
     fun sidePad(widthDp: Float, fontScale: Float): Float {
         val line = LINE_EM * size.floatValue * fontScale
-        return maxOf(margin.floatValue, (widthDp - line) / 2f)
+        // 2.17: the margin chosen, at most ~15% of the width each side (on a narrow phone the largest left a
+        // quarter of the screen to the text)
+        return maxOf(minOf(margin.floatValue, widthDp * 0.15f), (widthDp - line) / 2f)
     }
     private const val LINE_EM = 34f
 
