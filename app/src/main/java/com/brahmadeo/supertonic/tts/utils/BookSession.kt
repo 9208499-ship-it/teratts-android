@@ -44,6 +44,19 @@ object BookSession {
         log(context, "start: chapter $index of $path, ${chapterText.length} chars, begins «${chapterText.trim().take(40)}»")
     }
 
+    /**
+     * 2.23: the chapter looked at ([index], reading order, of the same book) becomes the book's — «Читать отсюда»:
+     * the voice then goes on to the chapter after IT, even if it was never opened from the contents (adopt knew
+     * only chapters seen before, and such a chapter's end stopped the reading).
+     */
+    fun moveTo(context: Context, index: Int, chapterText: String) {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (index < 0 || p.getString(KEY_PATH, null) == null) return
+        p.edit().putInt(KEY_INDEX, index).putString(KEY_PREFIX, prefixOf(chapterText)).apply()
+        rememberChapter(context, prefixOf(chapterText), index)
+        log(context, "read from here: chapter $index")
+    }
+
     /** 2.19: where the session stands (book, chapter, its beginning), to be put back after the contents moved it. */
     fun mark(context: Context): Triple<String?, Int, String?> {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

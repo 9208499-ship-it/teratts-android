@@ -781,8 +781,9 @@ fun PlaybackScreen(
                                         seeking?.let { v ->
                                             if (n > 1) {
                                                 val i = Math.round(v * (n - 1))
-                                                // reading: go on from there; not: just show that place
-                                                if (speaking) playFrom(i) else {
+                                                // reading: go on from there; not (or another chapter looked at, 2.23:
+                                                // the voice moves only by «Читать отсюда»): just show that place
+                                                if (speaking && !peeking) playFrom(i) else {
                                                     followVoice = false
                                                     eyePlace(i)
                                                     val jump = pagedJump

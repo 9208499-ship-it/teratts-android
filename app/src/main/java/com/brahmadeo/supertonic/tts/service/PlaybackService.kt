@@ -933,19 +933,22 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 if (roleLive && bookScope.isNotEmpty() && com.brahmadeo.supertonic.tts.utils.RoleLlm.enabled(this@PlaybackService) &&
                     !com.brahmadeo.supertonic.tts.utils.RoleLlm.ready(this@PlaybackService, bookScope, text) &&
                     llmFirstTried.add(bookScope + "|" + com.brahmadeo.supertonic.tts.utils.BookPrep.textKey(text))) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { roleLlmAsk(text, bookScope, 30_000) }
+                    // (asked in the background: its answer is kept even if it comes after the half minute)
+                    val ask = serviceScope.async(Dispatchers.IO) { roleLlmAsk(text, bookScope, 180_000) }
+                    kotlinx.coroutines.withTimeoutOrNull(30_000) { ask.await() }
                 }
                 // the plan made ahead only if the model has read no more of the chapter since (1.56: every start of
                 // such a chapter took that plan — made by the rules alone — though the model had worked it out)
                 val earlyPlan = early?.plan?.takeIf { (early.modelReady || !com.brahmadeo.supertonic.tts.utils.RoleModel.ready(this@PlaybackService, bookScope, text)) &&
-                    (early.llmReady || !com.brahmadeo.supertonic.tts.utils.RoleLlm.ready(this@PlaybackService, bookScope, text)) }
+                    early.llmStamp == com.brahmadeo.supertonic.tts.utils.RoleLlm.stamp(this@PlaybackService, bookScope, text) }
                 val rolePlanReady = com.brahmadeo.supertonic.tts.utils.RoleModel.ready(this@PlaybackService, bookScope, text)
+                val llmPlanStamp = if (earlyPlan != null) early.llmStamp else com.brahmadeo.supertonic.tts.utils.RoleLlm.stamp(this@PlaybackService, bookScope, text)
                 var plan = earlyPlan ?: voicePlan(text, sentences, stylePath,
                     com.brahmadeo.supertonic.tts.utils.BookSession.scopeFor(this@PlaybackService, text))
                 roleFresh = null
                 roleModelAhead(text, sentences, lang, stylePath, roleFrom, roleLive,
                     if (earlyPlan != null) early.modelReady else rolePlanReady)
-                if (roleLive) roleLlmAhead(text, sentences, lang, stylePath)
+                if (roleLive) roleLlmAhead(text, sentences, lang, stylePath, llmPlanStamp)
                 // a chapter made beforehand (BookPrep): played from its file — no neural network, no stalls
                 val prepBook = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this@PlaybackService)
                     ?.takeIf { bookScope.isNotEmpty() }
@@ -1391,8 +1394,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         @Volatile var plan: VoicePlan? = null
         /** The role model had this chapter worked out when [plan] was made. */
         @Volatile var modelReady = false
-        /** 2.21: the language model's answer for this chapter was there when [plan] was made. */
-        @Volatile var llmReady = false
+        /** 2.21: how many of this chapter's lines had the language model's answer when [plan] was made. */
+        @Volatile var llmStamp = 0
         val pcm = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<ByteArray?>>()
         @Volatile var stop = false
     }
@@ -1428,7 +1431,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         // (the role model has read this chapter while the last one was read — roleModelAhead; begun here,
         // five seconds before the chapter starts, it was never in time and only held this work up, 1.50–1.53)
         a.modelReady = com.brahmadeo.supertonic.tts.utils.RoleModel.ready(this, File(path).name, text)
-        a.llmReady = com.brahmadeo.supertonic.tts.utils.RoleLlm.ready(this, File(path).name, text)
+        a.llmStamp = com.brahmadeo.supertonic.tts.utils.RoleLlm.stamp(this, File(path).name, text)
         a.plan = voicePlan(text, sentences, stylePath, File(path).name)
         if (aheadEpoch != epoch) return
         // made known only with its plan: a chapter begun while it was being worked out found it without one,
@@ -1564,7 +1567,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
      * 2.21: the language model (the owner's option) is asked about this chapter, if its first start could not
      * wait for the answer (the plan is then made anew with it), and about the next chapter — while this one is read.
      */
-    private fun roleLlmAhead(cur: String, sentences: List<String>, lang: String, stylePath: String) {
+    private fun roleLlmAhead(cur: String, sentences: List<String>, lang: String, stylePath: String, planStamp: Int) {
         if (!com.brahmadeo.supertonic.tts.utils.RoleLlm.enabled(this)) return
         val mark = Any()
         llmAheadMark = mark
@@ -1577,12 +1580,14 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 if (gone() || !bs.isCurrent(this@PlaybackService, cur)) return@launch
                 val path = bs.currentPath(this@PlaybackService) ?: return@launch
                 val scope = File(path).name
-                if (!llm.ready(this@PlaybackService, scope, cur)) {
-                    roleLlmAsk(cur, scope, 180_000)
-                    if (gone()) return@launch
-                    if (llm.ready(this@PlaybackService, scope, cur) && bs.isCurrent(this@PlaybackService, cur))
-                        roleFresh = RoleFresh(cur, voicePlan(cur, sentences, stylePath, scope))
-                }
+                // the first start's question still on its way: waited for (three minutes at most)
+                var w = 0
+                while (llm.busy(scope, cur) && w++ < 60 && !gone()) delay(3_000)
+                if (!llm.ready(this@PlaybackService, scope, cur) && !gone()) roleLlmAsk(cur, scope, 180_000)
+                if (gone()) return@launch
+                // answers came since the plan was made: it is made anew, taken at the next phrase
+                if (llm.stamp(this@PlaybackService, scope, cur) != planStamp)
+                    if (bs.isCurrent(this@PlaybackService, cur)) roleFresh = RoleFresh(cur, voicePlan(cur, sentences, stylePath, scope))
                 val next = bs.peekNextChapter(this@PlaybackService) ?: return@launch
                 val text = if (lang.lowercase().startsWith("ko") || next.endsWith(" .")) next else "$next ."
                 if (gone() || llm.ready(this@PlaybackService, scope, text)) return@launch

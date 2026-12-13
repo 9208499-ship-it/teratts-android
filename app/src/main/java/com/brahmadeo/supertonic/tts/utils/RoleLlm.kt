@@ -33,26 +33,43 @@ object RoleLlm {
     private fun cacheFile(c: Context, scope: String, text: String) =
         File(c.filesDir, "role_llm_cache/" + Integer.toHexString(scope.hashCode()) + "/" + VERSION + "_" + BookPrep.textKey(text) + ".json")
 
-    fun ready(c: Context, scope: String, text: String) = scope.isNotEmpty() && cacheFile(c, scope, text).isFile
+    /** Asked this many times, a chapter's lines the model still left out are not asked again. */
+    private const val TRIES = 3
+
+    private fun kept(c: Context, scope: String, text: String): JSONObject? = try {
+        val f = cacheFile(c, scope, text)
+        if (scope.isEmpty() || !f.isFile) null else JSONObject(f.readText())
+    } catch (_: Exception) { null }
+
+    /**
+     * Nothing more to ask about the chapter: every line answered, or asked [TRIES] times (2.23: an empty or
+     * partial answer was kept as the whole one, and the lines it left out were never asked again).
+     */
+    fun ready(c: Context, scope: String, text: String): Boolean {
+        val o = kept(c, scope, text) ?: return false
+        return (o.optJSONArray("miss")?.length() ?: 0) == 0 || o.optInt("tries", 1) >= TRIES
+    }
+
+    /** How many lines have the model's answer (0 — none yet): a plan made with fewer is made anew. */
+    fun stamp(c: Context, scope: String, text: String): Int = kept(c, scope, text)?.optJSONObject("a")?.length() ?: 0
 
     /** The kept answer: the start of a line's first speech → (speaker, 'м'/'ж'/""); "" — no one (the author). */
     fun answers(c: Context, scope: String, text: String): Map<Int, Pair<String, String>>? = try {
-        val f = cacheFile(c, scope, text)
-        if (!f.isFile) null else {
-            val o = JSONObject(f.readText()).getJSONObject("a")
-            o.keys().asSequence().associate { k ->
-                val a = o.getJSONArray(k)
-                k.toInt() to (a.optString(0, "") to a.optString(1, ""))
-            }
+        val o = kept(c, scope, text)?.getJSONObject("a")
+        if (o == null || o.length() == 0) null else o.keys().asSequence().associate { k ->
+            val a = o.getJSONArray(k)
+            k.toInt() to (a.optString(0, "") to a.optString(1, ""))
         }
     } catch (_: Exception) { null }
+
+    fun busy(scope: String, text: String) = busy.contains(scope + "|" + BookPrep.textKey(text))
 
     private val busy = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /**
-     * Asks the model about the chapter's lines (once; kept). [lines]: the rules' lines; [names]: the book's
-     * characters, offered to the model so that it names them as the book does. Blocks for up to [timeoutMs].
-     * True if an answer is there now.
+     * Asks the model about the chapter's lines (kept; the lines an earlier answer left out are asked again,
+     * up to [TRIES] times). [lines]: the rules' lines; [names]: the book's characters, offered to the model so
+     * that it names them as the book does. Blocks for up to [timeoutMs]. True if every line is answered now.
      */
     fun fetch(c: Context, scope: String, text: String, lines: List<RoleWindows.Line>, names: Collection<String>,
               timeoutMs: Int = 120_000): Boolean {
@@ -63,10 +80,16 @@ object RoleLlm {
         val id = scope + "|" + BookPrep.textKey(text)
         if (!busy.add(id)) return false
         val t0 = System.currentTimeMillis()
+        val old = kept(c, scope, text)
+        val out = old?.optJSONObject("a") ?: JSONObject()
+        val tries = (old?.optInt("tries", 1) ?: 0) + 1
+        // only the lines not answered yet are marked (by their number among all the chapter's lines)
+        val ask = starts.withIndex().filter { !out.has(it.value.toString()) }
         try {
-            val sb = StringBuilder(text.length + starts.size * 8)
+            if (ask.isEmpty()) return true
+            val sb = StringBuilder(text.length + ask.size * 8)
             var at = 0
-            starts.forEachIndexed { i, s -> sb.append(text, at, s).append('⟦').append(i).append('⟧'); at = s }
+            for ((i, s) in ask) { sb.append(text, at, s).append('⟦').append(i).append('⟧'); at = s }
             sb.append(text, at, text.length)
             val prompt = "Ниже глава книги. Перед каждой репликой персонажа стоит метка ⟦номер⟧.\n" +
                 "Определи, кто произносит каждую помеченную реплику. Учитывай авторские слова («сказал он»), обращения, " +
@@ -99,11 +122,12 @@ object RoleLlm {
             }
             val content = JSONObject(resp).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
             val a = content.indexOf('{'); val b = content.lastIndexOf('}')
-            if (a < 0 || b <= a) { BookSession.log(c, "роли (языковая модель): ответ не разобран"); return false }
+            if (a < 0 || b <= a) { keep(c, scope, text, out, starts, tries); BookSession.log(c, "роли (языковая модель): ответ не разобран"); return false }
             val ans = JSONObject(content.substring(a, b + 1))
-            val out = JSONObject()
+            val asked = ask.map { it.index }.toSet()
             for (k in ans.keys()) {
-                val i = k.trim().toIntOrNull() ?: continue
+                val i = k.trim().trim('⟦', '⟧').toIntOrNull() ?: continue
+                if (i !in asked) continue
                 val s = starts.getOrNull(i) ?: continue
                 val v = ans.get(k)
                 val (name, sex) = when (v) {
@@ -113,14 +137,10 @@ object RoleLlm {
                 val n = name.trim().let { if (it == "—" || it == "-" || it == "–") "" else it }
                 out.put(s.toString(), org.json.JSONArray().put(n).put(sex.trim().lowercase()))
             }
-            val f = cacheFile(c, scope, text)
-            f.parentFile?.mkdirs()
-            val part = File(f.path + ".part")
-            part.writeText(JSONObject().put("model", model(c)).put("a", out).toString())
-            if (!part.renameTo(f)) { part.delete(); return false }
+            val miss = keep(c, scope, text, out, starts, tries)
             BookSession.log(c, "роли (языковая модель): глава разобрана — реплик ${out.length()} из ${starts.size} за " +
-                "${(System.currentTimeMillis() - t0) / 1000} с")
-            return true
+                "${(System.currentTimeMillis() - t0) / 1000} с" + (if (miss > 0) ", без ответа $miss (попытка $tries из $TRIES)" else ""))
+            return miss == 0
         } catch (t: Throwable) {
             Log.w(TAG, "failed: ${t.message}")
             BookSession.log(c, "роли (языковая модель): не получилось — ${t.message ?: t.javaClass.simpleName}")
@@ -128,6 +148,18 @@ object RoleLlm {
         } finally {
             busy.remove(id)
         }
+    }
+
+    /** The answers so far kept, with the lines still left out and the times asked; → how many are left out. */
+    private fun keep(c: Context, scope: String, text: String, out: JSONObject, starts: List<Int>, tries: Int): Int {
+        val miss = org.json.JSONArray()
+        for (s in starts) if (!out.has(s.toString())) miss.put(s)
+        val f = cacheFile(c, scope, text)
+        f.parentFile?.mkdirs()
+        val part = File(f.path + ".part")
+        part.writeText(JSONObject().put("model", model(c)).put("a", out).put("miss", miss).put("tries", tries).toString())
+        if (!part.renameTo(f)) part.delete()
+        return miss.length()
     }
 
     /**

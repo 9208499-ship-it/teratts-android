@@ -972,7 +972,13 @@ class PlaybackActivity : ComponentActivity() {
     private fun playFromIndex(index: Int) {
         if (currentText.isEmpty()) return
         // 2.17: the voice comes to the chapter looked at — it is the book's chapter now
-        if (peekState.value != null) { peekState.value = null; com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this, currentText) }
+        peekState.value?.let { p ->
+            peekState.value = null
+            // by its place in the book (2.23: by its text alone a chapter never opened from the contents was
+            // not found — the session stayed with the old chapter and the reading stopped at this one's end)
+            if (p.shown >= 0) com.brahmadeo.supertonic.tts.utils.BookSession.moveTo(this, p.shown, currentText)
+            else com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this, currentText)
+        }
         restartOnPlay = false
         saveState()
         try {
