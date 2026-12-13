@@ -12,7 +12,7 @@ import java.net.URL
  * phone's owner (the key and the model are set in the hidden dialog). A chapter is asked once: the answer is
  * kept beside the role model's (per book and chapter) and laid over the rules and the role model when the
  * chapter's roles are made. No key, no network, an error — the roles are as without it.
- * The characters' thoughts (lines in quotes) stay with the rules; the user's own corrections always win.
+ * Lines the model gives no one keep what they had; the user's own corrections always win.
  */
 object RoleLlm {
     private const val TAG = "RoleLlm"
@@ -132,8 +132,8 @@ object RoleLlm {
 
     /**
      * The kept answer laid over [r]: each line the model named someone for gets that speaker (a character
-     * of the book under its book name if the model's name is one of its forms) and his sex. Lines in quotes
-     * (thoughts), lines the user corrected, and lines the model gave no one keep what they had.
+     * of the book under its book name if the model's name is one of its forms) and his sex. Lines the user
+     * corrected and lines the model gave no one keep what they had.
      */
     fun apply(r: DialogueAnalyzer2.Result, text: String, lines: List<RoleWindows.Line>, ans: Map<Int, Pair<String, String>>,
               aliases: Map<String, String>, overrides: Map<String, String>,
@@ -148,7 +148,13 @@ object RoleLlm {
         val nameMemo = HashMap<String, String>()
         fun bookName(n0: String): String = nameMemo.getOrPut(n0) {
             val n = n0.trim()
-            known.firstOrNull { it.equals(n, ignoreCase = true) }?.let { return@getOrPut resolve(it) }
+            known.firstOrNull { it.equals(n, ignoreCase = true) }?.let { k ->
+                // the rules may have taken a patronymic for a form of the name («Петр» → «Петрович»): not followed
+                val to = resolve(k)
+                val patro = to.length > k.length && to.startsWith(k.dropLast(1), ignoreCase = true) &&
+                    listOf("ович", "евич", "ич", "овна", "евна", "ична", "инична").any { to.endsWith(it, ignoreCase = true) }
+                return@getOrPut if (patro) k else to
+            }
             val words = n.lowercase().split(' ', '-', '.').filter { it.isNotEmpty() }.toSet()
             known.filter { it.length >= 3 && it.lowercase() in words }.maxByOrNull { it.length }?.let { return@getOrPut resolve(it) }
             n
@@ -157,7 +163,9 @@ object RoleLlm {
         for (l in lines) {
             val s0 = l.speech.firstOrNull()?.get(0) ?: continue
             val (name0, sex) = ans[s0] ?: continue
-            if (name0.isEmpty() || l.quoted) continue
+            // (lines in quotes too: a thought or a word said within the author's text — the model names its speaker
+            // well, and gives no one where it is not someone's)
+            if (name0.isEmpty()) continue
             if (overrides.isNotEmpty() && l.speech.any { overrides[DialogueAnalyzer2.speechKey(text.substring(it[0], it[1]))] != null }) continue
             val name = bookName(name0)
             val role = genderOf(name) ?: chars[name]?.role?.takeIf { it == DialogueAnalyzer2.Role.MALE || it == DialogueAnalyzer2.Role.FEMALE }
