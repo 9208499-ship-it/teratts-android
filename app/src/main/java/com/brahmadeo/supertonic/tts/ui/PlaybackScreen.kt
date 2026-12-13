@@ -608,7 +608,9 @@ fun PlaybackScreen(
                     // not reading: only the line of the place under the text (the bars, when shown, lie over
                     // the page); reading: the panel's height (the largest seen, so the pages are not cut anew
                     // each time it changes)
-                    reserve = if (speaking) maxOf(28.dp, with(LocalDensity.current) { panelPx.toDp() }) else 28.dp,
+                    // (2.14: hidden by a tap — the page takes the whole screen again; the pages are cut anew,
+                    // the phrase heard or the page being looked at stays in sight)
+                    reserve = if (speaking && !hideBars) maxOf(28.dp, with(LocalDensity.current) { panelPx.toDp() }) else 28.dp,
                     cache = pageCache, onAnchor = { a -> pageAnchor = a },
                     onBlankTap = { if (speaking) barsHidden = !barsHidden else chrome = !chrome },
                     footer = if (!speaking && !chrome) placeLabel else null,
@@ -1052,8 +1054,11 @@ private fun PagedBookView(
                 return ans
             }
             val extra = if (onNextChapter != null) 1 else 0
+            // the first letter of the page on screen, kept over a new cut of the pages
+            var lookedAt by remember(book) { mutableStateOf(-1) }
             if (pages.isNotEmpty()) key(pages) {
-                val pager = rememberPagerState(initialPage = pageOf(heardAt.coerceAtLeast(0))) { pages.size + extra }
+                // cut anew (the panel shown or hidden, the type changed): the voice's page, or the page looked at
+                val pager = rememberPagerState(initialPage = pageOf((if (!followVoice && lookedAt >= 0) lookedAt else heardAt).coerceAtLeast(0))) { pages.size + extra }
                 val scope = rememberCoroutineScope()
                 // a swipe by hand: the pages no longer follow the voice (the button brings them back)
                 val dragged by pager.interactionSource.collectIsDraggedAsState()
@@ -1068,6 +1073,7 @@ private fun PagedBookView(
                 var lastSettled by remember { mutableStateOf(pager.settledPage) }
                 LaunchedEffect(pager.settledPage) {
                     val s = pager.settledPage
+                    if (s < pages.size) lookedAt = starts[s]
                     val lastSettled0 = lastSettled
                     if (s != lastSettled && !speaking) PageSound.play(ctx)
                     lastSettled = s
