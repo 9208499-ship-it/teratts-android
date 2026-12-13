@@ -189,7 +189,7 @@ internal object BookFont {
     const val SP_MAX = 2.2f
     const val SP_DEFAULT = 1.45f
     const val M_MIN = 4f
-    const val M_MAX = 48f
+    const val M_MAX = 120f
     const val M_DEFAULT = 20f
     val spacing = androidx.compose.runtime.mutableFloatStateOf(SP_DEFAULT)
     val margin = androidx.compose.runtime.mutableFloatStateOf(M_DEFAULT)
@@ -219,6 +219,17 @@ internal object BookFont {
         margin.floatValue = v.coerceIn(M_MIN, M_MAX)
         prefs(c).edit().putFloat("book_margin", margin.floatValue).apply()
     }
+
+    /**
+     * The side margin to use: the one chosen, or more on a wide screen (a tablet), so a line holds about
+     * 60–70 letters, as readers set it (a line across the whole tablet, ~95 letters, tires the eye going
+     * back to the next line). [widthDp] is the width of the place for the text.
+     */
+    fun sidePad(widthDp: Float, fontScale: Float): Float {
+        val line = LINE_EM * size.floatValue * fontScale
+        return maxOf(margin.floatValue, (widthDp - line) / 2f)
+    }
+    private const val LINE_EM = 34f
 
     fun setAwake(c: Context, v: Boolean) {
         awake.value = v

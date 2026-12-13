@@ -621,7 +621,8 @@ fun PlaybackScreen(
             }
             Column(modifier = Modifier.fillMaxSize()) {
                 // ---- the text ----
-                Box(modifier = Modifier.weight(1f).fillMaxWidth().pageTexture(if (paged) PageStyles.PLAIN else pageStyle).padding(horizontal = BookFont.margin.floatValue.dp)) {
+                val side = BookFont.sidePad(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat(), LocalDensity.current.fontScale).dp
+                Box(modifier = Modifier.weight(1f).fillMaxWidth().pageTexture(if (paged) PageStyles.PLAIN else pageStyle).padding(horizontal = side)) {
                     if (paged) {
                         // the pages are drawn under this column (PagedBookView)
                     } else if (showList && book != null) {
@@ -1022,7 +1023,8 @@ private fun PagedBookView(
     val bg = MaterialTheme.colorScheme.background
     Column(modifier = modifier.background(bg).pageTexture(pageStyle).windowInsetsPadding(WindowInsets.statusBars)) {
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            val padX = with(dens) { BookFont.margin.floatValue.dp.roundToPx() }
+            val side = BookFont.sidePad(with(dens) { constraints.maxWidth.toDp().value }, dens.fontScale).dp
+            val padX = with(dens) { side.roundToPx() }
             val padTop = with(dens) { 12.dp.roundToPx() }
             val padBottom = with(dens) { 6.dp.roundToPx() }
             val gap = with(dens) { 10.dp.roundToPx() }
@@ -1135,7 +1137,7 @@ private fun PagedBookView(
                             // the bars come and go, as on the text
                             Column(modifier = Modifier.fillMaxSize()
                                 .pointerInput(Unit) { detectTapGestures(onTap = { onBlankTap() }) }
-                                .padding(horizontal = BookFont.margin.floatValue.dp).padding(top = 12.dp)) {
+                                .padding(horizontal = side).padding(top = 12.dp)) {
                                 val frags = pages[page].frags
                                 for ((k, f) in frags.withIndex()) {
                                     if (k > 0) Spacer(modifier = Modifier.height(10.dp))
