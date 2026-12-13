@@ -223,6 +223,8 @@ class PlaybackActivity : ComponentActivity() {
     private val peekState = mutableStateOf<Peek?>(null)
     private var voiceIndex by mutableIntStateOf(0)
     private var voiceFraction = -1f
+    /** 2.30: when the voice last said it stopped (a late place report right after it is not "reading"). */
+    private var quietAt = 0L
 
     private fun voiceAlive() = isPlayingState.value || isServiceActiveState.value ||
         (try { playbackService?.isServiceActive == true } catch (_: Exception) { false })
@@ -323,6 +325,7 @@ class PlaybackActivity : ComponentActivity() {
     private val playbackListenerStub = object : IPlaybackListener.Stub() {
         override fun onStateChanged(isPlaying: Boolean, hasContent: Boolean, isSynthesizing: Boolean) {
             runOnUiThread {
+                if (!isPlaying) quietAt = android.os.SystemClock.elapsedRealtime()
                 isPlayingState.value = isPlaying
                 isServiceActiveState.value = isPlaying || isSynthesizing
             }
@@ -348,6 +351,7 @@ class PlaybackActivity : ComponentActivity() {
 
         override fun onPlaybackStopped() {
             runOnUiThread {
+                quietAt = android.os.SystemClock.elapsedRealtime()
                 isPlayingState.value = false
                 isServiceActiveState.value = false
                 // the voice stopped while another chapter was looked at: the screen's chapter is the book's now
@@ -357,6 +361,12 @@ class PlaybackActivity : ComponentActivity() {
 
         override fun onSpokenPosition(index: Int, fraction: Float) {
             runOnUiThread {
+                // 2.30: the place heard moves on — the voice is reading, whatever the screen thought (a lost
+                // "playing" left the screen still, the place line showing, no following)
+                if ((index != voiceIndex || fraction != voiceFraction) && !isPlayingState.value &&
+                    android.os.SystemClock.elapsedRealtime() - quietAt > 2000) {
+                    isPlayingState.value = true; isServiceActiveState.value = true
+                }
                 voiceIndex = index; voiceFraction = fraction
                 if (peekState.value != null) return@runOnUiThread
                 if (index != currentIndexState.intValue) currentIndexState.intValue = index

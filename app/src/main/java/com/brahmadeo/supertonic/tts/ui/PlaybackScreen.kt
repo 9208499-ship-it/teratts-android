@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
@@ -313,6 +314,12 @@ fun PlaybackScreen(
     var followVoice by remember(text) { mutableStateOf(true) }
     val dragged by listState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(dragged) { if (dragged) followVoice = false }
+    // 2.30: moved away by hand (or a page turned): after a quiet while the text goes back to the voice by
+    // itself, as in Moon+ Reader and Voice Dream — before, it stayed away until «К голосу» was pressed and
+    // the place being read was lost. A place looked up (search, contents, a bookmark) is left longer.
+    var awayTouch by remember { mutableIntStateOf(0) }
+    var awayLong by remember { mutableStateOf(false) }
+    LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) awayTouch++ }
     // looking at another chapter: the screen does not follow the voice (it is elsewhere)
     LaunchedEffect(peeking, text) { if (peeking) followVoice = false }
     // the phrase shaded as heard: none in a chapter only looked at
@@ -393,10 +400,17 @@ fun PlaybackScreen(
         val delta = y - view * 0.4f
         if (kotlin.math.abs(delta) > 4f) listState.animateScrollBy(delta, androidx.compose.animation.core.tween(450))
     }
+    LaunchedEffect(followVoice, isServiceActive || isPlaying, peeking, awayTouch) {
+        if (followVoice) { awayLong = false; return@LaunchedEffect }
+        if (!(isServiceActive || isPlaying) || peeking) return@LaunchedEffect
+        kotlinx.coroutines.delay(if (awayLong) 60_000L else 15_000L)
+        if (!listState.isScrollInProgress) followVoice = true
+    }
     val playFrom: (Int) -> Unit = { i -> followVoice = true; onItemClick(i) }
     LaunchedEffect(lookSeq) {
         if (lookSeq <= 0 || lookAt !in sentences.indices) return@LaunchedEffect
         followVoice = false
+        awayLong = true
         val j = pagedJump
         if (pageMode && showList && book != null && j != null) j(lookAt)
         else onItemClickSilently(lookAt, book, layouts, listState, scope)
@@ -677,7 +691,7 @@ fun PlaybackScreen(
                     book = book, sentences = sentences, index = if (peeking) -1 else index,
                     fraction = currentFraction,
                     heardAt = if (pageAnchor >= 0) pageAnchor else heardWord ?: heard?.first ?: book.ranges.getOrNull(index)?.first ?: -1,
-                    speaking = speaking, followVoice = followVoice, onFollow = { followVoice = it },
+                    speaking = speaking, followVoice = followVoice, onFollow = { followVoice = it; if (!it) awayTouch++ },
                     toCurrent = true, peeking = peeking,
                     onToVoice = { if (peeking) onToVoice() else followVoice = true },
                     onReadHere = { i -> if (peeking) onReadHere(i) else playFrom(i) },
@@ -1428,8 +1442,15 @@ private fun BookParagraph(
 ) {
     val pr = book.paragraphs[p]
     val onSurface = MaterialTheme.colorScheme.onSurface
-    val shade = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-    val strong = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+    // 2.30: a marker, as in Moon+ Reader: the theme's colour at a fifth was hardly seen on the paper
+    // pages. Light page — yellow; dark page — blue. The word being heard brighter, as in Voice Dream.
+    val darkPage = onSurface.luminance() > 0.5f
+    val shade = if (darkPage) androidx.compose.ui.graphics.Color(0xFF3F6FB5).copy(alpha = 0.30f)
+        else androidx.compose.ui.graphics.Color(0xFFFFE27A).copy(alpha = 0.45f)
+    val strong = if (darkPage) androidx.compose.ui.graphics.Color(0xFF3F6FB5).copy(alpha = 0.50f)
+        else androidx.compose.ui.graphics.Color(0xFFFFDD55).copy(alpha = 0.75f)
+    val wordColor = if (darkPage) androidx.compose.ui.graphics.Color(0xFF5E93E8).copy(alpha = 0.85f)
+        else androidx.compose.ui.graphics.Color(0xFFFFB300).copy(alpha = 0.70f)
     val ann = buildAnnotatedString {
         withStyle(ParagraphStyle(textIndent = TextIndent(firstLine = 1.5.em))) {
             append(book.text.substring(pr.first, pr.last + 1))
@@ -1446,6 +1467,9 @@ private fun BookParagraph(
                 com.brahmadeo.supertonic.tts.utils.SpokenProgress.sentenceAt(sentences[current], fraction)
                     ?.let { mapSub(book.text, r, sentences[current], it) }
             if (heard != null) shadeRange(heard.first, heard.last, strong) else shadeRange(r.first, r.last, shade)
+            if (heard != null) com.brahmadeo.supertonic.tts.utils.SpokenProgress.wordAt(sentences[current], fraction)
+                ?.let { mapSub(book.text, r, sentences[current], it) }
+                ?.let { w -> shadeRange(w.first, w.last, wordColor) }
             if (focus) {
                 val f = heard ?: r
                 val s = maxOf(f.first, pr.first) - pr.first
