@@ -345,7 +345,7 @@ class PlaybackActivity : ComponentActivity() {
                 isPlayingState.value = false
                 isServiceActiveState.value = false
                 // the voice stopped while another chapter was looked at: the screen's chapter is the book's now
-                if (peekState.value != null) { peekState.value = null; com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this@PlaybackActivity, currentText) }
+                peekState.value?.let { p -> peekState.value = null; adoptPeek(p) }
             }
         }
 
@@ -969,16 +969,20 @@ class PlaybackActivity : ComponentActivity() {
         Toast.makeText(this, getString(if (added) R.string.quote_added else R.string.quote_already), Toast.LENGTH_SHORT).show()
     }
 
+    /**
+     * The chapter looked at becomes the book's — by its place in the book (2.23–2.24: by its text alone a chapter
+     * never opened from the contents was not found — the session stayed with the old chapter and the reading
+     * stopped at this one's end; so after «Читать отсюда», and after «Стоп» there and ▶ again).
+     */
+    private fun adoptPeek(p: Peek) {
+        if (p.shown >= 0) com.brahmadeo.supertonic.tts.utils.BookSession.moveTo(this, p.shown, currentText)
+        else com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this, currentText)
+    }
+
     private fun playFromIndex(index: Int) {
         if (currentText.isEmpty()) return
         // 2.17: the voice comes to the chapter looked at — it is the book's chapter now
-        peekState.value?.let { p ->
-            peekState.value = null
-            // by its place in the book (2.23: by its text alone a chapter never opened from the contents was
-            // not found — the session stayed with the old chapter and the reading stopped at this one's end)
-            if (p.shown >= 0) com.brahmadeo.supertonic.tts.utils.BookSession.moveTo(this, p.shown, currentText)
-            else com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this, currentText)
-        }
+        peekState.value?.let { p -> peekState.value = null; adoptPeek(p) }
         restartOnPlay = false
         saveState()
         try {

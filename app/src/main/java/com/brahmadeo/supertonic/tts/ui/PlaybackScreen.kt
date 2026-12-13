@@ -318,7 +318,8 @@ fun PlaybackScreen(
     // line, ★) follows it, not the voice's place; and where the pages stand (kept through a rotation)
     var eyeAt by remember(text) { mutableStateOf<Int?>(null) }
     var pageAnchor by remember(text) { mutableIntStateOf(-1) }
-    val eyePlace: (Int) -> Unit = { i -> eyeAt = i; onEyePlace(i) }
+    // (2.24: in a chapter looked at while the voice reads, only the slider follows — the book's place is the voice's)
+    val eyePlace: (Int) -> Unit = { i -> eyeAt = i; if (!peeking) onEyePlace(i) }
     // the chapter cut into pages, kept while the voice reads in the ribbon (cutting it again on every
     // stop made the screen freeze for a moment)
     val pageCache = remember(book) { PageCache() }
@@ -449,8 +450,8 @@ fun PlaybackScreen(
     val speaking = isServiceActive || isPlaying
     // read by eye: where the ribbon was left after scrolling by hand is the book's place (the next
     // opening of the book comes back to it, as after listening)
-    LaunchedEffect(listState, speaking, book) {
-        if (speaking) return@LaunchedEffect
+    LaunchedEffect(listState, speaking, book, peeking) {
+        if (speaking && !peeking) return@LaunchedEffect
         snapshotFlow { listState.isScrollInProgress }.collect { moving ->
             if (!moving && !followVoice && !(pageMode && book != null)) eyePlace(topVisibleChunk())
         }
@@ -489,7 +490,9 @@ fun PlaybackScreen(
         wasSpeaking = speaking
     }
     // the place shown: the voice's, or, read by eye after scrolling, the phrase at the top
-    val shown = if (!speaking && !followVoice) (eyeAt ?: index) else index
+    // (2.24: and in a chapter looked at while the voice reads — the slider's thumb sprang back to the phrase
+    // the chapter was opened at after each move)
+    val shown = if ((!speaking || peeking) && !followVoice) (eyeAt ?: index) else index
     // a long press on the text: read from here / who says this
     var longFor by remember { mutableStateOf<Int?>(null) }
     // 2.07: «Ударения»: -1 — the whole chapter, else one phrase
@@ -1143,6 +1146,7 @@ private fun PagedBookView(
                     if (s != lastSettled && !speaking) PageSound.play(ctx)
                     lastSettled = s
                     if (s != lastSettled0 && !speaking && s < pages.size) { onAnchor(starts[s]); onPageShown(book.chunkAt(starts[s])) }
+                    else if (s != lastSettled0 && peeking && s < pages.size) onPageShown(book.chunkAt(starts[s]))
                     if (s >= pages.size) onNextChapter?.invoke()
                 }
                 DisposableEffect(pages) {

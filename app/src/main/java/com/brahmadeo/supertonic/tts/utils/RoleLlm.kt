@@ -47,7 +47,9 @@ object RoleLlm {
      */
     fun ready(c: Context, scope: String, text: String): Boolean {
         val o = kept(c, scope, text) ?: return false
-        return (o.optJSONArray("miss")?.length() ?: 0) == 0 || o.optInt("tries", 1) >= TRIES
+        // (2.24: an answer kept by 2.22 has no list of lines left out — it is checked once more against the chapter)
+        val miss = o.optJSONArray("miss") ?: return false
+        return miss.length() == 0 || o.optInt("tries", 1) >= TRIES
     }
 
     /** How many lines have the model's answer (0 — none yet): a plan made with fewer is made anew. */
@@ -86,7 +88,7 @@ object RoleLlm {
         // only the lines not answered yet are marked (by their number among all the chapter's lines)
         val ask = starts.withIndex().filter { !out.has(it.value.toString()) }
         try {
-            if (ask.isEmpty()) return true
+            if (ask.isEmpty()) { keep(c, scope, text, out, starts, tries - 1); return true }
             val sb = StringBuilder(text.length + ask.size * 8)
             var at = 0
             for ((i, s) in ask) { sb.append(text, at, s).append('⟦').append(i).append('⟧'); at = s }
