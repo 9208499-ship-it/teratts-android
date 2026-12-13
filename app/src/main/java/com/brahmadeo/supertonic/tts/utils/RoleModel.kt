@@ -751,15 +751,36 @@ object RoleModelGlue {
                 probes: List<DialogueAnalyzer2.Probe>, roster: BookRoster.Roster?, aliases0: Map<String, String>,
                 threads: Int, stop: () -> Boolean): DialogueAnalyzer2.Result {
         val (r, aliases) = try { merged(r0, roster, aliases0) } catch (t: Throwable) { r0 to aliases0 }
-        if (!RoleModel.enabled(c) || scope.isEmpty()) return r
-        return try {
-            val lines = linesOf(r, probes, aliases)
-            val names = ((roster?.ranking ?: emptyList()) + r.characters.map { it.name }).distinct().filter { it !in aliases }
-            val g = RoleModel.guesses(c, scope, text, lines, names, aliases, threads > 0, maxOf(1, threads), stop) ?: return r
-            RoleModel.improve(r, text, lines, g, aliases, SpeakerOverrides.all(c, scope)) { n -> roster?.genders?.get(n) }
+        val llm = RoleLlm.enabled(c) && scope.isNotEmpty()
+        if ((!RoleModel.enabled(c) && !llm) || scope.isEmpty()) return r
+        val lines = try { linesOf(r, probes, aliases) } catch (t: Throwable) { return r }
+        val names = ((roster?.ranking ?: emptyList()) + r.characters.map { it.name }).distinct().filter { it !in aliases }
+        var out = if (!RoleModel.enabled(c)) r else try {
+            val g = RoleModel.guesses(c, scope, text, lines, names, aliases, threads > 0, maxOf(1, threads), stop)
+            if (g == null) r else RoleModel.improve(r, text, lines, g, aliases, SpeakerOverrides.all(c, scope)) { n -> roster?.genders?.get(n) }
         } catch (t: Throwable) {
             android.util.Log.w("RoleModel", "not used: ${t.message}"); r
         }
+        // 2.21: the language model's answer (the owner's option) over the rules and the role model; asked here when
+        // the chapter is worked out beforehand (preparing the book, the server's voicing)
+        if (llm) try {
+            if (threads > 0 && !stop() && !RoleLlm.ready(c, scope, text)) RoleLlm.fetch(c, scope, text, lines, names)
+            RoleLlm.answers(c, scope, text)?.let { a ->
+                out = RoleLlm.apply(out, text, lines, a, aliases, SpeakerOverrides.all(c, scope)) { n -> roster?.genders?.get(n) }
+            }
+        } catch (t: Throwable) { android.util.Log.w("RoleLlm", "not used: ${t.message}") }
+        return out
+    }
+
+    /** 2.21: the language model is asked about a chapter's lines (if it is on and has not been asked). */
+    fun askLlm(c: android.content.Context, scope: String, text: String, r0: DialogueAnalyzer2.Result,
+               probes: List<DialogueAnalyzer2.Probe>, roster: BookRoster.Roster?, aliases0: Map<String, String>, timeoutMs: Int): Boolean {
+        if (scope.isEmpty() || !RoleLlm.enabled(c)) return false
+        if (RoleLlm.ready(c, scope, text)) return true
+        val (r, aliases) = try { merged(r0, roster, aliases0) } catch (t: Throwable) { r0 to aliases0 }
+        val lines = linesOf(r, probes, aliases)
+        val names = ((roster?.ranking ?: emptyList()) + r.characters.map { it.name }).distinct().filter { it !in aliases }
+        return RoleLlm.fetch(c, scope, text, lines, names, timeoutMs)
     }
 
     /**

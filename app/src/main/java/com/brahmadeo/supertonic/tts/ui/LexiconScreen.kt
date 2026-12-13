@@ -713,6 +713,10 @@ private fun RemotePrepDialog(onDone: () -> Unit) {
     var key by remember { mutableStateOf(rp.key(context)) }
     val up = com.brahmadeo.supertonic.tts.utils.Updater
     var trials by remember { mutableStateOf(up.trials(context)) }
+    // 2.21: who says each line, asked of a language model (empty key — off)
+    val llm = com.brahmadeo.supertonic.tts.utils.RoleLlm
+    var llmKey by remember { mutableStateOf(llm.key(context)) }
+    var llmModel by remember { mutableStateOf(llm.model(context)) }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDone,
         title = { Text("Сервер") },
@@ -727,9 +731,15 @@ private fun RemotePrepDialog(onDone: () -> Unit) {
                     Text("Пробные версии", modifier = Modifier.weight(1f))
                     Switch(checked = trials, onCheckedChange = { trials = it; up.setTrials(context, it) })
                 }
+                Text("Роли через языковую модель", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                androidx.compose.material3.OutlinedTextField(value = llmKey, onValueChange = { llmKey = it }, singleLine = true,
+                    label = { Text("Ключ z.ai (пусто — выключено)") }, modifier = Modifier.padding(top = 4.dp),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                androidx.compose.material3.OutlinedTextField(value = llmModel, onValueChange = { llmModel = it }, singleLine = true,
+                    label = { Text("Модель") }, modifier = Modifier.padding(top = 8.dp))
             }
         },
-        confirmButton = { TextButton(onClick = { rp.set(context, url, key); onDone() }) { Text(stringResource(android.R.string.ok)) } },
+        confirmButton = { TextButton(onClick = { rp.set(context, url, key); llm.set(context, llmKey, llmModel); onDone() }) { Text(stringResource(android.R.string.ok)) } },
         dismissButton = { TextButton(onClick = { rp.set(context, "", ""); onDone() }) { Text("Выключить") } }
     )
 }
