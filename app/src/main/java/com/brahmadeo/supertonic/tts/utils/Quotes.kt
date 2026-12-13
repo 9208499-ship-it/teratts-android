@@ -39,7 +39,8 @@ object Quotes {
         val t = text.trim()
         if (t.isEmpty()) return false
         val list = all(c)
-        if (list.any { it.book == book && it.text == t }) return false
+        // 2.19: the same words in another place of the book are another quote
+        if (list.any { it.book == book && it.text == t && (it.ch < 0 || ch < 0 || it.ch == ch) && (it.i < 0 || i < 0 || it.i == i) }) return false
         list.add(Quote(book, chapter.trim().take(80), t, System.currentTimeMillis(), ch, i))
         save(c, list)
         return true

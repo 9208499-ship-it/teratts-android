@@ -263,7 +263,9 @@ fun PlaybackScreen(
     // while another is looked at
     lookSeq: Int = 0,
     lookAt: Int = -1,
-    voiceChapterNo: Int? = null
+    voiceChapterNo: Int? = null,
+    // 2.19: another chapter looked at — what the voice has left of its own (characters), -1 — not so
+    voiceLeftChars: Int = -1
 ) {
     // ⚙ while reading: the sheet of the reading's settings
     var sheetOpen by remember { mutableStateOf(false) }
@@ -425,7 +427,8 @@ fun PlaybackScreen(
 
     // time left: remaining characters at the current pace
     var sliderSpeed by remember(speed) { mutableStateOf(speed) }
-    val remainingChars = remember(sentences, index) { sentences.drop(index).sumOf { it.length } }
+    val screenLeftChars = remember(sentences, index) { sentences.drop(index).sumOf { it.length } }
+    val remainingChars = if (voiceLeftChars >= 0) voiceLeftChars else screenLeftChars
     val remainingSeconds = (remainingChars / (CHARS_PER_SECOND * sliderSpeed.coerceAtLeast(0.3f))).toInt()
 
     // As in Moon+ Reader: the text takes the whole screen. Not reading aloud — a tap shows the bars

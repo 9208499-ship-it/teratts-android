@@ -44,6 +44,19 @@ object BookSession {
         log(context, "start: chapter $index of $path, ${chapterText.length} chars, begins «${chapterText.trim().take(40)}»")
     }
 
+    /** 2.19: where the session stands (book, chapter, its beginning), to be put back after the contents moved it. */
+    fun mark(context: Context): Triple<String?, Int, String?> {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return Triple(p.getString(KEY_PATH, null), p.getInt(KEY_INDEX, -1), p.getString(KEY_PREFIX, null))
+    }
+
+    fun restore(context: Context, m: Triple<String?, Int, String?>) {
+        val path = m.first ?: return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_PATH, path).putInt(KEY_INDEX, m.second).putString(KEY_PREFIX, m.third).apply()
+        log(context, "back to the voice's chapter ${m.second} (another one was only looked at)")
+    }
+
     /** Beginnings of all chapters of the current book seen so far: prefix → reading-order index. */
     private const val KEY_CHAPTERS = "chapters"
 
