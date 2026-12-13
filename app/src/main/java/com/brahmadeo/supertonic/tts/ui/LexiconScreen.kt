@@ -697,8 +697,27 @@ private fun RemotePrepRow(book: String?) {
                 Text(if (queued.isEmpty()) stringResource(AppR.string.prep_stop) else "Остановить (и очередь)")
             }
             place >= 0 -> TextButton(onClick = { rp.dequeue(context, book!!) }) { Text("Убрать из очереди") }
-            else -> TextButton(onClick = { rp.start(context) }, enabled = book != null) {
-                Text(if (nowBook != null) "Поставить в очередь на сервер" else "Озвучить книгу на сервере")
+            else -> {
+                TextButton(onClick = { rp.start(context) }, enabled = book != null) {
+                    Text(if (nowBook != null) "Поставить в очередь на сервер" else "Озвучить книгу на сервере")
+                }
+                // 2.34: the button above skips the chapters made already — a book voiced through stayed as it was
+                // (after the dictionary or the stress were put right). Here what is made goes, and it is sent again.
+                var askRedo by remember { mutableStateOf(false) }
+                if (book != null) TextButton(onClick = { askRedo = true }) { Text("Озвучить на сервере заново") }
+                if (askRedo && book != null) androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { askRedo = false },
+                    title = { Text("Озвучить на сервере заново") },
+                    text = { Text("Готовые главы этой книги удалятся, и сервер озвучит её снова — с нынешним словарём, ударениями и голосом, " +
+                        "с главы, которую вы читаете, до конца. Пока главы не готовы, книга читается вживую.") },
+                    confirmButton = { TextButton(onClick = {
+                        askRedo = false
+                        com.brahmadeo.supertonic.tts.utils.BookPrep.deleteBook(context, book)
+                        rp.setNote(context, book, null); note = null
+                        rp.start(context)
+                    }) { Text("Озвучить заново") } },
+                    dismissButton = { TextButton(onClick = { askRedo = false }) { Text(stringResource(android.R.string.cancel)) } }
+                )
             }
         }
     }
