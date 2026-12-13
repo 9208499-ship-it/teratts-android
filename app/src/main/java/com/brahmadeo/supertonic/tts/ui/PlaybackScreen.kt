@@ -1449,7 +1449,6 @@ private fun BookParagraph(
     val blue = androidx.compose.ui.graphics.Color(if (darkPage) 0xFF6E9BE0 else 0xFF4A7FC9)
     val shade = blue.copy(alpha = if (darkPage) 0.20f else 0.12f)
     val strong = blue.copy(alpha = if (darkPage) 0.30f else 0.20f)
-    val wordColor = blue.copy(alpha = if (darkPage) 0.50f else 0.36f)
     val ann = buildAnnotatedString {
         withStyle(ParagraphStyle(textIndent = TextIndent(firstLine = 1.5.em))) {
             append(book.text.substring(pr.first, pr.last + 1))
@@ -1466,9 +1465,8 @@ private fun BookParagraph(
                 com.brahmadeo.supertonic.tts.utils.SpokenProgress.sentenceAt(sentences[current], fraction)
                     ?.let { mapSub(book.text, r, sentences[current], it) }
             if (heard != null) shadeRange(heard.first, heard.last, strong) else shadeRange(r.first, r.last, shade)
-            if (heard != null) com.brahmadeo.supertonic.tts.utils.SpokenProgress.wordAt(sentences[current], fraction)
-                ?.let { mapSub(book.text, r, sentences[current], it) }
-                ?.let { w -> shadeRange(w.first, w.last, wordColor) }
+            // (2.33: no word lit inside the sentence — it ran not quite with the voice and drew the eye; the
+            // sentence is enough, owner's choice)
             if (focus) {
                 val f = heard ?: r
                 val s = maxOf(f.first, pr.first) - pr.first
