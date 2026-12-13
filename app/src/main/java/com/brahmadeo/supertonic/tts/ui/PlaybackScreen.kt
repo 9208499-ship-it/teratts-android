@@ -318,6 +318,14 @@ fun PlaybackScreen(
             ?.let { mapSub(book.text, r, sentences[index], it) } ?: r
     } else null
     val heardKey = heard?.first ?: -1
+    // 2.14: the word being heard (an estimate inside the phrase): the page turns when the voice reaches the
+    // next page, also in the middle of a sentence running over the page's end
+    val heardWord: Int? = if (book != null && index in sentences.indices && currentFraction >= 0f) {
+        book.ranges.getOrNull(index)?.let { r ->
+            com.brahmadeo.supertonic.tts.utils.SpokenProgress.wordAt(sentences[index], currentFraction)
+                ?.let { mapSub(book.text, r, sentences[index], it)?.first }
+        }
+    } else null
     LaunchedEffect(currentIndex, heardKey, showList, followVoice, book, isServiceActive || isPlaying) {
         if (!showList || !followVoice || currentIndex !in sentences.indices || (pageMode && book != null && !(isServiceActive || isPlaying))) return@LaunchedEffect
         if (book == null) { listState.animateScrollToItem(currentIndex); return@LaunchedEffect }
@@ -601,9 +609,9 @@ fun PlaybackScreen(
                 PagedBookView(
                     book = book, sentences = sentences, index = index,
                     fraction = currentFraction,
-                    heardAt = if (pageAnchor >= 0) pageAnchor else heard?.first ?: book.ranges.getOrNull(index)?.first ?: -1,
+                    heardAt = if (pageAnchor >= 0) pageAnchor else heardWord ?: heard?.first ?: book.ranges.getOrNull(index)?.first ?: -1,
                     speaking = speaking, followVoice = followVoice, onFollow = { followVoice = it },
-                    toCurrent = !navLocked,
+                    toCurrent = true,
                     anim = pageAnim, pageStyle = pageStyle,
                     // not reading: only the line of the place under the text (the bars, when shown, lie over
                     // the page); reading: the panel's height (the largest seen, so the pages are not cut anew
@@ -653,7 +661,7 @@ fun PlaybackScreen(
                                 )
                             }
                         }
-                        ToCurrentButton(!followVoice && speaking && !navLocked, listState.isScrollInProgress) { followVoice = true }
+                        ToCurrentButton(!followVoice && speaking, listState.isScrollInProgress) { followVoice = true }
                     } else if (showList) {
                         LazyColumn(
                             state = listState,
@@ -668,7 +676,7 @@ fun PlaybackScreen(
                                 }, onLongClick = { longFor = i })
                             }
                         }
-                        ToCurrentButton(!followVoice && speaking && !navLocked, listState.isScrollInProgress) { followVoice = true }
+                        ToCurrentButton(!followVoice && speaking, listState.isScrollInProgress) { followVoice = true }
                     } else {
                         KaraokeText(sentences, index, onClick = { if (speaking) { if (navLocked) barsHidden = !barsHidden else showList = true } else chrome = !chrome },
                             onLongClick = { longFor = index }, fraction = currentFraction)
@@ -691,19 +699,37 @@ fun PlaybackScreen(
                         Column(modifier = Modifier.padding(horizontal = 12.dp).padding(top = 2.dp, bottom = 6.dp)) {
                             var seeking by remember { mutableStateOf<Float?>(null) }
                             val fraction = if (n > 1) shown.toFloat() / (n - 1) else 0f
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                AaButton { lookOpen = true }
-                                if (speaking) {
-                                    val lockCtx = androidx.compose.ui.platform.LocalContext.current
+                            // 2.14 (as Moon+): while reading, a thin line above — 🔒, the place, the time left, «Аа»;
+                            // then ‹ the slider ›; then the buttons. Everything on one line each, nothing pushed off.
+                            if (speaking) {
+                                val lockCtx = androidx.compose.ui.platform.LocalContext.current
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(30.dp)) {
                                     IconButton(onClick = {
                                         navLocked = !navLocked
                                         if (navLocked) android.widget.Toast.makeText(lockCtx, AppR.string.player_lock_hint, android.widget.Toast.LENGTH_SHORT).show()
-                                    }, modifier = Modifier.size(36.dp)) {
+                                    }, modifier = Modifier.size(30.dp)) {
                                         Icon(if (navLocked) Icons.Default.Lock else Icons.Default.LockOpen,
                                             contentDescription = stringResource(if (navLocked) AppR.string.player_nav_unlock else AppR.string.player_nav_lock),
-                                            tint = if (navLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                            tint = if (navLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp))
                                     }
+                                    Text(
+                                        placeLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        "-" + formatTime(remainingSeconds),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    AaButton { lookOpen = true }
                                 }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 val jumpsOn = !(speaking && navLocked)
                                 // ‹ › around the line: the chapter before / after, as in Moon+
                                 if (onPrevChapter != null) {
@@ -711,13 +737,6 @@ fun PlaybackScreen(
                                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                                             contentDescription = stringResource(AppR.string.player_prev_chapter))
                                     }
-                                }
-                                if (speaking) {
-                                    Text(
-                                        "-" + formatTime(remainingSeconds),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
                                 Slider(
                                     value = seeking ?: fraction,
@@ -741,10 +760,11 @@ fun PlaybackScreen(
                                     enabled = n > 1 && jumpsOn,
                                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                                 )
-                                Text(
+                                if (!speaking) Text(
                                     placeLabel,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
                                 )
                                 if (onNextChapter != null) {
                                     IconButton(onClick = onNextChapter, enabled = jumpsOn, modifier = Modifier.size(36.dp)) {
@@ -835,6 +855,7 @@ fun PlaybackScreen(
                                         Icon(Icons.Default.People, contentDescription = stringResource(AppR.string.characters_title))
                                     }
                                     SleepButton(sleepLeft, onSleepTimer, onSleepMark)
+                                    AaButton { lookOpen = true }
                                     // the reading's sheet here too (the page, the voice…; all the settings from it)
                                     IconButton(onClick = { sheetOpen = true }) {
                                         Icon(Icons.Default.Settings, contentDescription = stringResource(AppR.string.sheet_title))
