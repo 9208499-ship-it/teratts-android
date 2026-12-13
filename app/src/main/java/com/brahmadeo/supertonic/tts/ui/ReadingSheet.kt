@@ -118,7 +118,6 @@ internal fun ReadingSheet(
     var voicesOpen by remember { mutableStateOf(false) }
     var roles by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.RolePrefs.enabled(context)) }
     var pace by remember(speed) { mutableStateOf(speed) }
-    var size by remember(fontSize) { mutableStateOf(fontSize) }
     fun stem(f: String) = f.substringAfterLast('/').substringBeforeLast('.')
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
@@ -145,65 +144,12 @@ internal fun ReadingSheet(
             }
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-            if (!speaking) {
-            // ---- the page under the text: the app's ones or the user's own picture ----
-            Text(stringResource(AppR.string.page_style_title), style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                for ((st, name) in listOf(PageStyles.PLAIN to AppR.string.page_style_plain, PageStyles.PAPER to AppR.string.page_style_paper,
-                        PageStyles.PARCHMENT to AppR.string.page_style_parchment, PageStyles.DARK to AppR.string.page_style_dark)) {
-                    FilterChip(selected = pageStyle == st, onClick = { onPageStyle(st) }, label = { Text(stringResource(name)) })
-                }
-                if (hasCustomPage) FilterChip(selected = pageStyle == PageStyles.CUSTOM, onClick = { onPageStyle(PageStyles.CUSTOM) },
-                    label = { Text(stringResource(AppR.string.page_style_custom)) })
-                FilterChip(selected = false, onClick = { onPickPage() },
-                    label = { Text(stringResource(if (hasCustomPage) AppR.string.page_style_custom_change else AppR.string.page_style_custom_pick)) })
-            }
-            // ---- the type: its size and kind ----
-            Spacer(modifier = Modifier.padding(top = 6.dp))
-            Text(stringResource(AppR.string.font_title) + "  " + String.format(java.util.Locale.US, "%.0f", size),
-                style = MaterialTheme.typography.titleSmall)
-            Slider(
-                value = size,
-                onValueChange = { size = Math.round(it).toFloat() },
-                onValueChangeFinished = { onFontSize(size) },
-                valueRange = BookFont.MIN..BookFont.MAX,
-                steps = (BookFont.MAX - BookFont.MIN).toInt() - 1
+            if (!speaking) LookControls(
+                pageStyle = pageStyle, onPageStyle = onPageStyle, hasCustomPage = hasCustomPage, onPickPage = onPickPage,
+                fontSize = fontSize, onFontSize = onFontSize, fontFamily = fontFamily, onFontFamily = onFontFamily,
+                typeset = typeset, onTypeset = onTypeset, paged = paged, onPaged = onPaged,
+                pageAnim = pageAnim, onPageAnim = onPageAnim, pageSound = pageSound, onPageSound = onPageSound
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                FilterChip(selected = fontFamily == BookFont.SERIF, onClick = { onFontFamily(BookFont.SERIF) },
-                    label = { Text(stringResource(AppR.string.font_serif), fontFamily = androidx.compose.ui.text.font.FontFamily.Serif) })
-                FilterChip(selected = fontFamily == BookFont.SANS, onClick = { onFontFamily(BookFont.SANS) },
-                    label = { Text(stringResource(AppR.string.font_sans), fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif) })
-            }
-            // set like a book: hyphens and both edges even
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(AppR.string.typeset_title), style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(AppR.string.typeset_desc), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = typeset, onCheckedChange = onTypeset)
-            }
-            // ---- the text: a ribbon to scroll or pages to turn (how they turn, with a rustle or not) ----
-            Spacer(modifier = Modifier.padding(top = 6.dp))
-            Text(stringResource(AppR.string.text_view_title), style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                FilterChip(selected = !paged, onClick = { onPaged(false) }, label = { Text(stringResource(AppR.string.text_view_ribbon)) })
-                FilterChip(selected = paged, onClick = { onPaged(true) }, label = { Text(stringResource(AppR.string.text_view_pages)) })
-                if (paged) {
-                    FilterChip(selected = pageAnim == PageMode.FLIP, onClick = { onPageAnim(PageMode.FLIP) },
-                        label = { Text(stringResource(AppR.string.page_anim_flip)) })
-                    FilterChip(selected = pageAnim == PageMode.SLIDE, onClick = { onPageAnim(PageMode.SLIDE) },
-                        label = { Text(stringResource(AppR.string.page_anim_slide)) })
-                }
-            }
-            if (paged) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(AppR.string.page_sound), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Switch(checked = pageSound, onCheckedChange = { onPageSound(it) })
-                }
-            }
-            }
 
             if (speaking) {
 

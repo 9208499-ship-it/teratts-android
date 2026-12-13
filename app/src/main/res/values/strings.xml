@@ -201,7 +201,7 @@
     <string name="speaker_no_line">There is no direct speech in this phrase</string>
     <string name="player_to_current">Back to the voice</string>
     <string name="player_nav_lock">Lock the jumps</string>
-    <string name="player_lock_hint">Jumps locked. A tap on the text hides or shows the panel</string>
+    <string name="player_lock_hint">Jumps locked: buttons and the slider ignore stray taps</string>
     <string name="player_nav_unlock">Unlock the jumps</string>
     <string name="characters_reset">Reset voices and rebuild characters</string>
     <string name="characters_reset_done">Voices reset. The book is re-analysed next time reading starts; your corrections and merges are kept.</string>
@@ -839,4 +839,9 @@
     <string name="folder_retry">Try again</string>
     <string name="stress_phrase">Stress in this phrase</string>
     <string name="stress_chapter_short">Stress</string>
+    <string name="line_spacing_title">Line spacing</string>
+    <string name="margins_title">Margins</string>
+    <string name="awake_title">Keep the screen on while the voice reads</string>
+    <string name="awake_desc">To listen and read along</string>
+    <string name="look_title">Appearance</string>
 </resources>

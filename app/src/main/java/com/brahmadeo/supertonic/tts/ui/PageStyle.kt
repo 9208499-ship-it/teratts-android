@@ -184,6 +184,17 @@ internal object BookFont {
     val family = androidx.compose.runtime.mutableStateOf(SERIF)
     /** Set like a book: words hyphenated, both edges even (HariHari, 4PDA). */
     val typeset = androidx.compose.runtime.mutableStateOf(true)
+    /** 2.13, «Аа»: the space between lines (in the type's heights) and the side margins (dp), as in Kobo. */
+    const val SP_MIN = 1.1f
+    const val SP_MAX = 2.2f
+    const val SP_DEFAULT = 1.45f
+    const val M_MIN = 4f
+    const val M_MAX = 48f
+    const val M_DEFAULT = 20f
+    val spacing = androidx.compose.runtime.mutableFloatStateOf(SP_DEFAULT)
+    val margin = androidx.compose.runtime.mutableFloatStateOf(M_DEFAULT)
+    /** 2.13: the screen stays on while the voice reads (to listen and read by eye at once). */
+    val awake = androidx.compose.runtime.mutableStateOf(true)
     @Volatile private var loaded = false
 
     private fun prefs(c: Context) = c.getSharedPreferences("SupertonicPrefs", Context.MODE_PRIVATE)
@@ -194,6 +205,24 @@ internal object BookFont {
         size.floatValue = prefs(c).getFloat("book_font_size", DEFAULT).coerceIn(MIN, MAX)
         family.value = prefs(c).getString("book_font_family", SERIF)?.takeIf { it == SANS } ?: SERIF
         typeset.value = prefs(c).getBoolean("book_typeset", true)
+        spacing.floatValue = prefs(c).getFloat("book_line_spacing", SP_DEFAULT).coerceIn(SP_MIN, SP_MAX)
+        margin.floatValue = prefs(c).getFloat("book_margin", M_DEFAULT).coerceIn(M_MIN, M_MAX)
+        awake.value = prefs(c).getBoolean("book_awake_voice", true)
+    }
+
+    fun setSpacing(c: Context, v: Float) {
+        spacing.floatValue = v.coerceIn(SP_MIN, SP_MAX)
+        prefs(c).edit().putFloat("book_line_spacing", spacing.floatValue).apply()
+    }
+
+    fun setMargin(c: Context, v: Float) {
+        margin.floatValue = v.coerceIn(M_MIN, M_MAX)
+        prefs(c).edit().putFloat("book_margin", margin.floatValue).apply()
+    }
+
+    fun setAwake(c: Context, v: Boolean) {
+        awake.value = v
+        prefs(c).edit().putBoolean("book_awake_voice", v).apply()
     }
 
     fun setTypeset(c: Context, v: Boolean) {
@@ -207,7 +236,7 @@ internal object BookFont {
      */
     fun style(base: androidx.compose.ui.text.TextStyle, cyrillic: Boolean): androidx.compose.ui.text.TextStyle {
         val s = base.copy(fontFamily = fontFamily(), fontSize = androidx.compose.ui.unit.TextUnit(size.floatValue, androidx.compose.ui.unit.TextUnitType.Sp),
-            lineHeight = androidx.compose.ui.unit.TextUnit(1.45f, androidx.compose.ui.unit.TextUnitType.Em))
+            lineHeight = androidx.compose.ui.unit.TextUnit(spacing.floatValue, androidx.compose.ui.unit.TextUnitType.Em))
         if (!typeset.value) return s
         return s.copy(
             textAlign = androidx.compose.ui.text.style.TextAlign.Justify,

@@ -68,6 +68,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -255,6 +256,9 @@ fun PlaybackScreen(
 ) {
     // ⚙ while reading: the sheet of the reading's settings
     var sheetOpen by remember { mutableStateOf(false) }
+    // 2.13: «Аа» — the look of the book, also while listening
+    var lookOpen by remember { mutableStateOf(false) }
+    var panelPx by remember { mutableStateOf(0) }
     // the page under the text: plain, paper, parchment, dark (chosen in the reading's sheet)
     val pageCtx = androidx.compose.ui.platform.LocalContext.current
     // the type, and the user's own page picture (taken again when it is changed)
@@ -415,9 +419,11 @@ fun PlaybackScreen(
     // 1.89: with the lock on, a tap on the text hides the voice's panel and the phone's buttons below —
     // only the text, the time and the battery stay; a tap again brings them back (4PDA: «только ты и
     // книга», handy lying on the side). The lock already means "I read, don't jump", so no new setting.
+    // 2.13 («Читать и слушать», as Voice Dream): a tap on the text never moves the voice — it hides or shows
+    // the panel, lock or not; the voice goes elsewhere only by «Читать отсюда» (long press) or the buttons
     var barsHidden by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(navLocked, speaking) { if (!navLocked || !speaking) barsHidden = false }
-    val hideBars = speaking && navLocked && barsHidden
+    LaunchedEffect(speaking) { if (!speaking) barsHidden = false }
+    val hideBars = speaking && barsHidden
     val barsView = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(hideBars) {
         val win = (barsView.context as? android.app.Activity
@@ -450,11 +456,13 @@ fun PlaybackScreen(
             } catch (_: Exception) { }
         })
     }
-    val tapText: (Int) -> Unit = { i -> if (speaking) { if (!navLocked) playFrom(i) else barsHidden = !barsHidden } else chrome = !chrome }
-    // reading by eye: the screen stays on; listening: it may go dark
+    val tapText: (Int) -> Unit = { _ -> if (speaking) barsHidden = !barsHidden else chrome = !chrome }
+    // reading by eye: the screen stays on; listening: too, unless turned off in «Аа» (2.13: listening
+    // and reading at once, the screen went dark under the eyes)
     val view = androidx.compose.ui.platform.LocalView.current
-    DisposableEffect(speaking) {
-        view.keepScreenOn = !speaking
+    val awake = BookFont.awake.value
+    DisposableEffect(speaking, awake) {
+        view.keepScreenOn = !speaking || awake
         onDispose { view.keepScreenOn = false }
     }
     // the place: share of this chapter (by characters where the text is laid out) and of the whole book
@@ -529,6 +537,22 @@ fun PlaybackScreen(
         )
     }
 
+    if (lookOpen) {
+        LookSheet(
+            onDismiss = { lookOpen = false },
+            pageStyle = pageStyle,
+            onPageStyle = { st -> pageStyle = st; PageStyles.set(pageCtx, st) },
+            hasCustomPage = com.brahmadeo.supertonic.tts.utils.Skins.version.intValue >= 0 && com.brahmadeo.supertonic.tts.utils.Skins.hasPage(pageCtx),
+            onPickPage = { pagePicker.launch(arrayOf("image/*")) },
+            fontSize = BookFont.size.floatValue, onFontSize = { v -> BookFont.setSize(pageCtx, v) },
+            fontFamily = BookFont.family.value, onFontFamily = { f -> BookFont.setFamily(pageCtx, f) },
+            typeset = BookFont.typeset.value, onTypeset = { v -> BookFont.setTypeset(pageCtx, v) },
+            paged = pageMode, onPaged = { v -> pageMode = v; PageMode.setPaged(pageCtx, v) },
+            pageAnim = pageAnim, onPageAnim = { an -> pageAnim = an; PageMode.setAnim(pageCtx, an) },
+            pageSound = pageSound, onPageSound = { v -> pageSound = v; PageMode.setSound(pageCtx, v) }
+        )
+    }
+
     PageTheme(pageStyle) {
     Scaffold(
         topBar = {
@@ -562,8 +586,9 @@ fun PlaybackScreen(
             }
         }
     ) { paddingValues ->
-        // reading aloud: always the ribbon (it scrolls after the voice, the phrase heard is lit); pages — by eye
-        val paged = pageMode && showList && book != null && !speaking
+        // 2.13: pages stay pages while the voice reads (they turn after it, as Kindle's Immersion Reading);
+        // the voice's panel gets its own room under the page, so the lines being read are never under it
+        val paged = pageMode && showList && book != null
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -580,10 +605,12 @@ fun PlaybackScreen(
                     speaking = speaking, followVoice = followVoice, onFollow = { followVoice = it },
                     toCurrent = !navLocked,
                     anim = pageAnim, pageStyle = pageStyle,
-                    // only the line of the place under the text: the bars, when shown, lie over the page
-                    reserve = 28.dp,
+                    // not reading: only the line of the place under the text (the bars, when shown, lie over
+                    // the page); reading: the panel's height (the largest seen, so the pages are not cut anew
+                    // each time it changes)
+                    reserve = if (speaking) maxOf(28.dp, with(LocalDensity.current) { panelPx.toDp() }) else 28.dp,
                     cache = pageCache, onAnchor = { a -> pageAnchor = a },
-                    onBlankTap = { chrome = !chrome },
+                    onBlankTap = { if (speaking) barsHidden = !barsHidden else chrome = !chrome },
                     footer = if (!speaking && !chrome) placeLabel else null,
                     onTap = { i -> tapText(i) }, onLongPress = { i -> longFor = i }, onWord = onWordDoubleTap,
                     onNextChapter = onNextChapter,
@@ -594,7 +621,7 @@ fun PlaybackScreen(
             }
             Column(modifier = Modifier.fillMaxSize()) {
                 // ---- the text ----
-                Box(modifier = Modifier.weight(1f).fillMaxWidth().pageTexture(if (paged) PageStyles.PLAIN else pageStyle).padding(horizontal = 20.dp)) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth().pageTexture(if (paged) PageStyles.PLAIN else pageStyle).padding(horizontal = BookFont.margin.floatValue.dp)) {
                     if (paged) {
                         // the pages are drawn under this column (PagedBookView)
                     } else if (showList && book != null) {
@@ -607,7 +634,7 @@ fun PlaybackScreen(
                             contentPadding = PaddingValues(vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize().pointerInput(Unit) {
-                                detectTapGestures(onTap = { if (!(isServiceActive || isPlaying)) chrome = !chrome else if (navLocked) barsHidden = !barsHidden })
+                                detectTapGestures(onTap = { if (!(isServiceActive || isPlaying)) chrome = !chrome else barsHidden = !barsHidden })
                             }
                         ) {
                             items(book.paragraphs.size) { p ->
@@ -656,11 +683,13 @@ fun PlaybackScreen(
 
                 if ((speaking && !hideBars) || chrome) {
                     // ---- the place and the buttons: one narrow panel ----
-                    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+                    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()
+                        .onSizeChanged { if (speaking && it.height > panelPx) panelPx = it.height }) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp).padding(top = 2.dp, bottom = 6.dp)) {
                             var seeking by remember { mutableStateOf<Float?>(null) }
                             val fraction = if (n > 1) shown.toFloat() / (n - 1) else 0f
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                AaButton { lookOpen = true }
                                 if (speaking) {
                                     val lockCtx = androidx.compose.ui.platform.LocalContext.current
                                     IconButton(onClick = {
@@ -993,7 +1022,7 @@ private fun PagedBookView(
     val bg = MaterialTheme.colorScheme.background
     Column(modifier = modifier.background(bg).pageTexture(pageStyle).windowInsetsPadding(WindowInsets.statusBars)) {
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            val padX = with(dens) { 20.dp.roundToPx() }
+            val padX = with(dens) { BookFont.margin.floatValue.dp.roundToPx() }
             val padTop = with(dens) { 12.dp.roundToPx() }
             val padBottom = with(dens) { 6.dp.roundToPx() }
             val gap = with(dens) { 10.dp.roundToPx() }
@@ -1106,7 +1135,7 @@ private fun PagedBookView(
                             // the bars come and go, as on the text
                             Column(modifier = Modifier.fillMaxSize()
                                 .pointerInput(Unit) { detectTapGestures(onTap = { onBlankTap() }) }
-                                .padding(horizontal = 20.dp).padding(top = 12.dp)) {
+                                .padding(horizontal = BookFont.margin.floatValue.dp).padding(top = 12.dp)) {
                                 val frags = pages[page].frags
                                 for ((k, f) in frags.withIndex()) {
                                     if (k > 0) Spacer(modifier = Modifier.height(10.dp))
@@ -1514,5 +1543,13 @@ fun SentenceItem(
             if (sleepMark) Icon(Icons.Default.Timer, contentDescription = stringResource(AppR.string.sleep_mark_here),
                 tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(start = 8.dp).size(18.dp))
         }
+    }
+}
+
+/** 2.13: «Аа» on the panel — the look of the book (type, lines, margins, page), as in Kobo and Moon+. */
+@Composable
+private fun AaButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+        Text("Аа", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
