@@ -1222,6 +1222,17 @@ impl Vanya {
 
     /// Speech (24 kHz) for `text`; `speed` 1.0 as trained, `pitch_shift` in log F0 (0.058 ≈ one semitone).
     /// Every word's stress in `text` (as `say` reads it), for the test stand.
+    /// Every word's phones as given to the model (the test stand: «vanya-phones»).
+    pub fn phones_report(&self, text: &str) -> Result<Vec<String>> {
+        let mut out = Vec::new();
+        for u in utterances(text) {
+            if let Some(p) = self.lex.phonemize(&u)? {
+                for &(s, e) in &p.words { out.push(p.symbols[s..e].join(" ")); }
+            }
+        }
+        Ok(out)
+    }
+
     pub fn stress_report(&self, text: &str) -> Result<Vec<WordStress>> {
         let mut out = Vec::new();
         for u in utterances(text) {
