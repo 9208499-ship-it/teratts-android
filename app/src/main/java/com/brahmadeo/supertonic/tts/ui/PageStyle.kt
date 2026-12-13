@@ -182,8 +182,11 @@ internal object BookFont {
     const val DEFAULT = 19f
     val size = androidx.compose.runtime.mutableFloatStateOf(DEFAULT)
     val family = androidx.compose.runtime.mutableStateOf(SERIF)
-    /** Set like a book: words hyphenated, both edges even (HariHari, 4PDA). */
-    val typeset = androidx.compose.runtime.mutableStateOf(true)
+    /**
+     * Both edges even (justified). 2.29: off by default and a setting of its own — words are hyphenated
+     * always; stretched to the width, the gaps between words differed from line to line (4PDA).
+     */
+    val typeset = androidx.compose.runtime.mutableStateOf(false)
     /** 2.13, «Аа»: the space between lines (in the type's heights) and the side margins (dp), as in Kobo. */
     const val SP_MIN = 1.1f
     const val SP_MAX = 2.2f
@@ -206,7 +209,7 @@ internal object BookFont {
         loaded = true
         size.floatValue = prefs(c).getFloat("book_font_size", DEFAULT).coerceIn(MIN, MAX)
         family.value = prefs(c).getString("book_font_family", SERIF)?.takeIf { it == SANS } ?: SERIF
-        typeset.value = prefs(c).getBoolean("book_typeset", true)
+        typeset.value = prefs(c).getBoolean("book_justify", false)
         spacing.floatValue = prefs(c).getFloat("book_line_spacing", SP_DEFAULT).coerceIn(SP_MIN, SP_MAX)
         margin.floatValue = prefs(c).getFloat("book_margin", M_DEFAULT).coerceIn(M_MIN, M_MAX)
         awake.value = prefs(c).getBoolean("book_awake_voice", true)
@@ -248,22 +251,27 @@ internal object BookFont {
 
     fun setTypeset(c: Context, v: Boolean) {
         typeset.value = v
-        prefs(c).edit().putBoolean("book_typeset", v).apply()
+        prefs(c).edit().putBoolean("book_justify", v).apply()
     }
 
     /**
-     * The book's text style: the type chosen (size, kind) and, set like a book, hyphens by the
-     * language's own rules (Android has them for Russian and English) and both edges even.
+     * The book's text style: the type chosen (size, kind), words hyphenated by the language's own rules
+     * (Android has them for Russian and English) and, if chosen, both edges even.
+     * 2.29: justified text is broken into lines the simple way: the "paragraph" way lets Android squeeze
+     * the spaces of a line and take a line a little wider than the text — the squeezed lines were drawn
+     * shorter than the last line of their paragraph, and the gaps between words differed (4PDA).
      */
     fun style(base: androidx.compose.ui.text.TextStyle, cyrillic: Boolean): androidx.compose.ui.text.TextStyle {
         val s = base.copy(fontFamily = fontFamily(), fontSize = androidx.compose.ui.unit.TextUnit(size.floatValue, androidx.compose.ui.unit.TextUnitType.Sp),
-            lineHeight = androidx.compose.ui.unit.TextUnit(spacing.floatValue, androidx.compose.ui.unit.TextUnitType.Em))
-        if (!typeset.value) return s
-        return s.copy(
-            textAlign = androidx.compose.ui.text.style.TextAlign.Justify,
+            lineHeight = androidx.compose.ui.unit.TextUnit(spacing.floatValue, androidx.compose.ui.unit.TextUnitType.Em),
             hyphens = androidx.compose.ui.text.style.Hyphens.Auto,
-            lineBreak = androidx.compose.ui.text.style.LineBreak.Paragraph,
-            localeList = androidx.compose.ui.text.intl.LocaleList(if (cyrillic) "ru" else "en")
+            localeList = androidx.compose.ui.text.intl.LocaleList(if (cyrillic) "ru" else "en"))
+        return if (typeset.value) s.copy(
+            textAlign = androidx.compose.ui.text.style.TextAlign.Justify,
+            lineBreak = androidx.compose.ui.text.style.LineBreak.Simple
+        ) else s.copy(
+            textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+            lineBreak = androidx.compose.ui.text.style.LineBreak.Paragraph
         )
     }
 

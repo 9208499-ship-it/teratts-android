@@ -724,8 +724,8 @@
     <string name="voice_rating_title">Голоса для персонажей</string>
     <string name="voice_rating_desc">★ — любимые: их первыми получают персонажи с наибольшим числом реплик. • — обычные. ⛔ — не давать персонажам автоматически (рассказчиком и вручную — можно). Голоса Шторма, записанные TeraTTS, по умолчанию ⛔.</string>
     <string name="voice_rating_done">Готово</string>
-    <string name="typeset_title">Книжная вёрстка</string>
-    <string name="typeset_desc">Переносы слов и выравнивание по ширине</string>
+    <string name="typeset_title">Выравнивание по ширине</string>
+    <string name="typeset_desc">Оба края текста ровные, но пробелы между словами в разных строках разные. Переносы слов есть всегда</string>
     <string name="prep_min_level">От батареи — при заряде не ниже %1$d процентов</string>
     <string name="prep_speed_note">На зарядке книга озвучивается в полную силу. От батареи — медленно, в фоне, чтобы телефон не тормозил и не грелся.</string>
     <string name="role_bench_title">Скорость модели ролей (опыт)</string>
