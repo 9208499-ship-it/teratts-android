@@ -405,9 +405,12 @@ fun PlaybackScreen(
         while (s > 0 && pc.getOrElse(s - 1) { -1 } == pp) s--
         return s
     }
+    // a step asked while another chapter was looked at: made once the voice's chapter is on the screen again
+    var pendingSkip by remember { mutableStateOf<String?>(null) }
     // 2.09: the steps go through chapters: past the start — the chapter before (its last paragraph,
     // or the last seconds), past the end — the next chapter from its start
     fun paraGo(d: Int) {
+        if (peeking) { pendingSkip = "p$d"; onToVoice(); return }
         val atStart = index <= 0
         val atEnd = index >= n - 1
         if (d < 0 && atStart && onCrossChapter != null) onCrossChapter(-1) { t, s -> com.brahmadeo.supertonic.tts.utils.SkipStep.lastParagraph(t, s) }
@@ -415,6 +418,8 @@ fun PlaybackScreen(
         else playFrom(paraStep(d))
     }
     fun timeGo(d: Int) {
+        // 2.20: another chapter looked at — the step is the voice's: back to it first, then the step
+        if (peeking) { pendingSkip = "t$d"; onToVoice(); return }
         val sec = com.brahmadeo.supertonic.tts.utils.SkipStep.seconds(pageCtx)
         val to = com.brahmadeo.supertonic.tts.utils.SkipStep.byTime(sentences, index, d, sec, speed)
         when {
@@ -423,6 +428,13 @@ fun PlaybackScreen(
             d < 0 -> onCrossChapter(-1) { _, s -> com.brahmadeo.supertonic.tts.utils.SkipStep.fromEnd(s, sec, speed) }
             else -> onCrossChapter(1) { _, _ -> 0 }
         }
+    }
+    LaunchedEffect(peeking, text) {
+        val p = pendingSkip ?: return@LaunchedEffect
+        if (peeking) return@LaunchedEffect
+        pendingSkip = null
+        val d = p.substring(1).toInt()
+        when (p[0]) { 't' -> timeGo(d); 'p' -> paraGo(d); else -> playFrom((index + d).coerceIn(0, (n - 1).coerceAtLeast(0))) }
     }
 
     // time left: remaining characters at the current pace
@@ -824,7 +836,7 @@ fun PlaybackScreen(
                                         description = stringResource(AppR.string.player_back_time, sec),
                                         enabled = canBack,
                                         onClick = { timeGo(-1) },
-                                        onLongClick = { playFrom((index - 1).coerceAtLeast(0)) }
+                                        onLongClick = { if (peeking) { pendingSkip = "l-1"; onToVoice() } else playFrom((index - 1).coerceAtLeast(0)) }
                                     )
                                     FilledIconButton(
                                         onClick = {
@@ -848,7 +860,7 @@ fun PlaybackScreen(
                                         description = stringResource(AppR.string.player_on_time, sec),
                                         enabled = canOn,
                                         onClick = { timeGo(1) },
-                                        onLongClick = { playFrom((index + 1).coerceAtMost((n - 1).coerceAtLeast(0))) }
+                                        onLongClick = { if (peeking) { pendingSkip = "l1"; onToVoice() } else playFrom((index + 1).coerceAtMost((n - 1).coerceAtLeast(0))) }
                                     )
                                     SkipButton(
                                         icon = Icons.Default.SkipNext,

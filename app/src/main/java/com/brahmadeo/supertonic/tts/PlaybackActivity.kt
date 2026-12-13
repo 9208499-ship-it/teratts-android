@@ -89,18 +89,19 @@ class PlaybackActivity : ComponentActivity() {
         if (result.resultCode != RESULT_OK) return@registerForActivityResult
         val text = com.brahmadeo.supertonic.tts.utils.TextHandoff.unwrap(this, result.data?.getStringExtra(EbookOutlineActivity.EXTRA_TEXT)) ?: return@registerForActivityResult
         val atPlace = result.data?.getBooleanExtra("open_player", false) == true
-        // 2.19: the voice on and a chapter of the same book chosen — only the screen goes there (the contents
-        // moved the book's chapter: it is put back, the voice goes on to its own next one)
-        val before = tocMark
-        tocMark = null
+        // 2.20: opened while the voice read — the chapter is only looked at (the contents did not move the book's
+        // chapter; the voice may have gone on to its next one meanwhile, and that one stays)
         val bs = com.brahmadeo.supertonic.tts.utils.BookSession
-        if (before != null && voiceAlive() && before.first != null && before.first == bs.currentPath(this)) {
-            val chosen = bs.currentIndex(this)
-            bs.restore(this, before)
-            if (chosen == before.second) { endPeek(show = true); return@registerForActivityResult }
-            val pr = prepared(text)
-            lookAside(chosen, text, 0, pick = { s -> if (atPlace) PlaybackService.resumeIndex(this, pr, s, currentSpeed) ?: 0 else 0 })
-            return@registerForActivityResult
+        val look = result.data?.getIntExtra(EbookOutlineActivity.EXTRA_LOOK_CHAPTER, -1) ?: -1
+        if (result.data?.hasExtra(EbookOutlineActivity.EXTRA_LOOK_CHAPTER) == true) {
+            if (look >= 0 && voiceAlive()) {
+                if (look == bs.currentIndex(this)) { endPeek(show = true); return@registerForActivityResult }
+                val pr = prepared(text)
+                lookAside(look, text, 0, pick = { s -> if (atPlace) PlaybackService.resumeIndex(this, pr, s, currentSpeed) ?: 0 else 0 })
+                return@registerForActivityResult
+            }
+            // the voice stopped while the contents were open: the chapter chosen becomes the book's
+            if (look >= 0) bs.currentPath(this)?.let { bs.start(this, it, look, text) }
         }
         // "continue where I stopped" in the contents: its place; a chapter: its beginning
         openChapter(text, atPlace = atPlace)
@@ -186,13 +187,11 @@ class PlaybackActivity : ComponentActivity() {
         } catch (_: Exception) {}
     }
 
-    private var tocMark: Triple<String?, Int, String?>? = null
-
     private fun openToc() {
         endPeek(show = true)
-        tocMark = com.brahmadeo.supertonic.tts.utils.BookSession.mark(this)
         val path = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this) ?: return
-        tocLauncher.launch(Intent(this, EbookOutlineActivity::class.java).putExtra(EbookOutlineActivity.EXTRA_URI, path))
+        tocLauncher.launch(Intent(this, EbookOutlineActivity::class.java).putExtra(EbookOutlineActivity.EXTRA_URI, path)
+            .putExtra(EbookOutlineActivity.EXTRA_LOOK, voiceAlive()))
     }
 
     /** Show [raw] (a chapter of the book) in the player; keep reading if it was reading. */

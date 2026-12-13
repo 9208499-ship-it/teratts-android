@@ -96,6 +96,14 @@ class EbookOutlineActivity : ComponentActivity() {
     private var bookPath: String? = null
     /** "Continue": the main screen starts reading right away, from the saved place. */
     private var autoPlay = false
+    // 2.20: opened from the player while the voice reads — a chapter chosen is only looked at: the book's
+    // chapter (the voice's) is not moved; the chapter's number goes back with the text
+    private val lookOnly by lazy { intent.getBooleanExtra(EXTRA_LOOK, false) }
+    private var lookChapter = -1
+    private fun startOrLook(book: String, index: Int, text: String) {
+        if (lookOnly) lookChapter = index
+        else com.brahmadeo.supertonic.tts.utils.BookSession.start(this, book, index, text)
+    }
     /** The book is continued at its saved place: the main screen opens the player there. */
     private var openPlayer = false
 
@@ -123,13 +131,14 @@ class EbookOutlineActivity : ComponentActivity() {
                     onTextExtracted = { text ->
                         // a chapter has just started a book session; pages picked by hand
                         // (PDF) do not continue into the book, so the session ends
-                        if (!com.brahmadeo.supertonic.tts.utils.BookSession.matches(this, text)) {
+                        if (!lookOnly && !com.brahmadeo.supertonic.tts.utils.BookSession.matches(this, text)) {
                             com.brahmadeo.supertonic.tts.utils.BookSession.clear(this)
                         }
                         val resultIntent = Intent()
                         resultIntent.putExtra(EXTRA_TEXT, com.brahmadeo.supertonic.tts.utils.TextHandoff.wrap(this, text))
                         resultIntent.putExtra("auto_play", autoPlay)
                         resultIntent.putExtra("open_player", openPlayer)
+                        if (lookOnly) resultIntent.putExtra(EXTRA_LOOK_CHAPTER, lookChapter)
                         setResult(RESULT_OK, resultIntent)
                         finish()
                     },
@@ -190,7 +199,7 @@ class EbookOutlineActivity : ComponentActivity() {
                     val text = ebookParser.extractText(pub, pub.readingOrder[saved.chapter]).getOrNull()
                     isExtracting = false
                     if (!text.isNullOrBlank()) {
-                        com.brahmadeo.supertonic.tts.utils.BookSession.start(this@EbookOutlineActivity, book, saved.chapter, text)
+                        startOrLook(book, saved.chapter, text)
                         openPlayer = true
                         onTextExtracted(text)
                     }
@@ -351,7 +360,7 @@ class EbookOutlineActivity : ComponentActivity() {
                                 val result = ebookParser.extractText(publication, link)
                                 setExtracting(false)
                                 result.onSuccess { text ->
-                                    com.brahmadeo.supertonic.tts.utils.BookSession.start(this@EbookOutlineActivity, book, saved.chapter, text)
+                                    startOrLook(book, saved.chapter, text)
                                     autoPlay = true
                                     openPlayer = true
                                     onTextExtracted(text)
@@ -428,7 +437,7 @@ class EbookOutlineActivity : ComponentActivity() {
                         }
                         val book = bookPath
                         if (index >= 0 && book != null) {
-                            com.brahmadeo.supertonic.tts.utils.BookSession.start(this@EbookOutlineActivity, book, index, text)
+                            startOrLook(book, index, text)
                         }
                         onTextExtracted(text)
                     }
@@ -733,5 +742,7 @@ class EbookOutlineActivity : ComponentActivity() {
         const val EXTRA_URI = "ebook_uri"
         const val EXTRA_TEXT = "extracted_text"
         const val EXTRA_CONTINUE = "continue_book"
+        const val EXTRA_LOOK = "look_only"
+        const val EXTRA_LOOK_CHAPTER = "look_chapter"
     }
 }
