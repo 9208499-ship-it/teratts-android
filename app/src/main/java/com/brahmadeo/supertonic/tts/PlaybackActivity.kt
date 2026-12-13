@@ -719,7 +719,55 @@ class PlaybackActivity : ComponentActivity() {
             prefs0.edit().putString("last_voice_path", currentVoicePath).apply()
             try { if (isPlayingState.value && currentIndexState.intValue >= 0) playFromIndex(currentIndexState.intValue) } catch (_: Exception) { }
         }
-        // the service moved on (the next chapter) while this screen was in the background
+        followService(prefs0)
+
+        if (isBound && playbackService != null) {
+            try {
+                playbackService?.setListener(playbackListenerStub)
+                val serviceIndex = playbackService?.getCurrentIndex() ?: -1
+                if (serviceIndex != -1) {
+                    if (peekState.value != null) voiceIndex = serviceIndex
+                    else currentIndexState.intValue = serviceIndex
+                }
+            } catch (e: RemoteException) {
+                e.printStackTrace()
+            }
+        }
+        // 2.25: while the screen is shown, it checks every two seconds that it is with the voice: a new chapter
+        // begun by the voice, or the reading going on, whose news the screen missed (the old chapter stayed on
+        // the screen with ▶ while the voice read the next one) — caught up with
+        watch?.cancel()
+        watch = uiScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(2_000)
+                val svc = playbackService ?: continue
+                val active = try { svc.isServiceActive } catch (_: Exception) { continue }
+                if (active && !isServiceActiveState.value) {
+                    com.brahmadeo.supertonic.tts.utils.BookSession.log(this@PlaybackActivity, "screen: the voice reads — caught up")
+                    isServiceActiveState.value = true; isPlayingState.value = true
+                    try { svc.setListener(playbackListenerStub) } catch (_: Exception) { }
+                }
+                if (active) {
+                    val p0 = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
+                    val voiceText = peekState.value?.voiceText ?: currentText
+                    if (p0.getLong("last_text_time", 0L) > textLoadedAt && (p0.getString("last_text", "") ?: "") != voiceText) {
+                        com.brahmadeo.supertonic.tts.utils.BookSession.log(this@PlaybackActivity, "screen: the voice's new chapter caught up")
+                        followService(p0)
+                    }
+                }
+            }
+        }
+    }
+
+    private var watch: kotlinx.coroutines.Job? = null
+
+    override fun onPause() {
+        super.onPause()
+        watch?.cancel(); watch = null
+    }
+
+    /** The service moved on (the next chapter) while this screen did not hear of it: the screen follows. */
+    private fun followService(prefs0: android.content.SharedPreferences) {
         val newer = prefs0.getLong("last_text_time", 0L) > textLoadedAt
         // only when the service really moved on (a newer text): a book just opened from the
         // library ("is_resume" + its own text) used to be replaced here by the old last_text
@@ -746,19 +794,6 @@ class PlaybackActivity : ComponentActivity() {
                     PlaybackService.resumeIndex(this, currentText, sentencesState.value, currentSpeed)
                         ?.let { currentIndexState.intValue = it }
                 }
-            }
-        }
-
-        if (isBound && playbackService != null) {
-            try {
-                playbackService?.setListener(playbackListenerStub)
-                val serviceIndex = playbackService?.getCurrentIndex() ?: -1
-                if (serviceIndex != -1) {
-                    if (peekState.value != null) voiceIndex = serviceIndex
-                    else currentIndexState.intValue = serviceIndex
-                }
-            } catch (e: RemoteException) {
-                e.printStackTrace()
             }
         }
     }
