@@ -1172,13 +1172,28 @@ private fun PagedBookView(
                 var lastSettled by remember { mutableStateOf(pager.settledPage) }
                 LaunchedEffect(pager.settledPage) {
                     val s = pager.settledPage
+                    // 2.27: the pager keeps its page over a restart (an update of the app): a page number of a
+                    // longer chapter is cut down to the page after the last one, and the screen opened on
+                    // «Следующая глава» with no text. Not turned there by hand: the page of the place instead.
+                    if (s >= pages.size && s == lastSettled) {
+                        val to = pageOf((if (!followVoice && lookedAt >= 0) lookedAt else heardAt).coerceAtLeast(0))
+                        lastSettled = to
+                        pager.scrollToPage(to)
+                        return@LaunchedEffect
+                    }
                     if (s < pages.size) lookedAt = starts[s]
                     val lastSettled0 = lastSettled
                     if (s != lastSettled && !speaking) PageSound.play(ctx)
                     lastSettled = s
                     if (s != lastSettled0 && !speaking && s < pages.size) { onAnchor(starts[s]); onPageShown(book.chunkAt(starts[s])) }
                     else if (s != lastSettled0 && peeking && s < pages.size) onPageShown(book.chunkAt(starts[s]))
-                    if (s >= pages.size) onNextChapter?.invoke()
+                    if (s >= pages.size) {
+                        onNextChapter?.invoke()
+                        // 2.27: no next chapter came (none, or it could not be opened): back to the last page,
+                        // not left on a page with nothing to do
+                        kotlinx.coroutines.delay(2500)
+                        if (pager.settledPage >= pages.size) pager.animateScrollToPage(pages.size - 1)
+                    }
                 }
                 DisposableEffect(pages) {
                     register(
@@ -1236,7 +1251,10 @@ private fun PagedBookView(
                                 stringResource(AppR.string.page_next_chapter),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.primary,
+                                // 2.27: a tap on it opens the next chapter too
                                 modifier = Modifier.align(Alignment.Center)
+                                    .clickable { onNextChapter?.invoke() }
+                                    .padding(16.dp)
                             )
                         } else {
                             // a tap on what is not text (between paragraphs, the margins, below the last line):

@@ -115,6 +115,18 @@ object BookSession {
         return null
     }
 
+    /** 2.27: reading-order index of chapter [text] (the chapter on the screen), or null — the session does NOT move. */
+    fun indexOf(context: Context, text: String): Int? {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (p.getString(KEY_PATH, null) == null) return null
+        val t = text.trim()
+        val cur = p.getString(KEY_PREFIX, null)
+        if (!cur.isNullOrEmpty() && t.startsWith(cur)) return p.getInt(KEY_INDEX, -1).takeIf { it >= 0 }
+        val map = try { org.json.JSONObject(p.getString(KEY_CHAPTERS, "{}") ?: "{}") } catch (e: Exception) { return null }
+        for (prefix in map.keys()) if (prefix.isNotEmpty() && t.startsWith(prefix)) return map.getInt(prefix)
+        return null
+    }
+
     /** Reading-order index of the chapter being read, or -1. */
     fun currentIndex(context: Context): Int =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_INDEX, -1)

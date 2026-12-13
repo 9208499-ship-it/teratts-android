@@ -232,7 +232,9 @@ class PlaybackActivity : ComponentActivity() {
         val bs = com.brahmadeo.supertonic.tts.utils.BookSession
         val p = peekState.value
         if (p == null && !voiceAlive()) { stepChapter(dir); return }
-        val from = p?.shown ?: bs.currentIndex(this)
+        // 2.27: from the chapter on the screen (the session's index could be behind it: the next chapter
+        // was then the one on the screen, and nothing happened)
+        val from = p?.shown ?: bs.indexOf(this, currentText) ?: bs.currentIndex(this)
         uiScope.launch {
             val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try { bs.peekChapter(this@PlaybackActivity, from, dir) } catch (e: Exception) { null }
@@ -243,7 +245,11 @@ class PlaybackActivity : ComponentActivity() {
             val cur = peekState.value
             val voiceText = cur?.voiceText ?: currentText
             if (cur == null) { voiceIndex = currentIndexState.intValue.coerceAtLeast(0) }
-            if (prepared == voiceText) { endPeek(show = true); return@launch }
+            if (prepared == voiceText) {
+                if (cur != null) endPeek(show = true)
+                else Toast.makeText(this@PlaybackActivity, getString(R.string.player_no_chapter), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
             peekState.value = Peek(voiceText, got.first, cur?.voiceSentences ?: sentencesState.value)
             currentText = prepared
             setupList(prepared, adopt = false)
