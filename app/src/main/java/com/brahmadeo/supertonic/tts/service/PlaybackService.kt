@@ -1084,8 +1084,16 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         val end = entries.getOrNull(k + 1)?.get(1)
                             ?: if (isSynthesizing) maxOf(framesWritten, estimate) else framesWritten
                         // the sentence being heard is known exactly (its marker); otherwise an estimate
-                        val fraction = if (subPos != null) com.brahmadeo.supertonic.tts.utils.SpokenProgress.fractionAt(sentences.getOrNull(idx) ?: "", subPos.toInt())
-                            else if (end > start) ((head - start).toFloat() / (end - start)).coerceIn(0f, 1f) else 0f
+                        val part = if (end > start) ((head - start).toFloat() / (end - start)).coerceIn(0f, 1f) else 0f
+                        // 2.30: inside a sentence known by its marker the share goes on from its start to the
+                        // next sentence's (it stood at the sentence's first word: the word lit on the screen stuck)
+                        val fraction = if (subPos != null) {
+                            val sentence = sentences.getOrNull(idx) ?: ""
+                            val from = com.brahmadeo.supertonic.tts.utils.SpokenProgress.fractionAt(sentence, subPos.toInt())
+                            val next = entries.getOrNull(k + 1)?.takeIf { it[0].toInt() == idx }?.getOrNull(2)
+                            val to = if (next != null) com.brahmadeo.supertonic.tts.utils.SpokenProgress.startFractionAt(sentence, next.toInt()) - 0.002f else 1f
+                            (from + (to - from).coerceAtLeast(0f) * part).coerceIn(0f, 1f)
+                        } else part
                         if (idx != lastIndex) {
                             lastIndex = idx
                             currentSentenceIndex = idx

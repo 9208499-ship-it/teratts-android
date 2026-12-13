@@ -114,6 +114,21 @@ object SpokenProgress {
         return 1f
     }
 
+    /** 2.30: the share of [text] at which the word starting at or after [pos] begins (just before it: its sentence not yet). */
+    fun startFractionAt(text: String, pos: Int): Float {
+        val words = WORD.findAll(text).toList()
+        if (words.isEmpty()) return 0f
+        val w = FloatArray(words.size) { weightOf(words[it].value) }
+        val p = FloatArray(words.size) { pauseAfter(text, words[it].range.last + 1) }
+        val total = w.sum() + p.sum()
+        var acc = 0f
+        for (i in words.indices) {
+            if (words[i].range.first >= pos) return (acc / total).coerceIn(0f, 1f)
+            acc += w[i] + p[i]
+        }
+        return 1f
+    }
+
     /** Character range of the word being spoken at [fraction] (0..1) of [text], or null. */
     fun wordAt(text: String, fraction: Float): IntRange? {
         val words = WORD.findAll(text).toList()
