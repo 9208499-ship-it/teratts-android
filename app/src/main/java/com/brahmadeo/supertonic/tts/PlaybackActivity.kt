@@ -776,7 +776,16 @@ class PlaybackActivity : ComponentActivity() {
             // another chapter is looked at: the screen stays on it, only the voice's chapter is kept up to date
             val newText = prefs0.getString("last_text", "") ?: ""
             textLoadedAt = prefs0.getLong("last_text_time", 0L)
-            if (newText.isNotEmpty() && newText != peek.voiceText) peekState.value = Peek(newText, peek.shown, splitOf(newText))
+            // (2.25: the voice came to the chapter being looked at — they are together again, its phrase lit, as
+            // when the screen hears of the new chapter in time; before, the light stayed off)
+            if (newText.isNotEmpty() && newText == currentText) {
+                peekState.value = null
+                val at = try { playbackService?.getCurrentIndex() ?: -1 } catch (_: Exception) { -1 }
+                voiceIndex = at.coerceAtLeast(0)
+                currentIndexState.intValue = voiceIndex
+                spokenFractionState.floatValue = -1f
+                jumpSeq.intValue++
+            } else if (newText.isNotEmpty() && newText != peek.voiceText) peekState.value = Peek(newText, peek.shown, splitOf(newText))
         } else if (newer) {
             val prefs = prefs0
             val newText = prefs.getString("last_text", "") ?: ""
