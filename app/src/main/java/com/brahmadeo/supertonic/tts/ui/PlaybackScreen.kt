@@ -267,7 +267,8 @@ fun PlaybackScreen(
     voiceChapterNo: Int? = null,
     // 2.19: another chapter looked at — what the voice has left of its own (characters), -1 — not so
     voiceLeftChars: Int = -1,
-    voiceLeftSec: Float = -1f
+    voiceLeftSec: Int = -1,
+    onSkipTime: (Int) -> Boolean = { false }
 ) {
     // ⚙ while reading: the sheet of the reading's settings
     var sheetOpen by remember { mutableStateOf(false) }
@@ -443,9 +444,9 @@ fun PlaybackScreen(
     fun timeGo(d: Int) {
         // 2.20: another chapter looked at — the step is the voice's: back to it first, then the step
         if (peeking) { pendingSkip = "t$d"; onToVoice(); return }
+        if (onSkipTime(d)) { followVoice = true; return }
         val sec = com.brahmadeo.supertonic.tts.utils.SkipStep.seconds(pageCtx)
-        val to = com.brahmadeo.supertonic.tts.utils.SkipStep.byTime(sentences, index, d, sec, speed,
-            com.brahmadeo.supertonic.tts.utils.PhraseTimes.of(text))
+        val to = com.brahmadeo.supertonic.tts.utils.SkipStep.byTime(sentences, index, d, sec, speed)
         when {
             to != null -> playFrom(to)
             onCrossChapter == null -> playFrom(if (d < 0) 0 else (n - 1).coerceAtLeast(0))
@@ -465,11 +466,7 @@ fun PlaybackScreen(
     var sliderSpeed by remember(speed) { mutableStateOf(speed) }
     val screenLeftChars = remember(sentences, index) { sentences.drop(index).sumOf { it.length } }
     val remainingChars = if (voiceLeftChars >= 0) voiceLeftChars else screenLeftChars
-    // (2.26: a chapter played from its file — its phrases' real lengths)
-    val leftAt1 = if (voiceLeftSec >= 0f) voiceLeftSec
-        else if (voiceLeftChars >= 0) -1f
-        else com.brahmadeo.supertonic.tts.utils.PhraseTimes.left(text, index) ?: -1f
-    val remainingSeconds = if (leftAt1 >= 0f) (leftAt1 / sliderSpeed.coerceAtLeast(0.3f)).toInt()
+    val remainingSeconds = if (voiceLeftSec >= 0) voiceLeftSec
         else (remainingChars / (CHARS_PER_SECOND * sliderSpeed.coerceAtLeast(0.3f))).toInt()
 
     // As in Moon+ Reader: the text takes the whole screen. Not reading aloud — a tap shows the bars

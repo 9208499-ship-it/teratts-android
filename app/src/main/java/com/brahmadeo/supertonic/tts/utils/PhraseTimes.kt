@@ -1,32 +1,39 @@
 package com.brahmadeo.supertonic.tts.utils
 
-/**
- * 2.26: how long each phrase of the chapter being played sounds — known exactly for a chapter made
- * beforehand (its file holds where each phrase begins), at speed 1. The time steps (⏪ ⏩, the headphones'
- * buttons) and the time left in the chapter use it instead of the estimate from the phrases' letters
- * (a phrase with a long number: 6.6 s heard, 2 s estimated). Kept until another chapter is played.
- */
-object PhraseTimes {
-    class Entry(val text: String, val sec: FloatArray)
+import androidx.compose.runtime.mutableStateOf
+import kotlin.math.ceil
+import kotlin.math.roundToLong
 
-    val now = androidx.compose.runtime.mutableStateOf<Entry?>(null)
+/** Sample positions of a prepared chapter, at its original speed. */
+class PhraseTimes(private val starts: LongArray, val rate: Int) {
+    data class Point(val phrase: Int, val sample: Long)
+    data class Remaining(val text: String, val seconds: Int)
 
-    /** The chapter [text] starts playing — from its file ([index]), or voiced live (null: not known). */
-    fun set(text: String, index: BookPrep.Index?) {
-        if (index == null) { if (now.value != null) now.value = null; return }
-        val rate = index.pcmRate.toFloat().coerceAtLeast(1f)
-        val st = index.starts
-        now.value = Entry(text, FloatArray((st.size - 1).coerceAtLeast(0)) { i -> ((st[i + 1] - st[i]).coerceAtLeast(0L)) / rate })
+    val end: Long get() = starts.last()
+    val duration: Double get() = end.toDouble() / rate
+
+    fun startOf(phrase: Int): Long = starts[phrase]
+
+    /** Positive seconds count from the start; negative seconds count from the end. */
+    fun pointAt(seconds: Double): Point {
+        val fromStart = if (seconds < 0) duration + seconds else seconds
+        val sample = (fromStart * rate).roundToLong().coerceIn(0, (end - 1).coerceAtLeast(0))
+        var lo = 0
+        var hi = starts.lastIndex
+        while (lo + 1 < hi) {
+            val middle = (lo + hi) ushr 1
+            if (starts[middle] <= sample) lo = middle else hi = middle
+        }
+        return Point(lo, sample)
     }
 
-    /** The phrases' lengths in seconds (speed 1) if [text] is the chapter they were taken for. */
-    fun of(text: String): FloatArray? = now.value?.takeIf { it.text == text }?.sec
+    fun heardSample(start: Long, playedFrames: Long, speed: Float): Long =
+        (start + (playedFrames.coerceAtLeast(0) * speed.toDouble()).roundToLong()).coerceAtMost(end)
 
-    /** Seconds (speed 1) from phrase [from] to the chapter's end, or null if not known. */
-    fun left(text: String, from: Int): Float? {
-        val s = of(text) ?: return null
-        var t = 0f
-        for (i in from.coerceAtLeast(0) until s.size) t += s[i]
-        return t
+    fun left(sample: Long, speed: Float): Int =
+        ceil((end - sample).coerceAtLeast(0) / (rate * speed.toDouble())).toInt()
+
+    companion object {
+        val remaining = mutableStateOf<Remaining?>(null)
     }
 }

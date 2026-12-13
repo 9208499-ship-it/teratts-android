@@ -843,7 +843,7 @@
     <string name="line_spacing_title">Между строками</string>
     <string name="margins_title">Поля</string>
     <string name="focus_title">Чтение глазами</string>
-    <string name="focus_desc">Пока голос читает, читаемое предложение держится в середине экрана, остальной текст бледнее</string>
+    <string name="focus_desc">При прокрутке читаемое предложение держится ближе к середине экрана. При прокрутке и листании страниц остальной текст приглушён.</string>
     <string name="awake_title">Не гасить экран, пока звучит голос</string>
     <string name="awake_desc">Чтобы слушать и читать глазами</string>
     <string name="look_title">Оформление</string>

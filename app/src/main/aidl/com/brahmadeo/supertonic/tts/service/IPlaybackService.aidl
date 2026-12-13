@@ -15,4 +15,5 @@ interface IPlaybackService {
     int getCurrentIndex();
     oneway void setSpeed(float speed);
     oneway void exportBook(String lang, String stylePath, float speed, int steps, String outputDir, int onlyChapter);
+    oneway void skipTime(int direction);
 }

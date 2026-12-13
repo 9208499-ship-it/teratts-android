@@ -48,6 +48,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.async
+import com.brahmadeo.supertonic.tts.utils.PhraseTimes
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -97,6 +98,10 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
 
         override fun setSpeed(speed: Float) {
             this@PlaybackService.liveSpeed = speed.coerceIn(0.5f, 2.5f)
+        }
+
+        override fun skipTime(direction: Int) {
+            this@PlaybackService.skipTime(direction)
         }
 
         override fun getCurrentIndex(): Int {
@@ -669,6 +674,17 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     @Volatile private var framesWritten = 0L
     @Volatile private var headBase = 0L
 
+    private class PreparedPlayback(
+        val generation: Int, val times: PhraseTimes, val startSample: Long, val speed: Float
+    ) {
+        fun sampleAt(head: Long): Long = times.heardSample(startSample, head, speed)
+    }
+
+    @Volatile private var preparedPlayback: PreparedPlayback? = null
+
+    private fun playbackHead(): Long =
+        audioTrack?.let { (it.playbackHeadPosition.toLong() and 0xffffffffL) - headBase } ?: 0L
+
     private fun notifyListenerSpoken(index: Int, fraction: Float) {
         val n = listeners.beginBroadcast()
         for (i in 0 until n) {
@@ -744,13 +760,24 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val a = lastPlay ?: return
         val sentences = textNormalizer.splitIntoSentences(a.text, autoDetectRussian(a.text, a.lang))
         val ss = com.brahmadeo.supertonic.tts.utils.SkipStep
-        val to = ss.byTime(sentences, currentSentenceIndex.coerceAtLeast(0), d, ss.seconds(this), liveSpeed,
-            com.brahmadeo.supertonic.tts.utils.PhraseTimes.of(a.text))
+        val seconds = ss.seconds(this)
+        val recorded = preparedPlayback?.takeIf { it.generation == playGen.get() }
+        val target = recorded?.let {
+            val head = try { playbackHead() } catch (_: Exception) { return@let null }
+            it.sampleAt(head).toDouble() / it.times.rate + d * seconds * it.speed.toDouble()
+        }
+        if (target != null && recorded != null && target >= 0.0 && target < recorded.times.duration) {
+            val phrase = recorded.times.pointAt(target).phrase
+            synthesizeAndPlay(a.text, a.lang, a.style, liveSpeed, a.steps, phrase, target)
+            return
+        }
+        val to = if (target == null) ss.byTime(sentences, currentSentenceIndex.coerceAtLeast(0), d, seconds, liveSpeed) else null
         when {
             to != null -> synthesizeAndPlay(a.text, a.lang, a.style, liveSpeed, a.steps, to)
             // (the chapter goes on until the next one is opened: starting it stops this one)
             d > 0 && com.brahmadeo.supertonic.tts.utils.BookSession.matches(this, a.text) ->
-                continueWithNextChapter(a.lang, a.style, a.steps)
+                continueWithNextChapter(a.lang, a.style, a.steps,
+                    target?.let { (it - recorded!!.times.duration).coerceAtLeast(0.0) })
             // back from the chapter's start: the last seconds of the chapter before (as the screen's button)
             d < 0 && com.brahmadeo.supertonic.tts.utils.BookSession.matches(this, a.text) -> serviceScope.launch {
                 val gen = playGen.get()
@@ -765,14 +792,20 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     .putLong("last_text_time", System.currentTimeMillis()).apply()
                 notifyListenerTextChanged()
                 val s = textNormalizer.splitIntoSentences(text, autoDetectRussian(text, a.lang))
-                synthesizeAndPlay(text, a.lang, a.style, liveSpeed, a.steps, ss.fromEnd(s, ss.seconds(this@PlaybackService), liveSpeed))
+                val back = target?.let { kotlin.math.ceil(-it / recorded!!.speed).toInt() } ?: seconds
+                synthesizeAndPlay(text, a.lang, a.style, liveSpeed, a.steps, ss.fromEnd(s, back, liveSpeed), target)
             }
             else -> synthesizeAndPlay(a.text, a.lang, a.style, liveSpeed, a.steps, if (d < 0) 0 else (sentences.size - 1).coerceAtLeast(0))
         }
     }
 
-    fun synthesizeAndPlay(text: String, lang: String, stylePath: String, speed: Float, steps: Int, startIndex: Int = 0) {
+    fun synthesizeAndPlay(
+        text: String, lang: String, stylePath: String, speed: Float, steps: Int,
+        startIndex: Int = 0, startAtSeconds: Double? = null
+    ) {
         val gen = playGen.incrementAndGet()
+        preparedPlayback = null
+        PhraseTimes.remaining.value = null
         starting = true
         liveSpeed = speed
         lastPlay = PlayArgs(text, lang, stylePath, steps)
@@ -865,11 +898,16 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 // resumed: the saved place, a minute back
                 // a chapter of the book being read (any, not only the last one): make it current
                 com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this@PlaybackService, text)
-                val requestedIndex = if (startIndex == RESUME_INDEX) {
-                    resumeIndex(this@PlaybackService, text, sentences, speed) ?: 0
-                } else startIndex
                 // the book's place (Locator-like: chapter, progression, quote) when reading a book
                 val bookScope = com.brahmadeo.supertonic.tts.utils.BookSession.scopeFor(this@PlaybackService, text)
+                val prepBook = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this@PlaybackService)
+                    ?.takeIf { bookScope.isNotEmpty() }
+                val prepared = prepBook?.let { com.brahmadeo.supertonic.tts.utils.BookPrep.find(this@PlaybackService, it, text, totalSentences, stylePath) }
+                val times = prepared?.let { PhraseTimes(it.starts, it.pcmRate) }
+                val point = startAtSeconds?.let { times?.pointAt(it) }
+                val requestedIndex = point?.phrase ?: if (startIndex == RESUME_INDEX) {
+                    resumeIndex(this@PlaybackService, text, sentences, speed) ?: 0
+                } else startIndex
                 // the session's chapter number only if this text IS the session's chapter: a text of
                 // another book (known by its beginning) would take that book's number — and its
                 // place jumped to another chapter or the start (Huawei, two books, 1.26)
@@ -896,6 +934,12 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 val validStartIndex = if (requestedIndex in 0 until totalSentences) requestedIndex
                     else if (requestedIndex >= totalSentences) (totalSentences - 1).coerceAtLeast(0) else 0
                 currentSentenceIndex = validStartIndex
+                val preparedSpeed = if (kotlin.math.abs(speed - 1f) > 0.01f) speed else 1f
+                val recording = times?.let {
+                    PreparedPlayback(gen, it, point?.sample ?: it.startOf(validStartIndex), preparedSpeed)
+                }
+                preparedPlayback = recording
+                val firstOffset = point?.let { it.sample - times!!.startOf(validStartIndex) } ?: 0L
                 // a timer that ran out while nothing was read does not stop the reading just started
                 if (com.brahmadeo.supertonic.tts.utils.SleepTimer.expired(this@PlaybackService)) {
                     com.brahmadeo.supertonic.tts.utils.SleepTimer.off(this@PlaybackService)
@@ -924,8 +968,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 // made beforehand into a file has its roles in the file.
                 roleAheadMark = null
                 val roleFrom = chunkRanges.getOrNull(validStartIndex)?.first ?: 0
-                val roleLive = bookScope.isEmpty() || com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this@PlaybackService)
-                    ?.let { com.brahmadeo.supertonic.tts.utils.BookPrep.find(this@PlaybackService, it, text, totalSentences, stylePath) } == null
+                val roleLive = prepared == null
                 // the next chapter reached by reading (begun from what was made ahead): no wait — the model read it
                 // while the last one was read (1.56)
                 if (early == null && roleLive) roleModelFirst(text, bookScope, roleFrom) { gen != playGen.get() || !isActive }
@@ -951,16 +994,12 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     if (earlyPlan != null) early.modelReady else rolePlanReady)
                 if (roleLive) roleLlmAhead(text, sentences, lang, stylePath, llmPlanStamp)
                 // a chapter made beforehand (BookPrep): played from its file — no neural network, no stalls
-                val prepBook = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this@PlaybackService)
-                    ?.takeIf { bookScope.isNotEmpty() }
-                val prepared = prepBook?.let { com.brahmadeo.supertonic.tts.utils.BookPrep.find(this@PlaybackService, it, text, totalSentences, stylePath) }
                 val prepReader = prepared?.let { com.brahmadeo.supertonic.tts.utils.BookPrep.Reader(it) { m -> com.brahmadeo.supertonic.tts.utils.BookSession.log(this@PlaybackService, m) } }
                 if (prepared != null) Log.i(TAG, "Prepared audio: the chapter plays from its file")
                 val playingFile = java.util.concurrent.atomic.AtomicBoolean(prepared != null)
                 fun playbackStopped() = gen != playGen.get() ||
                     (!playingFile.get() && SupertonicTTS.isCancelled())
                 fromFile = prepared != null
-                com.brahmadeo.supertonic.tts.utils.PhraseTimes.set(text, prepared)
                 if (prepared != null) com.brahmadeo.supertonic.tts.utils.BookSession.log(this@PlaybackService, "file: playing from ${prepared.file.name} (${prepared.rate} Hz), phrase ${requestedIndex + 1}")
                 // made beforehand: the engine is free — the book is prepared further meanwhile (if it may);
                 // voiced now: preparing alongside the last chapter gives the engine back
@@ -1027,8 +1066,14 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     val markPath = if (bookChapter >= 0) com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this@PlaybackService) else null
                     while (isActive) {
                         kotlinx.coroutines.delay(120)
-                        val t = audioTrack ?: continue
-                        val head = try { (t.playbackHeadPosition.toLong() and 0xffffffffL) - headBase } catch (_: Exception) { continue }
+                        if (audioTrack == null) continue
+                        val head = try { playbackHead() } catch (_: Exception) { continue }
+                        if (recording != null && preparedPlayback === recording && gen == playGen.get()) {
+                            val seconds = recording.times.left(recording.sampleAt(head), recording.speed)
+                            if (PhraseTimes.remaining.value?.seconds != seconds || PhraseTimes.remaining.value?.text != text) {
+                                PhraseTimes.remaining.value = PhraseTimes.Remaining(text, seconds)
+                            }
+                        }
                         val entries = timeline.toList()
                         val k = entries.indexOfLast { it[1] <= head }
                         if (k < 0) continue
@@ -1208,16 +1253,25 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             if (gen != playGen.get()) break
                             fromFile = false
                             playingFile.set(false)
+                            if (preparedPlayback === recording) {
+                                preparedPlayback = null
+                                PhraseTimes.remaining.value = null
+                            }
                         }
                         if (ready != null) {
+                            var skip = if (index == validStartIndex) firstOffset else 0L
                             for ((charAt, pcm0) in ready) {
                                 if (playbackStopped() || !isActive) break
+                                val omitted = minOf(skip, pcm0.size.toLong() / 2)
+                                skip -= omitted
+                                if (omitted * 2 >= pcm0.size) continue
+                                val audible = if (omitted == 0L) pcm0 else pcm0.copyOfRange((omitted * 2).toInt(), pcm0.size)
                                 if (sentStarts.size > 1) {
                                     val m = ByteArray(0)
                                     subMarkers[m] = longArrayOf(index.toLong(), charAt.toLong())
                                     try { channel.send(m) } catch (_: Exception) { break }
                                 }
-                                val pcm = if (Math.abs(liveSpeed - 1f) > 0.01f) SupertonicTTS.stretch(pcm0, liveSpeed) else pcm0
+                                val pcm = if (preparedSpeed != 1f) SupertonicTTS.stretch(audible, preparedSpeed) else audible
                                 if (pcm.isEmpty()) continue
                                 try { channel.send(pcm) } catch (_: Exception) { break }
                                 result = pcm; sentenceBytes += pcm.size
@@ -2552,9 +2606,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             val rate = st.getInt("rate")
                             // checked by ear on the server: what it found and voiced again
                             st.optJSONObject("heard")?.let { h ->
-                                if (h.optInt("flagged") > 0) com.brahmadeo.supertonic.tts.utils.BookSession.log(this,
-                                    "глава ${rc.n + 1}: проверка на слух — подозрительных кусков ${h.optInt("flagged")}, " +
-                                        "переозвучено ${h.optInt("fixed")}, осталось ${h.optJSONArray("left")?.length() ?: 0}")
+                                val error = h.optString("error")
+                                val report = if (error.isNotEmpty()) "проверка на слух не завершилась"
+                                    else "проверка на слух — подозрительных кусков ${h.optInt("flagged")}, " +
+                                        "переозвучено ${h.optInt("fixed")}, осталось ${h.optJSONArray("left")?.length() ?: 0}"
+                                com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "глава ${rc.n + 1}: $report")
                             }
                             val dir = prep.bookDir(this, book).apply { mkdirs() }
                             // 2.08: Opus 32 kbit/s (half the size of AAC 64 — mobile data); a server
@@ -2921,6 +2977,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     @Volatile private var pauseSeq = 0
 
     fun stopPlayback(removeNotification: Boolean = true) {
+        preparedPlayback = null
+        PhraseTimes.remaining.value = null
         if (currentSentenceIndex >= 0) com.brahmadeo.supertonic.tts.utils.BookSession.log(this,
             "place: stop at phrase ${currentSentenceIndex + 1}")
         placeLoggedAt = 0L
@@ -2999,7 +3057,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         listeners.finishBroadcast()
     }
 
-    private fun continueWithNextChapter(lang: String, stylePath: String, steps: Int) {
+    private fun continueWithNextChapter(lang: String, stylePath: String, steps: Int, startAtSeconds: Double? = null) {
         val gen = playGen.get()
         serviceScope.launch {
             val next = try {
@@ -3021,7 +3079,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             // at the end of chapter 4 the reading jumped to the middle of chapter 5 (tolyos, 4PDA)
             getSharedPreferences(POSITIONS_PREFS, MODE_PRIVATE).edit()
                 .remove(positionKey(prepared)).remove(positionKey(prepared) + "_t").apply()
-            synthesizeAndPlay(prepared, lang, stylePath, liveSpeed, steps, 0)
+            synthesizeAndPlay(prepared, lang, stylePath, liveSpeed, steps, 0, startAtSeconds)
         }
     }
 
