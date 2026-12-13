@@ -625,8 +625,9 @@ class RussianNumberNormalizer {
     private val centuryRangeRegex = Regex(
         "(?<![\\p{L}\\d])((?:в|В)\\s+)?(\\d{1,2}|[IVXLC]{1,6})\\s?[–—-]\\s?(\\d{1,2}|[IVXLC]{1,6})\\s?вв\\.")
     private val centuryAbbrRegex = Regex("(?<![\\p{L}\\d])((?:в|В)\\s+)?(\\d{1,2}|[IVXLC]{1,6})\\s?(вв|в)\\.")
-    // "+10 к силе" → "плюс 10 к силе"
-    private val plusNumberRegex = Regex("(?<![\\p{L}\\d+])\\+(?=\\d)")
+    // "+10 к силе" → "плюс 10 к силе"; 2.35: also with a space ("Магии + 30 %", "Мистицизм + 25"): the lone
+    // "+" was left in the text, and the engine takes "+" for a stress mark — the words after it were lost
+    private val plusNumberRegex = Regex("(?<![\\p{L}\\d+])\\+[ \\u00A0]?(?=\\d)")
 
     private fun centuryOrdinal(token: String, prepositional: Boolean): String? {
         val n = token.toLongOrNull() ?: romanToInt(token) ?: return null
