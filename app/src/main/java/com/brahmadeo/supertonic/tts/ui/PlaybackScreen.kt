@@ -423,7 +423,8 @@ fun PlaybackScreen(
     // 🔒 while reading: the jumps are locked — ‹ › ⏪ ⏮ ⏭ ⏩, the slider, a tap on the text and
     // «К текущему месту»; a stray tap while looking for a place lost the place (4PDA, 11.2026).
     // Pause, ⚙ and ■ still work.
-    var navLocked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // 2.15: the lock is gone (owner): a tap no longer jumps, so there is nothing left to lock
+    val navLocked = false
     // 1.89: with the lock on, a tap on the text hides the voice's panel and the phone's buttons below —
     // only the text, the time and the battery stay; a tap again brings them back (4PDA: «только ты и
     // книга», handy lying on the side). The lock already means "I read, don't jump", so no new setting.
@@ -699,20 +700,11 @@ fun PlaybackScreen(
                         Column(modifier = Modifier.padding(horizontal = 12.dp).padding(top = 2.dp, bottom = 6.dp)) {
                             var seeking by remember { mutableStateOf<Float?>(null) }
                             val fraction = if (n > 1) shown.toFloat() / (n - 1) else 0f
-                            // 2.14 (as Moon+): while reading, a thin line above — 🔒, the place, the time left, «Аа»;
+                            // 2.14 (as Moon+): while reading, a thin line above — the place, the time left, «Аа»;
                             // then ‹ the slider ›; then the buttons. Everything on one line each, nothing pushed off.
                             if (speaking) {
-                                val lockCtx = androidx.compose.ui.platform.LocalContext.current
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(30.dp)) {
-                                    IconButton(onClick = {
-                                        navLocked = !navLocked
-                                        if (navLocked) android.widget.Toast.makeText(lockCtx, AppR.string.player_lock_hint, android.widget.Toast.LENGTH_SHORT).show()
-                                    }, modifier = Modifier.size(30.dp)) {
-                                        Icon(if (navLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                                            contentDescription = stringResource(if (navLocked) AppR.string.player_nav_unlock else AppR.string.player_nav_lock),
-                                            tint = if (navLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp))
-                                    }
+                                    Spacer(modifier = Modifier.width(30.dp))
                                     Text(
                                         placeLabel,
                                         style = MaterialTheme.typography.labelMedium,
