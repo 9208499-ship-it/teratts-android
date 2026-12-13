@@ -1184,7 +1184,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         if (got != null && ready == null) {
                             Log.w(TAG, "the chapter's file is cut short at phrase ${index + 1}: read live, the file let go")
                             com.brahmadeo.supertonic.tts.utils.BookSession.log(this@PlaybackService, "file: phrase ${index + 1} cut short: live from here, the file let go")
-                            prepBook?.let { b -> try { com.brahmadeo.supertonic.tts.utils.BookPrep.deleteChapter(this@PlaybackService, b, text) } catch (_: Exception) { } }
+                            prepBook?.let { b -> try { com.brahmadeo.supertonic.tts.utils.BookPrep.deleteChapter(this@PlaybackService, b, text,
+                                com.brahmadeo.supertonic.tts.utils.BookPrep.settings(this@PlaybackService, stylePath)) } catch (_: Exception) { } }
                         }
                         if (ready == null && playingFile.get()) {
                             // A damaged file falls back to live synthesis for the rest of the chapter.
@@ -2127,7 +2128,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val rate = SupertonicTTS.getAudioSampleRate()
         val dir = prep.bookDir(this, book).apply { mkdirs() }
         val key = prep.textKey(text)
-        val (writer, made) = com.brahmadeo.supertonic.tts.utils.AudioFileWriter.open(File(dir, "$key.m4a"), rate)
+        val (writer, made) = com.brahmadeo.supertonic.tts.utils.AudioFileWriter.open(prep.chapterAudio(this, book, text, madeWith, "m4a"), rate)
         val starts = ArrayList<Long>()
         val subsAll = ArrayList<List<Pair<Int, Long>>>()
         var samples = 0L
@@ -2203,7 +2204,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             Log.e(TAG, "Prepare: the chapter's index could not be saved: ${made.name}")
             return PrepEnd.FAILED_WRITE
         }
-        File(dir, "$key.webm").delete(); File(dir, "$key.mp4").delete()   // 2.08: a server chapter of the same text, made before
+        // (2.16: the same voice's server file of this chapter goes in saveIndex; other voices' stay)
         Log.i(TAG, "Prepare: chapter ready (${samples / rate} s): ${made.name}")
         return PrepEnd.DONE
     }
@@ -2485,12 +2486,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             // seeked badly — silence); older phones and older servers: AAC
                             val audio = try {
                                 if (android.os.Build.VERSION.SDK_INT < 29) throw com.brahmadeo.supertonic.tts.utils.RemotePrep.HttpError(404, "")
-                                File(dir, "$key.mp4").also { rp.download(this, rc.id, it, opus = true) }
+                                prep.chapterAudio(this, book, rc.text, rc.madeWith, "mp4").also { rp.download(this, rc.id, it, opus = true) }
                             } catch (e: com.brahmadeo.supertonic.tts.utils.RemotePrep.HttpError) {
                                 if (e.code != 404) throw e
-                                File(dir, "$key.m4a").also { rp.download(this, rc.id, it) }
+                                prep.chapterAudio(this, book, rc.text, rc.madeWith, "m4a").also { rp.download(this, rc.id, it) }
                             }
-                            for (x in listOf("m4a", "mp4", "webm")) if (x != audio.extension) File(dir, "$key.$x").delete()
                             val starts = ArrayList<Long>(); val subsAll = ArrayList<List<Pair<Int, Long>>>()
                             var samples = 0L; var p = 0
                             for (phrase in 0 until rc.phrases) {
@@ -2512,13 +2512,13 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             if (!ok && file.extension == "mp4") {
                                 // this phone does not read the Opus file well: the same chapter in AAC
                                 file.delete()
-                                file = File(dir, "$key.m4a")
+                                file = prep.chapterAudio(this, book, rc.text, rc.madeWith, "m4a")
                                 ok = try { rp.download(this, rc.id, file); check(file) } catch (e: Exception) { Log.w(TAG, "Remote: AAC too: ${e.message}"); false }
                                 Log.w(TAG, "Remote: chapter ${rc.n}: Opus did not read, AAC " + if (ok) "did" else "did not either")
                             }
                             val saved = ok && prep.saveIndex(this, book, rc.text, file, rate, starts, subsAll, stylePath, rc.madeWith)
                             if (!saved) {
-                                prep.deleteChapter(this, book, rc.text)
+                                prep.deleteChapter(this, book, rc.text, rc.madeWith)
                                 rc.saveFails++
                                 Log.w(TAG, "Remote: chapter ${rc.n} did not save on the phone (try ${rc.saveFails})")
                                 com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "server: chapter ${rc.n} did not read back whole (try ${rc.saveFails})")

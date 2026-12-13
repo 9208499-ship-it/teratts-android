@@ -254,6 +254,28 @@ object BookPrep {
 
     fun textKey(text: String) = Integer.toHexString(text.hashCode()) + "_" + text.length
 
+    /**
+     * 2.16: each voice keeps its own files of a chapter (owner: a book voiced on the server in Pocket, then
+     * listened to with Ванёк for a while — the phone made Ванёк's chapters over the server's). A chapter's
+     * files are "<text key>.<voice tag>.json/.m4a/.mp4"; the tag is the engine, the voice and the Pocket
+     * model it was made with. Files from before 2.16 ("<text key>.json") are still found and kept until the
+     * same voice makes the chapter anew.
+     */
+    private val VOICE_KEYS = listOf("модель", "голос", "модель Pocket")
+    fun voiceTag(made: List<Pair<String, String>>): String =
+        Integer.toHexString(VOICE_KEYS.joinToString("|") { k -> k + "=" + (made.firstOrNull { it.first == k }?.second ?: "") }.hashCode())
+    private fun voiceTag(made: JSONObject?): String =
+        voiceTag(VOICE_KEYS.mapNotNull { k -> made?.optString(k, "")?.takeIf { it.isNotEmpty() }?.let { k to it } })
+    /** Where the chapter [text]'s audio made with [made] is kept. */
+    fun chapterAudio(context: Context, bookPath: String, text: String, made: List<Pair<String, String>>, ext: String): File =
+        File(bookDir(context, bookPath), textKey(text) + "." + voiceTag(made) + "." + ext)
+    /** The chapter's indexes that may be for [voicePath]: its own first, then one from before 2.16. */
+    private fun indexFiles(context: Context, bookPath: String, text: String, voicePath: String): List<File> {
+        val dir = bookDir(context, bookPath)
+        val key = textKey(text)
+        return listOf(File(dir, "$key.${voiceTag(settings(context, voicePath))}.json"), File(dir, "$key.json")).filter { it.isFile }
+    }
+
     /** All the settings that change how a chapter sounds (and the voice it is read in). */
     fun fingerprint(context: Context, voicePath: String): String =
         Integer.toHexString(settings(context, voicePath).joinToString("|") { it.second }.hashCode())
@@ -292,18 +314,30 @@ object BookPrep {
         return wasKeys == cur.map { it.first }.toSet() && cur.all { (k, v) -> was.optString(k, "\u0000") == v }
     }
 
-    /** 2.07: one chapter's prepared audio let go: it is read live and made again (its stress put right). */
-    fun deleteChapter(context: Context, bookPath: String, text: String): Boolean {
+    /**
+     * 2.07: one chapter's prepared audio let go: it is read live and made again (its stress put right).
+     * [made] given (2.16): only that voice's files (a file cut short, a server chapter that did not save);
+     * null: every voice's (the stress put right concerns them all).
+     */
+    fun deleteChapter(context: Context, bookPath: String, text: String, made: List<Pair<String, String>>? = null): Boolean {
         val dir = bookDir(context, bookPath)
         val key = textKey(text)
-        val json = File(dir, "$key.json")
-        val audio = try { JSONObject(json.readText()).optString("file") } catch (e: Exception) { "" }
-        val had = json.exists()
-        json.delete()
-        File(dir, "$key.m4a").delete()
-        File(dir, "$key.webm").delete()
-        File(dir, "$key.mp4").delete()
-        if (audio.isNotEmpty()) File(dir, audio).delete()
+        val legacy = File(dir, "$key.json")
+        val legacyMine = legacy.isFile && (made == null ||
+            try { voiceTag(JSONObject(legacy.readText()).optJSONObject("settings")) == voiceTag(made) } catch (e: Exception) { true })
+        var had = false
+        if (legacyMine) {
+            val audio = try { JSONObject(legacy.readText()).optString("file") } catch (e: Exception) { "" }
+            had = true
+            legacy.delete()
+            for (x in listOf("m4a", "webm", "mp4")) File(dir, "$key.$x").delete()
+            if (audio.isNotEmpty()) File(dir, audio).delete()
+        }
+        val prefix = if (made == null) "$key." else "$key.${voiceTag(made)}."
+        dir.listFiles { f -> f.name.startsWith(prefix) && f.name.count { it == '.' } >= 2 }?.forEach { f ->
+            if (f.name.endsWith(".json")) had = true
+            f.delete()
+        }
         return had
     }
 
@@ -361,8 +395,8 @@ object BookPrep {
      * settings (which, for chapters made from 1.26 on); or its text is not the same.
      */
     fun whyNot(context: Context, bookPath: String, text: String, phrases: Int, voicePath: String): String {
-        val json = File(bookDir(context, bookPath), textKey(text) + ".json")
-        if (!json.isFile) return context.getString(com.brahmadeo.supertonic.tts.R.string.src_not_made)
+        val json = indexFiles(context, bookPath, text, voicePath).firstOrNull()
+            ?: return context.getString(com.brahmadeo.supertonic.tts.R.string.src_not_made)
         return try {
             val o = JSONObject(json.readText())
             if (!fits(o, fingerprints(context, voicePath), settings(context, voicePath))) {
@@ -391,12 +425,19 @@ object BookPrep {
     /** The chapter [text] of [bookPath], made with these settings, if it is there whole. */
     fun find(context: Context, bookPath: String, text: String, phrases: Int, voicePath: String): Index? {
         val dir = bookDir(context, bookPath)
-        val key = textKey(text)
-        val json = File(dir, "$key.json")
-        if (!json.isFile) return null
+        val fps = fingerprints(context, voicePath)
+        val now = settings(context, voicePath)
+        // 2.16: this voice's own index, or one from before 2.16 (whichever fits)
+        for (json in indexFiles(context, bookPath, text, voicePath)) {
+            findIn(dir, json, fps, now, phrases)?.let { return it }
+        }
+        return null
+    }
+
+    private fun findIn(dir: File, json: File, fps: Set<String>, now: List<Pair<String, String>>, phrases: Int): Index? {
         return try {
             val o = JSONObject(json.readText())
-            if (!fits(o, fingerprints(context, voicePath), settings(context, voicePath)) || o.getInt("phrases") != phrases) return null
+            if (!fits(o, fps, now) || o.getInt("phrases") != phrases) return null
             val audio = File(dir, o.getString("file"))
             if (!audio.isFile) return null
             // 2.12: Opus in WebM (2.08–2.11) seeks badly on some phones (silence): read live; the server's
@@ -427,13 +468,30 @@ object BookPrep {
             .put("file", audio.name)
             .put("starts", JSONArray(starts))
             .put("subs", JSONArray(subs.map { s -> JSONArray(s.map { (c, at) -> JSONArray(listOf(c, at)) }) }))
-        val f = File(bookDir(context, bookPath), textKey(text) + ".json")
+        val dir = bookDir(context, bookPath)
+        val key = textKey(text)
+        val tag = voiceTag(list)
+        val f = File(dir, "$key.$tag.json")
         val part = File(f.path + ".part")
         // 2.08: false if it could not be written (full memory): the chapter is not ready then
-        return try {
+        val ok = try {
             part.writeText(o.toString())
             part.renameTo(f) || run { part.delete(); false }
         } catch (e: Exception) { Log.w(TAG, "index not saved: ${e.message}"); part.delete(); false }
+        if (ok) {
+            // the same voice's older files of this chapter go (another extension; one from before 2.16);
+            // other voices' stay
+            for (x in listOf("m4a", "mp4", "webm")) File(dir, "$key.$tag.$x").takeIf { it.name != audio.name }?.delete()
+            val legacy = File(dir, "$key.json")
+            if (legacy.isFile) try {
+                val lo = JSONObject(legacy.readText())
+                if (voiceTag(lo.optJSONObject("settings")) == tag) {
+                    lo.optString("file").takeIf { it.isNotEmpty() && it != audio.name }?.let { File(dir, it).delete() }
+                    legacy.delete()
+                }
+            } catch (_: Exception) { }
+        }
+        return ok
     }
 
     /**
