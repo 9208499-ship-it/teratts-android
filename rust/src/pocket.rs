@@ -39,6 +39,13 @@ pub fn temperature() -> f32 {
     f32::from_bits(TEMPERATURE_BITS.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+/// A new take of each phrase (the fast engine): its noise from a random seed, not the fixed one — the same
+/// phrase is then said a little differently each time (a take that dropped words is said again). Off: the
+/// fixed seed, the same take every time (as always in the app).
+static NEW_TAKE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_new_take(on: bool) { NEW_TAKE.store(on, std::sync::atomic::Ordering::Relaxed); }
+
 /// Steps of the flow head for each 80 ms frame ("Качество" in the settings). The head turns noise
 /// into the frame's latent; one step jumps there at once, more walk there in smaller steps (Kyutai:
 /// "more steps for higher quality", their example is 5). The head is small next to the transformer:
@@ -504,7 +511,7 @@ impl Pocket {
         let fast = self.fast.as_mut().unwrap();
         let mut out = Vec::new();
         for attempt in 0..2u64 {
-            let seed = if attempt == 0 { 0 } else { rand::random::<u64>() | 1 };
+            let seed = if attempt == 0 && !NEW_TAKE.load(std::sync::atomic::Ordering::Relaxed) { 0 } else { rand::random::<u64>() | 1 };
             out = fast.say(prepared.trim_start(), voice, temperature, seed).with_context(|| OFF)?;
             let secs = out.len() as f32 / POCKET_RATE as f32;
             if secs <= limit_s { break; }
