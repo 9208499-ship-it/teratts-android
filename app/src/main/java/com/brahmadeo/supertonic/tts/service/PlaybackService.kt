@@ -2550,6 +2550,12 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             }
                             val lens = st.getJSONArray("lens")
                             val rate = st.getInt("rate")
+                            // checked by ear on the server: what it found and voiced again
+                            st.optJSONObject("heard")?.let { h ->
+                                if (h.optInt("flagged") > 0) com.brahmadeo.supertonic.tts.utils.BookSession.log(this,
+                                    "глава ${rc.n + 1}: проверка на слух — подозрительных кусков ${h.optInt("flagged")}, " +
+                                        "переозвучено ${h.optInt("fixed")}, осталось ${h.optJSONArray("left")?.length() ?: 0}")
+                            }
                             val dir = prep.bookDir(this, book).apply { mkdirs() }
                             // 2.08: Opus 32 kbit/s (half the size of AAC 64 — mobile data); a server
                             // without it, or a chapter made before it, gives the .m4a
