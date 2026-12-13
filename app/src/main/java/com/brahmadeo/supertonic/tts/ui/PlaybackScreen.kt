@@ -1442,15 +1442,14 @@ private fun BookParagraph(
 ) {
     val pr = book.paragraphs[p]
     val onSurface = MaterialTheme.colorScheme.onSurface
-    // 2.30: a marker, as in Moon+ Reader: the theme's colour at a fifth was hardly seen on the paper
-    // pages. Light page — yellow; dark page — blue. The word being heard brighter, as in Voice Dream.
+    // 2.30: a marker, as in Moon+ Reader: the theme's colour at a fifth was hardly seen on the paper pages.
+    // 2.32: a calm blue, as Google Play Books reads aloud (the yellow of 2.30 was too loud on the paper);
+    // the word being heard a little deeper, as in Voice Dream.
     val darkPage = onSurface.luminance() > 0.5f
-    val shade = if (darkPage) androidx.compose.ui.graphics.Color(0xFF3F6FB5).copy(alpha = 0.30f)
-        else androidx.compose.ui.graphics.Color(0xFFFFE27A).copy(alpha = 0.45f)
-    val strong = if (darkPage) androidx.compose.ui.graphics.Color(0xFF3F6FB5).copy(alpha = 0.50f)
-        else androidx.compose.ui.graphics.Color(0xFFFFDD55).copy(alpha = 0.75f)
-    val wordColor = if (darkPage) androidx.compose.ui.graphics.Color(0xFF5E93E8).copy(alpha = 0.85f)
-        else androidx.compose.ui.graphics.Color(0xFFFFB300).copy(alpha = 0.70f)
+    val blue = androidx.compose.ui.graphics.Color(if (darkPage) 0xFF6E9BE0 else 0xFF4A7FC9)
+    val shade = blue.copy(alpha = if (darkPage) 0.20f else 0.12f)
+    val strong = blue.copy(alpha = if (darkPage) 0.30f else 0.20f)
+    val wordColor = blue.copy(alpha = if (darkPage) 0.50f else 0.36f)
     val ann = buildAnnotatedString {
         withStyle(ParagraphStyle(textIndent = TextIndent(firstLine = 1.5.em))) {
             append(book.text.substring(pr.first, pr.last + 1))
