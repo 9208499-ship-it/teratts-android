@@ -258,7 +258,12 @@ fun PlaybackScreen(
     peeking: Boolean = false,
     onPageEnd: (() -> Unit)? = null,
     onToVoice: () -> Unit = {},
-    onReadHere: (Int) -> Unit = {}
+    onReadHere: (Int) -> Unit = {},
+    // 2.18: show phrase lookAt (bumped lookSeq) without the voice going there; the voice's chapter number
+    // while another is looked at
+    lookSeq: Int = 0,
+    lookAt: Int = -1,
+    voiceChapterNo: Int? = null
 ) {
     // ⚙ while reading: the sheet of the reading's settings
     var sheetOpen by remember { mutableStateOf(false) }
@@ -363,6 +368,13 @@ fun PlaybackScreen(
         listState.animateScrollToItem(p1, ((top ?: 0f).toInt() - pad).coerceAtLeast(0))
     }
     val playFrom: (Int) -> Unit = { i -> followVoice = true; onItemClick(i) }
+    LaunchedEffect(lookSeq) {
+        if (lookSeq <= 0 || lookAt !in sentences.indices) return@LaunchedEffect
+        followVoice = false
+        val j = pagedJump
+        if (pageMode && showList && book != null && j != null) j(lookAt)
+        else onItemClickSilently(lookAt, book, layouts, listState, scope)
+    }
     // the phrase at the top of the screen (after scrolling by hand)
     fun topVisibleChunk(): Int {
         // pages: the first phrase of the page shown
@@ -495,6 +507,7 @@ fun PlaybackScreen(
         if (it == stringResource(AppR.string.src_file)) stringResource(AppR.string.src_file_short) else stringResource(AppR.string.src_live_short)
     }
     val placeLabel = listOfNotNull(
+        voiceChapterNo?.let { stringResource(AppR.string.player_voice_in, it) },
         chapterNumber?.let { "${it.first}/${it.second}" },
         (bookShare?.invoke(chapterShare) ?: chapterShare).let { String.format(java.util.Locale.getDefault(), "%.1f %%", it * 100f) },
         sourceShort

@@ -183,6 +183,21 @@ object BookSession {
         return null
     }
 
+    /** 2.18: chapter [i] of the current book to look at (search, a bookmark) — the session does NOT move. */
+    suspend fun peekAt(context: Context, i: Int): String? {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val path = p.getString(KEY_PATH, null) ?: return null
+        val file = File(path)
+        if (!file.exists()) return null
+        val parser = EbookParser(context)
+        val publication = parser.openPublication(file).getOrNull() ?: return null
+        val link = publication.readingOrder.getOrNull(i) ?: return null
+        val text = parser.extractText(publication, link).getOrNull()?.trim() ?: return null
+        if (text.length < MIN_CHAPTER_CHARS) return null
+        rememberChapter(context, prefixOf(text), i)
+        return text
+    }
+
     /** Chapter [i] (reading order) of the current book; the session moves to it. null if it has no text. */
     suspend fun chapterAt(context: Context, i: Int): String? {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

@@ -479,6 +479,7 @@
     <string name="tera_teacher_desc_download">Cleaner sound in places, but about 3 times slower. Switching on downloads 256 MB (once)</string>
     <string name="tera_teacher_delete">Delete the teacher (256 MB)</string>
     <string name="voice_tera_only_note">· for TeraTTS</string>
+    <string name="player_voice_in">voice: ch. %1$d</string>
     <string name="player_read_here">Read from here</string>
     <string name="player_who_says">Who says this</string>
     <string name="player_stop_reading">Stop reading</string>
