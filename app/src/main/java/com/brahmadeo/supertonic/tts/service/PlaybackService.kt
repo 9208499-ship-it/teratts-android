@@ -744,7 +744,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val a = lastPlay ?: return
         val sentences = textNormalizer.splitIntoSentences(a.text, autoDetectRussian(a.text, a.lang))
         val ss = com.brahmadeo.supertonic.tts.utils.SkipStep
-        val to = ss.byTime(sentences, currentSentenceIndex.coerceAtLeast(0), d, ss.seconds(this), liveSpeed)
+        val to = ss.byTime(sentences, currentSentenceIndex.coerceAtLeast(0), d, ss.seconds(this), liveSpeed,
+            com.brahmadeo.supertonic.tts.utils.PhraseTimes.of(a.text))
         when {
             to != null -> synthesizeAndPlay(a.text, a.lang, a.style, liveSpeed, a.steps, to)
             // (the chapter goes on until the next one is opened: starting it stops this one)
@@ -959,6 +960,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 fun playbackStopped() = gen != playGen.get() ||
                     (!playingFile.get() && SupertonicTTS.isCancelled())
                 fromFile = prepared != null
+                com.brahmadeo.supertonic.tts.utils.PhraseTimes.set(text, prepared)
                 if (prepared != null) com.brahmadeo.supertonic.tts.utils.BookSession.log(this@PlaybackService, "file: playing from ${prepared.file.name} (${prepared.rate} Hz), phrase ${requestedIndex + 1}")
                 // made beforehand: the engine is free — the book is prepared further meanwhile (if it may);
                 // voiced now: preparing alongside the last chapter gives the engine back

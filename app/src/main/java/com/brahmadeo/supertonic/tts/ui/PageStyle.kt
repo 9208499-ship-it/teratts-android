@@ -195,6 +195,8 @@ internal object BookFont {
     val margin = androidx.compose.runtime.mutableFloatStateOf(M_DEFAULT)
     /** 2.13: the screen stays on while the voice reads (to listen and read by eye at once). */
     val awake = androidx.compose.runtime.mutableStateOf(true)
+    /** 2.26: «чтение глазами» — while the voice reads, the sentence heard stays mid-screen and the rest is paler. */
+    val focus = androidx.compose.runtime.mutableStateOf(false)
     @Volatile private var loaded = false
 
     private fun prefs(c: Context) = c.getSharedPreferences("SupertonicPrefs", Context.MODE_PRIVATE)
@@ -208,6 +210,7 @@ internal object BookFont {
         spacing.floatValue = prefs(c).getFloat("book_line_spacing", SP_DEFAULT).coerceIn(SP_MIN, SP_MAX)
         margin.floatValue = prefs(c).getFloat("book_margin", M_DEFAULT).coerceIn(M_MIN, M_MAX)
         awake.value = prefs(c).getBoolean("book_awake_voice", true)
+        focus.value = prefs(c).getBoolean("book_focus", false)
     }
 
     fun setSpacing(c: Context, v: Float) {
@@ -236,6 +239,11 @@ internal object BookFont {
     fun setAwake(c: Context, v: Boolean) {
         awake.value = v
         prefs(c).edit().putBoolean("book_awake_voice", v).apply()
+    }
+
+    fun setFocus(c: Context, v: Boolean) {
+        focus.value = v
+        prefs(c).edit().putBoolean("book_focus", v).apply()
     }
 
     fun setTypeset(c: Context, v: Boolean) {

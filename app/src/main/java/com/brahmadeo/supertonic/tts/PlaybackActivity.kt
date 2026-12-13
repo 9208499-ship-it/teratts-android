@@ -563,6 +563,7 @@ class PlaybackActivity : ComponentActivity() {
                     currentFraction = if (isPlayingState.value && peekState.value == null) spokenFractionState.floatValue else -1f,
                     peeking = peekState.value != null,
                     voiceLeftChars = peekState.value?.let { p -> p.voiceSentences.drop(voiceIndex).sumOf { it.length } } ?: -1,
+                    voiceLeftSec = peekState.value?.let { p -> com.brahmadeo.supertonic.tts.utils.PhraseTimes.left(p.voiceText, voiceIndex) } ?: -1f,
                     lookSeq = lookAtState.value.first, lookAt = lookAtState.value.second,
                     voiceChapterNo = if (peekState.value != null) lens?.let { com.brahmadeo.supertonic.tts.utils.BookProgress.chapterNumber(it,
                         com.brahmadeo.supertonic.tts.utils.BookSession.currentIndex(this@PlaybackActivity))?.first } else null,

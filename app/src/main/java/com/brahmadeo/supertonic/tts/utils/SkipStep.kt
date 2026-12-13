@@ -19,18 +19,21 @@ object SkipStep {
 
     private fun dur(s: String, speed: Float) = s.length / (CHARS_PER_SECOND * speed.coerceAtLeast(0.3f))
 
-    fun byTime(sentences: List<String>, index: Int, d: Int, sec: Int, speed: Float): Int? {
+    /** [times]: the phrases' real lengths at speed 1 (PhraseTimes — a chapter played from its file), if known. */
+    fun byTime(sentences: List<String>, index: Int, d: Int, sec: Int, speed: Float, times: FloatArray? = null): Int? {
         val n = sentences.size
         if (n == 0) return null
         val at = index.coerceIn(0, n - 1)
+        val t = times?.takeIf { it.size == n }
+        fun len(i: Int) = if (t != null) t[i] / speed.coerceAtLeast(0.3f) else dur(sentences[i], speed)
         var acc = 0f
         var i = at
         if (d < 0) {
             if (at == 0) return null
-            while (i > 0 && acc < sec) { i--; acc += dur(sentences[i], speed) }
+            while (i > 0 && acc < sec) { i--; acc += len(i) }
             return i
         }
-        while (i < n && acc < sec) { acc += dur(sentences[i], speed); i++ }
+        while (i < n && acc < sec) { acc += len(i); i++ }
         return if (i >= n) null else i
     }
 

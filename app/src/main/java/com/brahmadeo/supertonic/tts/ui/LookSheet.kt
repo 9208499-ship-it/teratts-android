@@ -184,5 +184,14 @@ internal fun LookControls(
                 }
                 Switch(checked = BookFont.awake.value, onCheckedChange = { BookFont.setAwake(context, it) })
             }
+            // ---- 2.26: reading by eye with the voice ----
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(AppR.string.focus_title), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(AppR.string.focus_desc), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = BookFont.focus.value, onCheckedChange = { BookFont.setFocus(context, it) })
+            }
     }
 }

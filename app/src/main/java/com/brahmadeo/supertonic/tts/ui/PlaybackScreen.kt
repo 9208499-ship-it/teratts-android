@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -265,7 +266,8 @@ fun PlaybackScreen(
     lookAt: Int = -1,
     voiceChapterNo: Int? = null,
     // 2.19: another chapter looked at — what the voice has left of its own (characters), -1 — not so
-    voiceLeftChars: Int = -1
+    voiceLeftChars: Int = -1,
+    voiceLeftSec: Float = -1f
 ) {
     // ⚙ while reading: the sheet of the reading's settings
     var sheetOpen by remember { mutableStateOf(false) }
@@ -336,6 +338,8 @@ fun PlaybackScreen(
             ?.let { mapSub(book.text, r, sentences[index], it) } ?: r
     } else null
     val heardKey = heard?.first ?: -1
+    // 2.26: «чтение глазами» on — while the voice reads its own chapter
+    val focusOn = BookFont.focus.value && (isServiceActive || isPlaying) && !peeking
     // 2.14: the word being heard (an estimate inside the phrase): the page turns when the voice reaches the
     // next page, also in the middle of a sentence running over the page's end
     val heardWord: Int? = if (book != null && index in sentences.indices && currentFraction >= 0f) {
@@ -344,8 +348,9 @@ fun PlaybackScreen(
                 ?.let { mapSub(book.text, r, sentences[index], it)?.first }
         }
     } else null
-    LaunchedEffect(currentIndex, heardKey, showList, followVoice, book, isServiceActive || isPlaying) {
+    LaunchedEffect(currentIndex, heardKey, showList, followVoice, book, isServiceActive || isPlaying, focusOn) {
         if (!showList || !followVoice || currentIndex !in sentences.indices || (pageMode && book != null && !(isServiceActive || isPlaying))) return@LaunchedEffect
+        if (focusOn && !pageMode && book != null) return@LaunchedEffect      // (kept mid-screen below)
         if (book == null) { listState.animateScrollToItem(currentIndex); return@LaunchedEffect }
         val target = heard ?: return@LaunchedEffect
         val p1 = book.paraAt(target.first)
@@ -369,6 +374,23 @@ fun PlaybackScreen(
             item2.offset + bottom <= info.viewportEndOffset - view / 8) return@LaunchedEffect
         val pad = view / 8
         listState.animateScrollToItem(p1, ((top ?: 0f).toInt() - pad).coerceAtLeast(0))
+    }
+    // 2.26: «чтение глазами»: the sentence heard is kept at two fifths of the screen's height (the line read
+    // stays where the eye is; the text moves under it, sentence by sentence)
+    LaunchedEffect(heardKey, focusOn, followVoice, showList, pageMode) {
+        if (!focusOn || !followVoice || !showList || pageMode || book == null) return@LaunchedEffect
+        val target = heard ?: return@LaunchedEffect
+        val p1 = book.paraAt(target.first)
+        val lay = layouts[p1]
+        val info = listState.layoutInfo
+        val view = info.viewportEndOffset - info.viewportStartOffset
+        val item = info.visibleItemsInfo.firstOrNull { it.index == p1 }
+        if (item == null || lay == null) { listState.scrollToItem(p1); return@LaunchedEffect }
+        val len = lay.layoutInput.text.length
+        val line = lay.getLineForOffset((target.first - book.paragraphs[p1].first).coerceIn(0, (len - 1).coerceAtLeast(0)))
+        val y = item.offset + lay.getLineTop(line) - info.viewportStartOffset
+        val delta = y - view * 0.4f
+        if (kotlin.math.abs(delta) > 4f) listState.animateScrollBy(delta, androidx.compose.animation.core.tween(450))
     }
     val playFrom: (Int) -> Unit = { i -> followVoice = true; onItemClick(i) }
     LaunchedEffect(lookSeq) {
@@ -422,7 +444,8 @@ fun PlaybackScreen(
         // 2.20: another chapter looked at — the step is the voice's: back to it first, then the step
         if (peeking) { pendingSkip = "t$d"; onToVoice(); return }
         val sec = com.brahmadeo.supertonic.tts.utils.SkipStep.seconds(pageCtx)
-        val to = com.brahmadeo.supertonic.tts.utils.SkipStep.byTime(sentences, index, d, sec, speed)
+        val to = com.brahmadeo.supertonic.tts.utils.SkipStep.byTime(sentences, index, d, sec, speed,
+            com.brahmadeo.supertonic.tts.utils.PhraseTimes.of(text))
         when {
             to != null -> playFrom(to)
             onCrossChapter == null -> playFrom(if (d < 0) 0 else (n - 1).coerceAtLeast(0))
@@ -442,7 +465,12 @@ fun PlaybackScreen(
     var sliderSpeed by remember(speed) { mutableStateOf(speed) }
     val screenLeftChars = remember(sentences, index) { sentences.drop(index).sumOf { it.length } }
     val remainingChars = if (voiceLeftChars >= 0) voiceLeftChars else screenLeftChars
-    val remainingSeconds = (remainingChars / (CHARS_PER_SECOND * sliderSpeed.coerceAtLeast(0.3f))).toInt()
+    // (2.26: a chapter played from its file — its phrases' real lengths)
+    val leftAt1 = if (voiceLeftSec >= 0f) voiceLeftSec
+        else if (voiceLeftChars >= 0) -1f
+        else com.brahmadeo.supertonic.tts.utils.PhraseTimes.left(text, index) ?: -1f
+    val remainingSeconds = if (leftAt1 >= 0f) (leftAt1 / sliderSpeed.coerceAtLeast(0.3f)).toInt()
+        else (remainingChars / (CHARS_PER_SECOND * sliderSpeed.coerceAtLeast(0.3f))).toInt()
 
     // As in Moon+ Reader: the text takes the whole screen. Not reading aloud — a tap shows the bars
     // (title above; below: the place in the book and the buttons, 🔊 first); reading aloud — the
@@ -670,6 +698,7 @@ fun PlaybackScreen(
                     onNextChapter = onPageEnd ?: onNextChapter,
                     register = { t, j -> pagedTop = t; pagedJump = j },
                     onPageShown = eyePlace,
+                    focus = focusOn,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -697,6 +726,7 @@ fun PlaybackScreen(
                                     book = book, p = p, sentences = sentences,
                                     current = if (p in curParas && heardIdx >= 0) index else -1,
                                     mark = sleepMark,
+                                    focus = focusOn,
                                     fraction = if (p in curParas) currentFraction else -1f,
                                     onLayout = { layouts[p] = it },
                                     onTap = { i -> tapText(i) },
@@ -1080,6 +1110,7 @@ private fun PagedBookView(
     onBlankTap: () -> Unit = {},
     toCurrent: Boolean = true,      // «К текущему месту» may be shown (not while the jumps are locked)
     peeking: Boolean = false,
+    focus: Boolean = false,         // 2.26: «чтение глазами» — all but what is heard paler
     onToVoice: () -> Unit = { onFollow(true) },
     onReadHere: (Int) -> Unit = {},
     modifier: Modifier = Modifier
@@ -1225,6 +1256,7 @@ private fun PagedBookView(
                                                 book = book, p = f.p, sentences = sentences,
                                                 current = if (f.p in curParas) index else -1,
                                                 fraction = if (f.p in curParas) fraction else -1f,
+                                                focus = focus,
                                                 onLayout = { },
                                                 onTap = onTap, onLongPress = onLongPress, onWord = onWord
                                             )
@@ -1373,12 +1405,14 @@ private fun BookParagraph(
     current: Int,
     fraction: Float,
     mark: Int = -1,                 // 2.00: the phrase where the sleep timer was started — underlined
+    focus: Boolean = false,         // 2.26: «чтение глазами» — all but what is heard paler
     onLayout: (TextLayoutResult) -> Unit,
     onTap: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
     onWord: (String, List<String>, List<String>) -> Unit = { _, _, _ -> }
 ) {
     val pr = book.paragraphs[p]
+    val onSurface = MaterialTheme.colorScheme.onSurface
     val shade = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
     val strong = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     val ann = buildAnnotatedString {
@@ -1397,6 +1431,12 @@ private fun BookParagraph(
                 com.brahmadeo.supertonic.tts.utils.SpokenProgress.sentenceAt(sentences[current], fraction)
                     ?.let { mapSub(book.text, r, sentences[current], it) }
             if (heard != null) shadeRange(heard.first, heard.last, strong) else shadeRange(r.first, r.last, shade)
+            if (focus) {
+                val f = heard ?: r
+                val s = maxOf(f.first, pr.first) - pr.first
+                val e = minOf(f.last, pr.last) + 1 - pr.first
+                if (e > s) addStyle(SpanStyle(color = onSurface), s, e)
+            }
         }
         val m = book.ranges.getOrNull(mark)
         if (m != null && m.last >= pr.first && m.first <= pr.last) {
@@ -1412,7 +1452,7 @@ private fun BookParagraph(
     Text(
         ann,
         style = BookFont.style(MaterialTheme.typography.bodyLarge, remember(book) { BookFont.isCyrillic(book.text) }),
-        color = MaterialTheme.colorScheme.onSurface,
+        color = if (focus) onSurface.copy(alpha = 0.42f) else onSurface,
         onTextLayout = { layout = it; onLayout(it) },
         modifier = Modifier
             .fillMaxWidth()
