@@ -2657,10 +2657,15 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             val key = prep.textKey(rc.text)
                             // 2.12: Opus in MP4 (Android 10+ reads it, and seeks in it as in AAC; Opus in WebM
                             // seeked badly — silence); older phones and older servers: AAC
-                            // 2.36: downloaded beside, under a name of its own: the chapter's old audio (voiced
-                            // before, «заново») stays and reads until the new one is whole and checked
+                            // 2.38: the new audio gets a name of its own and is never moved: the chapter's index
+                            // (written at once, by renaming) switches from the old file to the new one. Until then
+                            // the old audio and its index stay as they were — also when Android closes the app
+                            // midway (2.37 set the old file aside and a second try could delete it). Files left
+                            // by such a stop are cleared when the chapter is next saved (BookPrep.saveIndex).
+                            prep.recoverAside(this, book, rc.text, rc.madeWith)
+                            val stamp = System.currentTimeMillis().toString(36)
                             fun fresh(ext: String) = prep.chapterAudio(this, book, rc.text, rc.madeWith, ext)
-                                .let { File(it.parentFile, it.name.removeSuffix(".$ext") + ".new.$ext") }
+                                .let { File(it.parentFile, it.name.removeSuffix(".$ext") + ".s$stamp.$ext") }
                             val audio = try {
                                 if (android.os.Build.VERSION.SDK_INT < 29) throw com.brahmadeo.supertonic.tts.utils.RemotePrep.HttpError(404, "")
                                 fresh("mp4").also { rp.download(this, rc.id, it, opus = true) }
@@ -2693,28 +2698,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                                 ok = try { rp.download(this, rc.id, file); check(file) } catch (e: Exception) { Log.w(TAG, "Remote: AAC too: ${e.message}"); false }
                                 Log.w(TAG, "Remote: chapter ${rc.n}: Opus did not read, AAC " + if (ok) "did" else "did not either")
                             }
-                            // checked: in its place, then its index. 2.37: the old audio of the same name is set aside
-                            // first and goes only when the new index is written too; the index not written — the
-                            // new audio goes and the old one comes back (its index was not touched): the chapter
-                            // reads as before (2.36 lost it then)
-                            var placed = false
-                            val target = prep.chapterAudio(this, book, rc.text, rc.madeWith, file.extension)
-                            val aside = File(target.parentFile, target.name + ".old")
-                            var setAside = false
-                            if (ok) {
-                                aside.delete()
-                                setAside = !target.exists() || target.renameTo(aside)
-                                placed = setAside && file.renameTo(target)
-                                if (placed) file = target
-                                else if (setAside && aside.exists()) aside.renameTo(target)
-                            }
-                            val saved = placed && prep.saveIndex(this, book, rc.text, file, rate, starts, subsAll, stylePath, rc.madeWith)
-                            if (saved) aside.delete()
+                            // checked: its index now points to it (the old audio goes only after that, in saveIndex)
+                            val saved = ok && prep.saveIndex(this, book, rc.text, file, rate, starts, subsAll, stylePath, rc.madeWith)
                             if (!saved) {
-                                if (placed) {
-                                    target.delete()
-                                    if (aside.exists() && !aside.renameTo(target)) prep.deleteChapter(this, book, rc.text, rc.madeWith)
-                                } else file.delete()
+                                // the new download goes; the old chapter (audio and index) was not touched
+                                file.delete()
                                 rc.saveFails++
                                 Log.w(TAG, "Remote: chapter ${rc.n} did not save on the phone (try ${rc.saveFails})")
                                 com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "server: chapter ${rc.n} did not read back whole (try ${rc.saveFails})")

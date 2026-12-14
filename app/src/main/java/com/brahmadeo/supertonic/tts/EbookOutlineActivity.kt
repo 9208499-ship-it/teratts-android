@@ -90,6 +90,8 @@ import androidx.core.graphics.createBitmap
 
 /** 2.37: «42 мин», «1 ч 05 мин». */
 private fun hm(mins: Int): String = if (mins < 60) "$mins мин" else "${mins / 60} ч %02d мин".format(mins % 60)
+/** 2.38: «55 с», then as [hm]. */
+private fun dur(sec: Int): String = if (sec < 60) "$sec с" else hm(sec / 60)
 
 class EbookOutlineActivity : ComponentActivity() {
     // 1.88: the app's own language on Android 12 and older
@@ -346,6 +348,8 @@ class EbookOutlineActivity : ComponentActivity() {
         // 2.37 (as Libby shows what is downloaded): the chapters made for the voice chosen now, and how long the
         // made audio lasts on from the place reached — e.g. before a trip
         var ready by remember(publication) { mutableStateOf<Map<Int, Double>?>(null) }
+        // 2.38: chapters with no words (a picture, a blank page): the voice passes them by — so does the count
+        var wordless by remember(publication) { mutableStateOf<Set<Int>>(emptySet()) }
         LaunchedEffect(publication, book) {
             if (book == null) return@LaunchedEffect
             ready = kotlinx.coroutines.withContext(Dispatchers.IO) {
@@ -353,7 +357,9 @@ class EbookOutlineActivity : ComponentActivity() {
                     val ctx = this@EbookOutlineActivity
                     val voice = com.brahmadeo.supertonic.tts.utils.BookPrep.voicePath(ctx)
                     val lang = ctx.getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("last_lang", "ru") ?: "ru"
-                    com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(ctx, book).mapNotNull { c ->
+                    val all = com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(ctx, book)
+                    wordless = all.filter { c -> c.text.none { it.isLetterOrDigit() } }.map { it.index }.toSet()
+                    all.mapNotNull { c ->
                         com.brahmadeo.supertonic.tts.utils.BookPrep.readySeconds(ctx, book, c.text, voice, lang)?.let { c.index to it }
                     }.toMap()
                 } catch (e: Exception) { emptyMap() }
@@ -379,13 +385,15 @@ class EbookOutlineActivity : ComponentActivity() {
                         val from = if (reading >= 0) reading else 0
                         var sec = 0.0
                         var i = from
-                        while (true) {
+                        while (i < order.size) {
+                            if (i in wordless) { i++; continue }
                             val d = r[i] ?: break
                             sec += if (i == reading && saved?.chapter == reading) d * (1f - saved!!.progression.coerceIn(0f, 1f)) else d
                             i++
                         }
-                        val mins = (sec / pace / 60).toInt()
-                        (if (mins > 0) "Готово ещё ${hm(mins)} подряд от текущего места" else "С текущего места готового звука нет") +
+                        // 2.38: under a minute in seconds (55 s showed as «нет»)
+                        val left = (sec / pace).toInt()
+                        (if (left > 0) "Готово ещё ${dur(left)} подряд от текущего места" else "С текущего места готового звука нет") +
                             " · всего готово глав: ${r.size} из ${order.size}"
                     }
                 }
@@ -447,7 +455,7 @@ class EbookOutlineActivity : ComponentActivity() {
         // 2.37: the chapter's made audio for the voice chosen now (seconds at today's pace); null — not made
         readySec: Double? = null
     ) {
-        val readyText = readySec?.let { "✓ озвучена · " + hm(maxOf(1, (it / 60).toInt())) }
+        val readyText = readySec?.let { "✓ озвучена · " + dur(maxOf(1, it.toInt())) }
         val readingNow: (@Composable () -> Unit)? = if (current || readyText != null) {
             {
                 Text(listOfNotNull(if (current) stringResource(R.string.outline_reading_now) else null, readyText).joinToString(" · "),

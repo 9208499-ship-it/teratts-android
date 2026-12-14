@@ -1077,6 +1077,8 @@ class PlaybackActivity : ComponentActivity() {
     private val backState = mutableStateOf<Back?>(null)
     private fun markBack() {
         val now = android.os.SystemClock.elapsedRealtime()
+        // 2.38: any new jump forgets a second kept for «play» (it was applied to another chapter opened after)
+        pendingAt = -1.0; pendingAtIndex = -1; pendingAtText = ""
         backState.value?.let { b -> if (now - b.at < BACK_SHOWN) { b.at = now; backTick.intValue++; return } }
         val p = peekState.value
         val text = p?.voiceText ?: currentText
@@ -1091,6 +1093,7 @@ class PlaybackActivity : ComponentActivity() {
     /** 2.37: a place to start from at its second (undone while paused): used by the next play of [pendingAtIndex]. */
     private var pendingAt = -1.0
     private var pendingAtIndex = -1
+    private var pendingAtText = ""   // 2.38: the chapter it is of: kept for that chapter only
     private val backTick = mutableIntStateOf(0)
     private fun undoJump() {
         val b = backState.value ?: return
@@ -1098,7 +1101,7 @@ class PlaybackActivity : ComponentActivity() {
         markBack()   // the place left now: the button takes it back again
         // 2.37: to the very second; paused (or stopped) — it stays so, and «play» starts there
         val playing = isPlayingState.value
-        pendingAt = b.seconds; pendingAtIndex = b.index
+        pendingAt = b.seconds; pendingAtIndex = b.index; pendingAtText = b.text
         val p = peekState.value
         if (p == null && b.text == currentText) {
             currentIndexState.intValue = b.index
@@ -1114,8 +1117,8 @@ class PlaybackActivity : ComponentActivity() {
         peekState.value?.let { p -> peekState.value = null; adoptPeek(p) }
         restartOnPlay = false
         saveState()
-        val at = if (pendingAtIndex == index) pendingAt else -1.0
-        pendingAt = -1.0; pendingAtIndex = -1
+        val at = if (pendingAtIndex == index && pendingAtText == currentText) pendingAt else -1.0
+        pendingAt = -1.0; pendingAtIndex = -1; pendingAtText = ""
         try {
             if (at >= 0.0) playbackService?.synthesizeAndPlayAt(currentText, currentLang, currentVoicePath, currentSpeed, currentSteps, index, at)
             else playbackService?.synthesizeAndPlay(currentText, currentLang, currentVoicePath, currentSpeed, currentSteps, index)

@@ -298,6 +298,22 @@ object BookPrep {
         return null
     }
 
+    /**
+     * 2.38: 2.37 set a chapter's old audio aside («….old») while the new one took its name; stopped midway, the old
+     * one stayed aside. It comes back to its name (the index was still the old one's).
+     */
+    fun recoverAside(context: Context, bookPath: String, text: String, made: List<Pair<String, String>>) {
+        for (x in listOf("mp4", "m4a")) {
+            val target = chapterAudio(context, bookPath, text, made, x)
+            val aside = File(target.path + ".old")
+            if (!aside.isFile) continue
+            // the index written after the new audio came: it is the new one's (stopped just before the old went)
+            val json = File(bookDir(context, bookPath), "${textKey(text)}.${voiceTag(made)}.json")
+            if (target.isFile && json.isFile && json.lastModified() >= target.lastModified()) aside.delete()
+            else { target.delete(); aside.renameTo(target) }
+        }
+    }
+
     /** 2.36: when the chapter's index for [voicePath] was written (0 — none): for the server's «заново». */
     fun madeAt(context: Context, bookPath: String, text: String, voicePath: String): Long =
         indexFiles(context, bookPath, text, voicePath).firstOrNull()?.lastModified() ?: 0L
@@ -499,6 +515,8 @@ object BookPrep {
         val tag = voiceTag(list)
         val f = File(dir, "$key.$tag.json")
         val part = File(f.path + ".part")
+        // 2.38: the audio the index pointed to until now (it may have a name of its own: a server chapter)
+        val before = try { if (f.isFile) JSONObject(f.readText()).optString("file") else "" } catch (_: Exception) { "" }
         // 2.08: false if it could not be written (full memory): the chapter is not ready then
         val ok = try {
             part.writeText(o.toString())
@@ -508,6 +526,11 @@ object BookPrep {
             // the same voice's older files of this chapter go (another extension; one from before 2.16);
             // other voices' stay
             for (x in listOf("m4a", "mp4", "webm")) File(dir, "$key.$tag.$x").takeIf { it.name != audio.name }?.delete()
+            // 2.38: the old audio of its own name, and what a stop midway left of this chapter in this voice
+            if (before.isNotEmpty() && before != audio.name) File(dir, before).delete()
+            dir.listFiles { x -> x.name.startsWith("$key.$tag.") && x.name != audio.name && x.name != f.name &&
+                (Regex("\\.s[0-9a-z]+\\.(mp4|m4a)$").containsMatchIn(x.name) || x.name.endsWith(".old") || x.name.contains(".new.")) }
+                ?.forEach { it.delete() }
             val legacy = File(dir, "$key.json")
             if (legacy.isFile) try {
                 val lo = JSONObject(legacy.readText())
