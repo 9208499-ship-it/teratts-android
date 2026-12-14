@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FormatQuote
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Subject
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Toc
+import androidx.compose.material.icons.filled.LinearScale
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -79,6 +81,8 @@ internal fun ReadingSheet(
     onQuotes: (() -> Unit)?,
     onToc: (() -> Unit)?,
     onSearch: (() -> Unit)?,
+    // 2.39: the whole book on one line
+    onTimeline: (() -> Unit)? = null,
     onCharacters: () -> Unit,
     onStress: (() -> Unit)? = null,
     showList: Boolean,
@@ -135,6 +139,7 @@ internal fun ReadingSheet(
                 if (onQuote != null) SheetAction(Icons.Default.Star, stringResource(AppR.string.quote_add_short)) { onQuote() }
                 if (onQuotes != null) SheetAction(Icons.Default.FormatQuote, stringResource(AppR.string.quotes_title)) { onDismiss(); onQuotes() }
                 if (onToc != null) SheetAction(Icons.Default.Toc, stringResource(AppR.string.player_toc)) { onDismiss(); onToc() }
+                if (onTimeline != null) SheetAction(Icons.Default.LinearScale, "Шкала") { onDismiss(); onTimeline() }
                 if (onSearch != null) SheetAction(Icons.Default.Search, stringResource(AppR.string.sheet_search)) { onDismiss(); onSearch() }
                 SheetAction(Icons.Default.People, stringResource(AppR.string.characters_title)) { onDismiss(); onCharacters() }
                 if (onStress != null) SheetAction(Icons.Default.Spellcheck, stringResource(AppR.string.stress_chapter_short)) { onDismiss(); onStress() }
@@ -466,8 +471,29 @@ internal fun QuotesDialog(
     onGo: (com.brahmadeo.supertonic.tts.utils.Quotes.Quote) -> Unit,
     onShare: (com.brahmadeo.supertonic.tts.utils.Quotes.Quote) -> Unit,
     onDelete: (com.brahmadeo.supertonic.tts.utils.Quotes.Quote) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    // 2.39: a note to a quote, and all of them out (as Voice Dream)
+    onNote: (com.brahmadeo.supertonic.tts.utils.Quotes.Quote, String) -> Unit = { _, _ -> },
+    onExport: (() -> Unit)? = null
 ) {
+    var noteFor by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.brahmadeo.supertonic.tts.utils.Quotes.Quote?>(null) }
+    noteFor?.let { q ->
+        var t by androidx.compose.runtime.remember(q) { androidx.compose.runtime.mutableStateOf(q.note) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { noteFor = null },
+            title = { Text("Заметка к цитате") },
+            text = {
+                Column {
+                    Text("«" + q.text + "»", style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.material3.OutlinedTextField(value = t, onValueChange = { t = it }, minLines = 3,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp), placeholder = { Text("Ваша мысль, вопрос, связь с другим местом…") })
+                }
+            },
+            confirmButton = { TextButton(onClick = { onNote(q, t); noteFor = null }) { Text("Сохранить") } },
+            dismissButton = { TextButton(onClick = { noteFor = null }) { Text(stringResource(android.R.string.cancel)) } }
+        )
+    }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(AppR.string.quotes_title)) },
@@ -480,6 +506,11 @@ internal fun QuotesDialog(
                             Text("«" + q.text + "»", style = MaterialTheme.typography.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis)
                             if (q.chapter.isNotEmpty()) Text(q.chapter, style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (q.note.isNotEmpty()) Text("✎ " + q.note, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        }
+                        androidx.compose.material3.IconButton(onClick = { noteFor = q }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.Edit, contentDescription = "Заметка", modifier = Modifier.size(20.dp))
                         }
                         androidx.compose.material3.IconButton(onClick = { onShare(q) }, modifier = Modifier.size(36.dp)) {
                             Icon(Icons.Default.Share, contentDescription = stringResource(AppR.string.quotes_share), modifier = Modifier.size(20.dp))
@@ -492,6 +523,7 @@ internal fun QuotesDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(AppR.string.quotes_close)) } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(AppR.string.quotes_close)) } },
+        dismissButton = if (onExport == null || quotes.isEmpty()) null else { { TextButton(onClick = onExport) { Text("Выгрузить") } } }
     )
 }

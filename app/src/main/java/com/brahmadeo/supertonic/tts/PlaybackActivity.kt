@@ -616,6 +616,7 @@ class PlaybackActivity : ComponentActivity() {
                     onToVoice = { endPeek(show = true) },
                     onReadHere = { i -> readHere(i) },
                     onToc = if (isBookState.value) ({ openToc() }) else null,
+                    onTimeline = if (isBookState.value) ({ openTimeline() }) else null,
                     // ‹ ›: while another chapter is looked at — on looking; else the voice's chapter, as before
                     onPrevChapter = if (isBookState.value) ({ if (peekState.value != null) peekStep(-1) else stepChapter(-1) }) else null,
                     onCrossChapter = if (isBookState.value) ({ dir, pick -> endPeek(show = true); stepChapter(dir, pick) }) else null,
@@ -645,6 +646,11 @@ class PlaybackActivity : ComponentActivity() {
                         }
                     }
                 )
+                if (timelineOpen.value) com.brahmadeo.supertonic.tts.ui.BookTimelineDialog(
+                    data = timelineData.value, voiceShare = timelineVoice.value,
+                    onLook = { ch, f -> timelineOpen.value = false; timelineGo(ch, f, read = false) },
+                    onRead = { ch, f -> timelineOpen.value = false; timelineGo(ch, f, read = true) },
+                    onDismiss = { timelineOpen.value = false })
                 if (quotesOpenState.value) {
                     val qBook = com.brahmadeo.supertonic.tts.utils.BookSession.scopeFor(this@PlaybackActivity, textState.value)
                     val qList = remember(quotesTick.intValue, qBook) { com.brahmadeo.supertonic.tts.utils.Quotes.of(this@PlaybackActivity, qBook) }
@@ -654,10 +660,22 @@ class PlaybackActivity : ComponentActivity() {
                         onShare = { q ->
                             try {
                                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                                    .putExtra(Intent.EXTRA_TEXT, "«" + q.text + "»" + (if (q.chapter.isNotEmpty()) "\n— " + q.chapter else "")), null))
+                                    .putExtra(Intent.EXTRA_TEXT, "«" + q.text + "»" + (if (q.chapter.isNotEmpty()) "\n— " + q.chapter else "") +
+                                        (if (q.note.isNotEmpty()) "\n\nЗаметка: " + q.note else "")), null))
                             } catch (_: Exception) { }
                         },
                         onDelete = { q -> com.brahmadeo.supertonic.tts.utils.Quotes.remove(this@PlaybackActivity, q); quotesTick.intValue++ },
+                        onNote = { q, t -> com.brahmadeo.supertonic.tts.utils.Quotes.setNote(this@PlaybackActivity, q, t); quotesTick.intValue++ },
+                        onExport = {
+                            // 2.39: the book's quotes and notes as text: to the notes app, a messenger, a file
+                            val path = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this@PlaybackActivity)
+                            val title = path?.let { com.brahmadeo.supertonic.tts.utils.EbookManager.customName(this@PlaybackActivity, it) } ?: "Книга"
+                            val text = com.brahmadeo.supertonic.tts.utils.Quotes.export(this@PlaybackActivity, qBook, title)
+                            try {
+                                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(Intent.EXTRA_SUBJECT, "$title — цитаты и заметки").putExtra(Intent.EXTRA_TEXT, text), null))
+                            } catch (_: Exception) { }
+                        },
                         onDismiss = { quotesOpenState.value = false }
                     )
                 }
@@ -1109,6 +1127,79 @@ class PlaybackActivity : ComponentActivity() {
             if (playing) playFromIndex(b.index)
             else if (isServiceActiveState.value) restartOnPlay = true
         } else openChapter(b.text, atPlace = false, pick = { _, _ -> b.index }, play = playing, mark = false)
+    }
+
+    // ---- 2.39: the book's timeline (owner, after Libby): chapters, quotes, made audio, the voice; a place on it is
+    // looked at first or read from at once ----
+    private val timelineOpen = mutableStateOf(false)
+    private val timelineData = mutableStateOf<com.brahmadeo.supertonic.tts.ui.TimelineData?>(null)
+    private val timelineVoice = mutableStateOf<Float?>(null)
+
+    private fun openTimeline() {
+        val bs = com.brahmadeo.supertonic.tts.utils.BookSession
+        val path = bs.currentPath(this) ?: return
+        timelineData.value = null
+        timelineVoice.value = null
+        timelineOpen.value = true
+        val voiceCh = bs.currentIndex(this)
+        val p = peekState.value
+        val vIdx = if (p != null) voiceIndex else currentIndexState.intValue.coerceAtLeast(0)
+        val vCount = (p?.voiceSentences ?: sentencesState.value).size.coerceAtLeast(1)
+        val qBook = bs.scopeFor(this, p?.voiceText ?: currentText)
+        uiScope.launch {
+            val ctx = this@PlaybackActivity
+            val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val lens = com.brahmadeo.supertonic.tts.utils.BookProgress.lengths(ctx, path) ?: return@withContext null
+                    val chapters = bs.chaptersWithTitles(ctx, path)
+                    val voice = com.brahmadeo.supertonic.tts.utils.BookPrep.voicePath(ctx)
+                    val ready = chapters.filter { com.brahmadeo.supertonic.tts.utils.BookPrep.readySeconds(ctx, path, it.text, voice, currentLang) != null }
+                        .map { it.index }.toSet()
+                    val texts = chapters.associate { it.index to it.text }
+                    val quotes = com.brahmadeo.supertonic.tts.utils.Quotes.of(ctx, qBook).mapNotNull { q ->
+                        val t = texts[q.ch] ?: return@mapNotNull null
+                        val at = t.indexOf(q.text).takeIf { it >= 0 } ?: return@mapNotNull null
+                        com.brahmadeo.supertonic.tts.utils.BookProgress.share(lens, q.ch, at.toFloat() / t.length.coerceAtLeast(1))?.let { it to q.text }
+                    }
+                    com.brahmadeo.supertonic.tts.ui.TimelineData(lens, chapters.associate { it.index to (it.title ?: "") }, ready, quotes) to
+                        com.brahmadeo.supertonic.tts.utils.BookProgress.share(lens, voiceCh, vIdx.toFloat() / vCount)
+                } catch (e: Exception) { null }
+            }
+            timelineVoice.value = got?.second
+            timelineData.value = got?.first ?: com.brahmadeo.supertonic.tts.ui.TimelineData(emptyMap(), emptyMap(), emptySet(), emptyList())
+        }
+    }
+
+    /** The phrase of [s] at [share] of its letters. */
+    private fun phraseAt(s: List<String>, share: Float): Int {
+        val total = s.sumOf { it.length }.coerceAtLeast(1)
+        val want = share * total
+        var acc = 0
+        for ((k, x) in s.withIndex()) { acc += x.length; if (acc > want) return k }
+        return (s.size - 1).coerceAtLeast(0)
+    }
+
+    /** Chapter [ch] at [share]: looked at (the voice reads on) or read from ([read]). */
+    private fun timelineGo(ch: Int, share: Float, read: Boolean) {
+        val bs = com.brahmadeo.supertonic.tts.utils.BookSession
+        val voiceCh = bs.currentIndex(this)
+        if (ch == voiceCh && peekState.value == null) {
+            val idx = phraseAt(sentencesState.value, share)
+            if (read) { markBack(); currentIndexState.intValue = idx; jumpSeq.intValue++; playFromIndex(idx) }
+            else lookAside(ch, null, idx)
+            return
+        }
+        uiScope.launch {
+            val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try { bs.peekAt(this@PlaybackActivity, ch) } catch (e: Exception) { null }
+            }
+            if (raw == null) { Toast.makeText(this@PlaybackActivity, getString(R.string.player_no_chapter), Toast.LENGTH_SHORT).show(); return@launch }
+            if (read) {
+                markBack()
+                bs.moveTo(this@PlaybackActivity, ch, prepared(raw))
+                openChapter(raw, atPlace = false, pick = { _, s -> phraseAt(s, share) }, play = true, mark = false)
+            } else lookAside(ch, raw, 0) { s -> phraseAt(s, share) }
+        }
     }
 
     private fun playFromIndex(index: Int) {

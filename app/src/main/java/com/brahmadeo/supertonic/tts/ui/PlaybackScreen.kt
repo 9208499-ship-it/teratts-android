@@ -271,7 +271,9 @@ fun PlaybackScreen(
     voiceLeftSec: Int = -1,
     onSkipTime: (Int) -> Boolean = { false },
     // 2.36: «Вернуть на прежнее место» after a jump the reader made (null — nothing to go back to)
-    onUndoJump: (() -> Unit)? = null
+    onUndoJump: (() -> Unit)? = null,
+    // 2.39: the book's timeline (null — not a book)
+    onTimeline: (() -> Unit)? = null
 ) {
     // ⚙ while reading: the sheet of the reading's settings
     var sheetOpen by remember { mutableStateOf(false) }
@@ -611,6 +613,7 @@ fun PlaybackScreen(
             onQuotes = onQuotes,
             onToc = onToc,
             onSearch = onSearch,
+            onTimeline = onTimeline,
             onCharacters = onCharactersClick,
             onStress = { stressFor = -1 },
             showList = showList,
