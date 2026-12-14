@@ -54,6 +54,17 @@ object BookPrep {
             ?: File(voiceDir, prefs.getString("selected_voice", "ru_f1.json") ?: "ru_f1.json").absolutePath
     }
 
+    /**
+     * 2.42: the voice book [bookPath] is read in: the open book — the player's; another one (a book waiting in the
+     * server queue, the contents of a book not open) — its own (BookVoice), so it is not voiced in another book's voice.
+     */
+    fun voicePathFor(context: Context, bookPath: String): String {
+        if (BookSession.currentPath(context) == bookPath) return voicePath(context)
+        val own = BookVoice.get(context, File(bookPath).name)?.voice ?: return voicePath(context)
+        val f = File(File(context.filesDir, "${AssetManager.MODEL_VERSION}/voice_styles"), own)
+        return if (f.exists()) f.absolutePath else voicePath(context)
+    }
+
     /** Stopped from the notification: the system's job does not start it again for a few hours. */
     fun holdOff(context: Context) {
         wanted = false

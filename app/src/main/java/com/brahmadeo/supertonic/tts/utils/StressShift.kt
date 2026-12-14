@@ -43,8 +43,24 @@ object StressShift {
 
     private fun starts(w: String, vararg s: String) = s.any { w.startsWith(it) }
 
-    private val beForms = setOf("было", "была", "были", "был", "будет", "будут", "быть", "будь", "бывает", "бывало", "есть", "это", "всё",
-        "только", "лишь", "вполне", "явно", "очень", "даже", "скорее", "весьма")
+    /** «было на́ руку», «это на́ руку». 2.42: «только», «лишь», «даже» are not marks themselves — «нанесла крем только на ру́ку». */
+    private val beForms = setOf("было", "была", "были", "был", "будет", "будут", "быть", "будь", "бывает", "бывало", "бывают", "есть", "это",
+        "будто", "стало", "станет", "оказалось", "окажется")
+    private val dative = setOf("мне", "тебе", "ему", "ей", "нам", "вам", "им", "себе", "всем", "никому", "обоим")
+
+    /**
+     * «на руку» meaning «выгодно»: a form of «быть» / «оказаться» / «играть» / «это» before it (across «мне», «только»…);
+     * or the clause opens with «кому» and the phrase ends it: «Нам только на́ руку.» (not «Ему на ру́ку надели часы»).
+     */
+    private fun gain(prev: List<String>, next: String): Boolean {
+        var toWhom = false
+        for (w in prev.asReversed()) {
+            if (w in beForms || starts(w, "игра", "сыгра", "подыгр", "оказа", "окаж")) return true
+            if (w in dative) toWhom = true
+            if (w !in between) return false
+        }
+        return toWhom && next.isEmpty()
+    }
 
     /** «половина»: «на пол часа», «на пол литра» — not the floor. */
     private val half = listOf("час", "литр", "пут", "дорог", "минут", "год", "метр", "кило", "ставк", "цен", "вагон", "бутыл", "стакан",
@@ -53,7 +69,7 @@ object StressShift {
 
     private val rules = listOf(
         // выгодно: «мне только на́ руку», «это нам на́ руку», «играет на́ руку врагу»; not «повязку на ру́ку»
-        Rule("на", "руку") { p, _ -> near(p) { it in beForms || starts(it, "игра", "сыгра", "подыгр", "оказа", "окаж") } },
+        Rule("на", "руку") { p, n -> gain(p, n) },
         Rule("за", "руку", always),
         Rule("за", "ногу", always),
         Rule("за", "нос", always),

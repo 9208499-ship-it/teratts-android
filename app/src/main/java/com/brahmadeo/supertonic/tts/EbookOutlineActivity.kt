@@ -355,11 +355,15 @@ class EbookOutlineActivity : ComponentActivity() {
             ready = kotlinx.coroutines.withContext(Dispatchers.IO) {
                 try {
                     val ctx = this@EbookOutlineActivity
-                    val voice = com.brahmadeo.supertonic.tts.utils.BookPrep.voicePath(ctx)
+                    val voice = com.brahmadeo.supertonic.tts.utils.BookPrep.voicePathFor(ctx, book)
                     val lang = ctx.getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("last_lang", "ru") ?: "ru"
                     val all = com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(ctx, book)
-                    // 2.41: a short page with a few words (a cover, a title page) without audio does not break the count either
-                    wordless = all.filter { c -> c.text.count { it.isLetterOrDigit() } < 300 }.map { it.index }.toSet()
+                    // 2.42: what the voice passes by: a page without words, and a page so short the reading skips it
+                    // (a cover, a picture: it is not among the chapters at all — 2.41 broke the count there). A short
+                    // chapter the voice does read (with words, not made) breaks it, as it should.
+                    val listed = all.map { it.index }.toSet()
+                    wordless = all.filter { c -> c.text.none { it.isLetterOrDigit() } }.map { it.index }.toSet() +
+                        order.indices.filter { it !in listed }
                     all.mapNotNull { c ->
                         com.brahmadeo.supertonic.tts.utils.BookPrep.readySeconds(ctx, book, c.text, voice, lang)?.let { c.index to it }
                     }.toMap()

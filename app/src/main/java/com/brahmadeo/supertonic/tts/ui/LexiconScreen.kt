@@ -510,7 +510,7 @@ private fun PrepSection() {
     LaunchedEffect(tick, on, mode) {
         while (true) {
             status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                try { if (book != null) prep.status(context, book, prep.voicePath(context)) else 0 to 0L } catch (e: Exception) { 0 to 0L }
+                try { if (book != null) prep.status(context, book, prep.voicePathFor(context, book)) else 0 to 0L } catch (e: Exception) { 0 to 0L }
             }
             note = prep.note(context)
             bgAllowed = prep.mayRunInBackground(context)

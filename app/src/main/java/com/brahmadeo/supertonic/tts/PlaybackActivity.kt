@@ -1189,17 +1189,21 @@ class PlaybackActivity : ComponentActivity() {
                 try {
                     val lens = com.brahmadeo.supertonic.tts.utils.BookProgress.lengths(ctx, path) ?: return@withContext null
                     val chapters = bs.chaptersWithTitles(ctx, path)
-                    val voice = com.brahmadeo.supertonic.tts.utils.BookPrep.voicePath(ctx)
+                    val voice = com.brahmadeo.supertonic.tts.utils.BookPrep.voicePathFor(ctx, path)
                     val ready = chapters.filter { com.brahmadeo.supertonic.tts.utils.BookPrep.readySeconds(ctx, path, it.text, voice, currentLang) != null }
                         .map { it.index }.toSet()
                     val texts = chapters.associate { it.index to it.text }
-                    // 2.41: the same words saved twice: the second quote at the second place they occur (by its phrase number)
+                    // 2.42: a quote at its own phrase (its number in the chapter, as kept): the same words earlier in the
+                    // chapter do not draw it there (2.41 counted the quotes kept — the second alone went to the first)
                     val all = com.brahmadeo.supertonic.tts.utils.Quotes.of(ctx, qBook)
+                    val phrases = HashMap<Int, List<String>>()
                     val quotes = all.mapNotNull { q ->
                         val t = texts[q.ch] ?: return@mapNotNull null
-                        val nth = all.count { o -> o.ch == q.ch && o.text == q.text && (o.i < q.i || (o.i == q.i && o.at < q.at)) }
-                        var at = t.indexOf(q.text)
-                        repeat(nth) { if (at >= 0) at = t.indexOf(q.text, at + 1).let { n -> if (n < 0) at else n } }
+                        val s = if (q.i >= 0) phrases.getOrPut(q.ch) { splitOf(prepared(t)) } else emptyList()
+                        val at = if (q.i >= 0 && q.i < s.size && s[q.i].contains(q.text.take(20))) {
+                            val before = s.subList(0, q.i).sumOf { it.length }
+                            (before.toFloat() / s.sumOf { it.length }.coerceAtLeast(1) * t.length).toInt()
+                        } else t.indexOf(q.text)
                         if (at < 0) return@mapNotNull null
                         com.brahmadeo.supertonic.tts.utils.BookProgress.share(lens, q.ch, at.toFloat() / t.length.coerceAtLeast(1))?.let { it to q.text }
                     }

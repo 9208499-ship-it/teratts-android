@@ -2166,7 +2166,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val lang = prefs.getString("last_lang", "ru") ?: "ru"
         val steps = prefs.getInt("last_steps", 5)
         // the voice the book is read in (as the player has it): the reading finds the chapter by it
-        val stylePath = prep.voicePath(this)
+        val stylePath = prep.voicePathFor(this, book)
         val scope = File(book).name
         val all = com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(this)
         val saved = com.brahmadeo.supertonic.tts.utils.BookPositions.get(this, scope)
@@ -2536,7 +2536,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
         val lang = prefs.getString("last_lang", "ru") ?: "ru"
         val steps = prefs.getInt("last_steps", 5)
-        val stylePath = prep.voicePath(this)
+        // 2.42: a book waiting in the queue keeps its own voice (another book opened meanwhile does not change it)
+        val stylePath = prep.voicePathFor(this, book)
         val scope = File(book).name
         val isAdvancedEnabled = prefs.getBoolean("is_advanced_normalization", false)
         val all = com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(this, book)
