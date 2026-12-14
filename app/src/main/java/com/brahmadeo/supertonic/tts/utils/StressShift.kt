@@ -53,6 +53,10 @@ object StressShift {
      * or the clause opens with «кому» and the phrase ends it: «Нам только на́ руку.» (not «Ему на ру́ку надели часы»).
      */
     private fun gain(prev: List<String>, next: String): Boolean {
+        // A verb placing something onto the hand makes this a literal direction.
+        if (starts(next, "надева", "надел", "наден", "надет", "одева", "одел", "оден", "одет",
+                "повяз", "привяз", "намот", "нацеп", "закреп", "намаж", "намаз", "нанес", "нанёс",
+                "нанос", "полож", "наклад", "налож")) return false
         var toWhom = false
         for (w in prev.asReversed()) {
             if (w in beForms || starts(w, "игра", "сыгра", "подыгр", "оказа", "окаж")) return true

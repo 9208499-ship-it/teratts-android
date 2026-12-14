@@ -13,38 +13,93 @@ object Quotes {
     /** [ch]: the chapter's place in the book's reading order (2.17, a bookmark opens it from any chapter); -1 — not known. */
     /** [i] (2.18): the phrase's number in its chapter — the same words may stand in it more than once. */
     /** [note] (2.39, as Voice Dream's notes): the listener's own words to the quote; "" — none. */
-    class Quote(val book: String, val chapter: String, val text: String, val at: Long, val ch: Int = -1, val i: Int = -1, val note: String = "")
+    /** [offset]: character position in the chapter, independent of the current size of speech chunks. */
+    data class Quote(
+        val book: String, val chapter: String, val text: String, val at: Long,
+        val ch: Int = -1, val i: Int = -1, val note: String = "", val offset: Int = -1
+    )
+
+    /** Finds quote positions in one chapter. Earlier quotes stored only a chunk number. */
+    class Locations(private val text: String, private val lang: String) {
+        private val chunks = HashMap<PlaybackPrefs.ChunkMode, List<String>>()
+        private val ranges = HashMap<PlaybackPrefs.ChunkMode, List<IntRange?>>()
+
+        fun offset(quote: Quote): Int {
+            if (quote.offset in text.indices) return quote.offset
+            if (quote.i >= 0) {
+                val mode = PlaybackPrefs.chunkMode
+                inMode(quote, mode)?.let { return it }
+                // A change of chunk size can make the old number invalid. Recover it
+                // if the other sizes all point to the same matching occurrence.
+                PlaybackPrefs.ChunkMode.values().asSequence()
+                    .filter { it != mode }
+                    .mapNotNull { inMode(quote, it) }
+                    .distinct().take(2).toList().singleOrNull()?.let { return it }
+            }
+            return text.indexOf(quote.text)
+        }
+
+        fun phrase(quote: Quote, sentences: List<String>): Int {
+            val offset = offset(quote)
+            if (offset >= 0) {
+                val found = DialogueAnalyzer2.locateRanges(text, sentences).indexOfFirst { it?.contains(offset) == true }
+                if (found >= 0) return found
+            }
+            return sentences.indexOfFirst { it.trim() == quote.text }
+        }
+
+        private fun inMode(quote: Quote, mode: PlaybackPrefs.ChunkMode): Int? {
+            val sentences = chunks.getOrPut(mode) { TextNormalizer().splitIntoSentences(text, lang, mode) }
+            if (sentences.getOrNull(quote.i)?.trim() != quote.text) return null
+            return ranges.getOrPut(mode) { DialogueAnalyzer2.locateRanges(text, sentences) }
+                .getOrNull(quote.i)?.first
+        }
+    }
+
+    private fun decode(o: JSONObject) = Quote(
+        o.optString("b"), o.optString("c"), o.optString("t"), o.optLong("at"),
+        o.optInt("ch", -1), o.optInt("i", -1), o.optString("n"), o.optInt("offset", -1)
+    )
 
     private fun file(c: Context) = File(c.filesDir, "quotes.json")
 
     @Synchronized
     private fun all(c: Context): MutableList<Quote> = try {
         val a = JSONArray(file(c).takeIf { it.isFile }?.readText() ?: "[]")
-        (0 until a.length()).mapTo(ArrayList()) { i ->
-            val o = a.getJSONObject(i)
-            Quote(o.optString("b"), o.optString("c"), o.optString("t"), o.optLong("at"), o.optInt("ch", -1), o.optInt("i", -1), o.optString("n", ""))
-        }
+        (0 until a.length()).mapTo(ArrayList()) { decode(a.getJSONObject(it)) }
     } catch (_: Exception) { ArrayList() }
 
     @Synchronized
     private fun save(c: Context, list: List<Quote>) {
         val a = JSONArray()
         for (q in list) a.put(JSONObject().put("b", q.book).put("c", q.chapter).put("t", q.text).put("at", q.at).put("ch", q.ch).put("i", q.i)
-            .apply { if (q.note.isNotEmpty()) put("n", q.note) })
+            .apply {
+                if (q.note.isNotEmpty()) put("n", q.note)
+                if (q.offset >= 0) put("offset", q.offset)
+            })
         val part = File(file(c).path + ".part")
         part.writeText(a.toString())
         if (!part.renameTo(file(c))) { part.copyTo(file(c), overwrite = true); part.delete() }
     }
 
-    /** Keeps [text] (once: the same phrase of the same book is not kept twice). False if it was there. */
-    fun add(c: Context, book: String, chapter: String, text: String, ch: Int = -1, i: Int = -1): Boolean {
+    /** Keeps [text] at its place in the book. False if it was there. */
+    @Synchronized
+    fun add(
+        c: Context, book: String, chapter: String, text: String, ch: Int = -1, i: Int = -1, offset: Int = -1
+    ): Boolean {
         val t = text.trim()
         if (t.isEmpty()) return false
         val list = all(c)
         // 2.19: the same words in another place of the book are another quote
         // (2.20: a quote kept before 2.17 has no place: it does not stop the same words being kept elsewhere)
-        if (list.any { it.book == book && it.text == t && (if (it.ch < 0 || ch < 0) it.ch == ch && it.i == i else it.ch == ch && (it.i < 0 || i < 0 || it.i == i)) }) return false
-        list.add(Quote(book, chapter.trim().take(80), t, System.currentTimeMillis(), ch, i))
+        if (list.any { q ->
+                q.book == book && q.text == t && q.ch == ch && when {
+                    q.offset >= 0 && offset >= 0 -> q.offset == offset
+                    q.ch < 0 -> q.i == i
+                    else -> q.i < 0 || i < 0 || q.i == i
+                }
+            }) return false
+        list.add(Quote(book, chapter.trim().take(80), t, System.currentTimeMillis(), ch, i, offset = offset))
         save(c, list)
         return true
     }
@@ -62,19 +117,28 @@ object Quotes {
         var added = 0
         for (k in 0 until a.length()) {
             val o = a.optJSONObject(k) ?: continue
-            val q = Quote(o.optString("b"), o.optString("c"), o.optString("t"), o.optLong("at"), o.optInt("ch", -1), o.optInt("i", -1), o.optString("n", ""))
+            val q = decode(o)
             if (q.book.isEmpty() || q.text.isEmpty()) continue
             val at = list.indexOfFirst { it.book == q.book && it.text == q.text && it.at == q.at }
-            if (at < 0) { list.add(q); added++ }
-            else if (list[at].note.isEmpty() && q.note.isNotEmpty()) list[at] = list[at].let { Quote(it.book, it.chapter, it.text, it.at, it.ch, it.i, q.note) }
+            if (at < 0) {
+                list.add(q)
+                added++
+            } else {
+                val existing = list[at]
+                list[at] = existing.copy(
+                    note = existing.note.ifEmpty { q.note },
+                    offset = existing.offset.takeIf { it >= 0 } ?: q.offset
+                )
+            }
         }
         save(c, list)
         return added
     }
 
     /** 2.39: the quote's note ("" — none). */
+    @Synchronized
     fun setNote(c: Context, q: Quote, note: String) = save(c, all(c).map {
-        if (it.book == q.book && it.text == q.text && it.at == q.at) Quote(it.book, it.chapter, it.text, it.at, it.ch, it.i, note.trim()) else it
+        if (it.book == q.book && it.text == q.text && it.at == q.at) it.copy(note = note.trim()) else it
     })
 
     /** 2.39: the book's quotes and notes as text, in the book's order (to keep or send: «Выгрузить»). */
@@ -91,5 +155,6 @@ object Quotes {
         return sb.toString()
     }
 
+    @Synchronized
     fun remove(c: Context, q: Quote) = save(c, all(c).filterNot { it.book == q.book && it.text == q.text && it.at == q.at })
 }

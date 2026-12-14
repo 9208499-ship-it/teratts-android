@@ -1041,12 +1041,11 @@ class PlaybackActivity : ComponentActivity() {
      */
     private fun openQuote(q: com.brahmadeo.supertonic.tts.utils.Quotes.Quote) {
         markBack()   // 2.36
-        // 2.18: the kept chapter first, in it the kept phrase (the same words may stand elsewhere too)
-        fun at(sentences: List<String>): Int =
-            if (q.i >= 0 && sentences.getOrNull(q.i)?.trim() == q.text) q.i else sentences.indexOfFirst { it.trim() == q.text }
+        fun at(text: String, sentences: List<String>): Int =
+            com.brahmadeo.supertonic.tts.utils.Quotes.Locations(text, currentLang).phrase(q, sentences)
         val bs = com.brahmadeo.supertonic.tts.utils.BookSession
         val shownCh = peekState.value?.shown ?: bs.currentIndex(this)
-        val here = if (q.ch >= 0 && q.ch != shownCh) -1 else at(sentencesState.value)
+        val here = if (q.ch >= 0 && q.ch != shownCh) -1 else at(currentText, sentencesState.value)
         if (here >= 0) { quotesOpenState.value = false; lookAside(shownCh, null, here); return }
         uiScope.launch {
             val ch = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1064,7 +1063,7 @@ class PlaybackActivity : ComponentActivity() {
                 return@launch
             }
             quotesOpenState.value = false
-            lookAside(ch, text, -1, pick = { s -> at(s).coerceAtLeast(0) })
+            lookAside(ch, text, -1, pick = { s -> at(prepared(text), s).coerceAtLeast(0) })
         }
     }
 
@@ -1106,12 +1105,15 @@ class PlaybackActivity : ComponentActivity() {
 
     /** ★: phrase [i] (the one being heard) to the book's quotes. */
     private fun addQuote(i: Int) {
-        val s = sentencesState.value.getOrNull(i) ?: return
-        val book = com.brahmadeo.supertonic.tts.utils.BookSession.scopeFor(this, currentText)
+        val phrases = sentencesState.value
+        val s = phrases.getOrNull(i) ?: return
+        val text = currentText
+        val book = com.brahmadeo.supertonic.tts.utils.BookSession.scopeFor(this, text)
         val chapter = currentText.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }?.take(80) ?: ""
         val ch = peekState.value?.shown ?: if (com.brahmadeo.supertonic.tts.utils.BookSession.isCurrent(this, currentText))
             com.brahmadeo.supertonic.tts.utils.BookSession.currentIndex(this) else -1
-        val added = com.brahmadeo.supertonic.tts.utils.Quotes.add(this, book, chapter, s, ch, i)
+        val offset = com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.locateRanges(text, phrases)[i]?.first ?: -1
+        val added = com.brahmadeo.supertonic.tts.utils.Quotes.add(this, book, chapter, s, ch, i, offset)
         Toast.makeText(this, getString(if (added) R.string.quote_added else R.string.quote_already), Toast.LENGTH_SHORT).show()
     }
 
@@ -1193,18 +1195,14 @@ class PlaybackActivity : ComponentActivity() {
                     val ready = chapters.filter { com.brahmadeo.supertonic.tts.utils.BookPrep.readySeconds(ctx, path, it.text, voice, currentLang) != null }
                         .map { it.index }.toSet()
                     val texts = chapters.associate { it.index to it.text }
-                    // 2.42: a quote at its own phrase (its number in the chapter, as kept): the same words earlier in the
-                    // chapter do not draw it there (2.41 counted the quotes kept — the second alone went to the first)
                     val all = com.brahmadeo.supertonic.tts.utils.Quotes.of(ctx, qBook)
-                    val phrases = HashMap<Int, List<String>>()
+                    val locations = HashMap<Int, com.brahmadeo.supertonic.tts.utils.Quotes.Locations>()
                     val quotes = all.mapNotNull { q ->
                         val t = texts[q.ch] ?: return@mapNotNull null
-                        val s = if (q.i >= 0) phrases.getOrPut(q.ch) { splitOf(prepared(t)) } else emptyList()
-                        val at = if (q.i >= 0 && q.i < s.size && s[q.i].contains(q.text.take(20))) {
-                            val before = s.subList(0, q.i).sumOf { it.length }
-                            (before.toFloat() / s.sumOf { it.length }.coerceAtLeast(1) * t.length).toInt()
-                        } else t.indexOf(q.text)
-                        if (at < 0) return@mapNotNull null
+                        val at = locations.getOrPut(q.ch) {
+                            com.brahmadeo.supertonic.tts.utils.Quotes.Locations(prepared(t), currentLang)
+                        }.offset(q)
+                        if (at !in t.indices) return@mapNotNull null
                         com.brahmadeo.supertonic.tts.utils.BookProgress.share(lens, q.ch, at.toFloat() / t.length.coerceAtLeast(1))?.let { it to q.text }
                     }
                     com.brahmadeo.supertonic.tts.ui.TimelineData(lens, chapters.associate { it.index to (it.title ?: "") }, ready, quotes) to

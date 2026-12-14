@@ -370,7 +370,11 @@ class EbookOutlineActivity : ComponentActivity() {
                 } catch (e: Exception) { emptyMap() }
             }
         }
-        val pace = remember { getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getFloat("last_speed", 1f).coerceIn(0.5f, 2.5f) }
+        val bookPace = book?.let {
+            com.brahmadeo.supertonic.tts.utils.BookVoice.get(this, java.io.File(it).name)?.speed
+        }
+        val defaultPace = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getFloat("last_speed", 1f)
+        val pace = bookPace?.takeIf { it in 0.3f..3f } ?: defaultPace.takeIf { it in 0.3f..3f } ?: 1f
         fun indexOf(l: Link): Int {
             val path = l.url().toString().substringBefore('#')
             return order.indexOfFirst { sameResource(it.url().toString().substringBefore('#'), path) }
