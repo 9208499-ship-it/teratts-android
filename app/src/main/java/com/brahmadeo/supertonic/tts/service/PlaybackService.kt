@@ -1075,6 +1075,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     val rate = SupertonicTTS.getAudioSampleRate().coerceAtLeast(1)
                     var lastIndex = -1
                     var lastHead = -1L
+                    var lastTickMs = android.os.SystemClock.elapsedRealtime()
                     val sleep = com.brahmadeo.supertonic.tts.utils.SleepTimer
                     val markPath = if (bookChapter >= 0) com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this@PlaybackService) else null
                     while (isActive) {
@@ -1116,7 +1117,12 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         }
                         notifyListenerSpoken(idx, fraction)
                         // 2.00 sleep timer: its time runs only while the voice is heard (the track's head moves)
-                        sleep.tick(this@PlaybackService, isPlaying && lastHead >= 0 && head > lastHead)
+                        val audible = isPlaying && lastHead >= 0 && head > lastHead
+                        sleep.tick(this@PlaybackService, audible)
+                        val nowMs = android.os.SystemClock.elapsedRealtime()
+                        if (audible && gen == playGen.get() && bookScope.isNotEmpty())
+                            com.brahmadeo.supertonic.tts.utils.ReadingTools.listen(this@PlaybackService, (nowMs - lastTickMs).coerceIn(0L, 1000L))
+                        lastTickMs = nowMs
                         lastHead = head
                         // a timer just set: the place being heard is marked («back to where the timer started»)
                         if (sleep.takeMarkRequest()) sleep.mark(this@PlaybackService, markPath, bookChapter, idx,
@@ -1457,7 +1463,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                                     com.brahmadeo.supertonic.tts.utils.BookSession.matches(this@PlaybackService, text)
                                 }) {
                                 // end of a chapter of an open book: the next chapter follows
-                                continueWithNextChapter(lang, stylePath, steps)
+                                continueWithNextChapter(lang, stylePath, steps, completed = sawAnyAudio)
                             } else {
                                 stopPlayback()
                             }
@@ -2956,7 +2962,13 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         }
     }
 
+    private fun saveReading() {
+        com.brahmadeo.supertonic.tts.utils.ReadingTools.listen(this, 0, true)
+        com.brahmadeo.supertonic.tts.utils.PlaceSync.publish(this)
+    }
+
     fun pause() {
+        if (isPlaying) saveReading()
         resumeOnFocusGain = false
         // a start still getting ready, or between chapters: nothing to hold — stop it,
         // the place is kept and "play" continues from it
@@ -3029,6 +3041,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     @Volatile private var pauseSeq = 0
 
     fun stopPlayback(removeNotification: Boolean = true) {
+        if (isPlaying || isSynthesizing) saveReading()
         preparedPlayback = null
         PhraseTimes.remaining.value = null
         if (currentSentenceIndex >= 0) com.brahmadeo.supertonic.tts.utils.BookSession.log(this,
@@ -3109,11 +3122,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         listeners.finishBroadcast()
     }
 
-    private fun continueWithNextChapter(lang: String, stylePath: String, steps: Int, startAtSeconds: Double? = null) {
+    private fun continueWithNextChapter(lang: String, stylePath: String, steps: Int, startAtSeconds: Double? = null, completed: Boolean = false) {
         val gen = playGen.get()
         serviceScope.launch {
             val next = try {
-                withContext(Dispatchers.IO) { com.brahmadeo.supertonic.tts.utils.BookSession.nextChapter(this@PlaybackService) }
+                withContext(Dispatchers.IO) { com.brahmadeo.supertonic.tts.utils.BookSession.nextChapter(this@PlaybackService, completed) }
             } catch (e: Exception) {
                 Log.e(TAG, "Next chapter failed", e); null
             }

@@ -105,6 +105,8 @@ object Quotes {
     }
 
     /** The quotes of [book], the latest first. */
+    fun archive(c: Context): List<Quote> = all(c).sortedByDescending { it.at }
+
     fun of(c: Context, book: String): List<Quote> = all(c).filter { it.book == book }.sortedByDescending { it.at }
 
     /** 2.41: all quotes, for the backup (ReadingBackup). */

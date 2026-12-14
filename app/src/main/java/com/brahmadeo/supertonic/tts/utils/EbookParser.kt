@@ -115,10 +115,11 @@ class EbookParser(private val context: Context) {
         try {
             document = PDDocument.load(file)
             
-            val combinedText = StringBuilder()
+            val pages = mutableListOf<String>()
             for (index in pageIndices.sorted()) {
                 if (index !in 0 until document.numberOfPages) continue
                 
+                val combinedText = StringBuilder()
                 val page = document.getPage(index)
                 val pageSize = page.cropBox
                 
@@ -170,9 +171,10 @@ class EbookParser(private val context: Context) {
                         combinedText.append(fullStripper.getText(document)).append("\n\n")
                     }
                 }
+                pages.add(combinedText.toString())
             }
-            
-            val result = combinedText.toString().trim()
+            val result = if (ReadingTools.headers(context)) ReadingFilters.pages(pages).trim()
+                         else pages.joinToString("").trim()
             if (result.isBlank()) {
                 return@withContext Result.failure(Exception("No text found on selected pages via PDFBox."))
             }

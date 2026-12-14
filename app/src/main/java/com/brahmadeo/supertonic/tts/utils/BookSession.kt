@@ -339,7 +339,7 @@ object BookSession {
         return null
     }
 
-    suspend fun nextChapter(context: Context): String? {
+    suspend fun nextChapter(context: Context, completed: Boolean = false): String? {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val path = p.getString(KEY_PATH, null) ?: return null
         val index = p.getInt(KEY_INDEX, -1)
@@ -359,8 +359,10 @@ object BookSession {
         if (publication == null) { log(context, "next: cannot open book: ${opened.exceptionOrNull()?.message}"); return null }
         val order = publication.readingOrder
         log(context, "next: current $index, reading order has ${order.size} files")
+        var failed = false
         for (i in index + 1 until order.size) {
             val res = parser.extractText(publication, order[i])
+            if (res.isFailure) failed = true
             val text = res.getOrNull()?.trim()
             log(context, "  file $i: ${text?.length ?: -1} chars ${res.exceptionOrNull()?.message ?: ""}")
             if (text == null || text.length < MIN_CHAPTER_CHARS) continue
@@ -368,6 +370,7 @@ object BookSession {
             rememberChapter(context, prefixOf(text), i)
             return text
         }
+        if (completed && !failed && index in order.indices) ReadingTools.finish(context, file.name)
         clear(context)   // end of the book
         return null
     }

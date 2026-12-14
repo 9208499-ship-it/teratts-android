@@ -64,6 +64,7 @@ object PlaybackPrefs {
         private set
 
     fun load(context: Context) {
+        ReadingTools.load(context)
         val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         chunkMode = ChunkMode.fromOrdinal(p.getInt(KEY_CHUNK_MODE, ChunkMode.DEFAULT.ordinal))
         preRollEnabled = p.getBoolean(KEY_PREROLL_ENABLED, false)

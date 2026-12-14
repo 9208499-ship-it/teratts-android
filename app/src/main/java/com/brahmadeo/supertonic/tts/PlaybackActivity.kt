@@ -659,6 +659,7 @@ class PlaybackActivity : ComponentActivity() {
                     val qList = remember(quotesTick.intValue, qBook) { com.brahmadeo.supertonic.tts.utils.Quotes.of(this@PlaybackActivity, qBook) }
                     com.brahmadeo.supertonic.tts.ui.QuotesDialog(
                         quotes = qList,
+                        history = remember(qBook) { com.brahmadeo.supertonic.tts.utils.ReadingTools.history(this@PlaybackActivity, qBook) },
                         onGo = { q -> openQuote(q) },
                         onShare = { q ->
                             try {
@@ -1136,11 +1137,18 @@ class PlaybackActivity : ComponentActivity() {
         val now = android.os.SystemClock.elapsedRealtime()
         // 2.38: any new jump forgets a second kept for «play» (it was applied to another chapter opened after)
         pendingAt = -1.0; pendingAtIndex = -1; pendingAtText = ""
-        backState.value?.let { b -> if (now - b.at < BACK_SHOWN) { b.at = now; backTick.intValue++; return } }
         val p = peekState.value
         val text = p?.voiceText ?: currentText
         val idx = if (p != null) voiceIndex else currentIndexState.intValue
         if (text.isEmpty() || idx < 0) return
+        val bs = com.brahmadeo.supertonic.tts.utils.BookSession
+        val phrases = p?.voiceSentences ?: sentencesState.value
+        val ch = bs.indexOf(this, text)
+        if (ch != null && ch >= 0 && idx in phrases.indices) {
+            com.brahmadeo.supertonic.tts.utils.ReadingTools.rememberPlace(this, bs.scopeFor(this, text),
+                ch, idx, phrases[idx], -1)
+        }
+        backState.value?.let { b -> if (now - b.at < BACK_SHOWN) { b.at = now; backTick.intValue++; return } }
         // 2.37: the very second heard (a chapter from its file), not only the phrase
         val sec = try { playbackService?.positionSeconds ?: -1.0 } catch (_: Exception) { -1.0 }
         pendingAt = -1.0

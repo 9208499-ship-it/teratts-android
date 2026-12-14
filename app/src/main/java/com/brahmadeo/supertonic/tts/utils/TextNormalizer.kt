@@ -333,7 +333,8 @@ class TextNormalizer {
         t = footnoteSuperscript.replace(t, "")
         t = footnoteAsterisk.replace(t, "")
         t = footnoteGlued.replace(t, "")
-        t = urlOrMail.replace(t, "")
+        if (ReadingTools.links) t = urlOrMail.replace(t, "")
+        if (ReadingTools.brackets) t = ReadingFilters.withoutBrackets(t)
         return t
     }
 

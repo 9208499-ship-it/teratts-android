@@ -36,14 +36,14 @@ object BookFolder {
         try {
             c.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (e: Exception) { Log.w(TAG, "permission: ${e.message}") }
-        folder(c)?.takeIf { it != tree }?.let { old ->
+        folder(c)?.takeIf { it != tree && it.toString() != PlaceSync.folder(c) }?.let { old ->
             try { c.contentResolver.releasePersistableUriPermission(old, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: Exception) { }
         }
         p(c).edit().putString(KEY_URI, tree.toString()).apply()
     }
 
     fun clear(c: Context) {
-        folder(c)?.let { old ->
+        folder(c)?.takeIf { it.toString() != PlaceSync.folder(c) }?.let { old ->
             try { c.contentResolver.releasePersistableUriPermission(old, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: Exception) { }
         }
         p(c).edit().remove(KEY_URI).apply()

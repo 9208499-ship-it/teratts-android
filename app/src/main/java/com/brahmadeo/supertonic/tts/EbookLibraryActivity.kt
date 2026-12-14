@@ -92,6 +92,11 @@ class EbookLibraryActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumeTick.intValue++
+        val sync = com.brahmadeo.supertonic.tts.utils.PlaceSync
+        if (sync.folder(this) != null) uiScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sync.exchange(this@EbookLibraryActivity) }
+            resumeTick.intValue++
+        }
     }
 
     override fun onDestroy() {
@@ -183,6 +188,7 @@ class EbookLibraryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        com.brahmadeo.supertonic.tts.utils.ReadingTools.load(this)
         com.brahmadeo.supertonic.tts.utils.NoAutofill.apply(this)
         setContent {
             SupertonicTheme {
@@ -228,6 +234,12 @@ class EbookLibraryActivity : ComponentActivity() {
         val ctx = this@EbookLibraryActivity
         val untitled = getString(R.string.library_untitled)
         fun titleOf(book: RecentBook) = EbookManager.displayTitle(ctx, book) ?: untitled
+        var extra by remember { mutableStateOf<String?>(null) }
+        extra?.let { page ->
+            com.brahmadeo.supertonic.tts.ui.ReaderExtras(page,
+                remember(recentBooks) { recentBooks.associate { java.io.File(it.path).name to titleOf(it) } },
+                { resumeTick.intValue++ }, { extra = null })
+        }
         // a list or a shelf of covers (the button above switches, the choice is kept)
         var view by remember { mutableStateOf(com.brahmadeo.supertonic.tts.ui.LibraryView.get(ctx)) }
         // books in the user's folder not in the library yet: offered once
@@ -364,9 +376,13 @@ class EbookLibraryActivity : ComponentActivity() {
                         var backupMenu by remember { mutableStateOf(false) }
                         Box {
                             IconButton(onClick = { backupMenu = true }) {
-                                Icon(Icons.Default.SettingsBackupRestore, contentDescription = "Копия чтения")
+                                Icon(Icons.Default.SettingsBackupRestore, contentDescription = "Чтение, синхронизация и копии")
                             }
                             DropdownMenu(expanded = backupMenu, onDismissRequest = { backupMenu = false }) {
+                                for (page in listOf("Все цитаты", "Статистика", "Что пропускать", "Синхронизация")) {
+                                    DropdownMenuItem(text = { Text(page) }, onClick = { backupMenu = false; extra = page })
+                                }
+                                androidx.compose.material3.HorizontalDivider()
                                 Text("Места в книгах, цитаты и заметки, голоса книг, ударения, словарь", style = MaterialTheme.typography.labelMedium,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                                 DropdownMenuItem(text = { Text("Сохранить копию…") }, onClick = {

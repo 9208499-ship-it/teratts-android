@@ -15,7 +15,20 @@ object BookPositions {
     /** [time]: when the place was saved (ms) — how far to step back on return depends on it */
     data class Pos(val chapter: Int, val progression: Float, val quote: String, val time: Long = 0L)
 
-    fun save(context: Context, book: String, chapter: Int, progression: Float, quote: String) {
+    @Synchronized fun merge(c: Context, book: String, o: JSONObject): Boolean {
+        val time = o.getLong("time")
+        val chapter = o.getInt("chapter")
+        val share = o.getDouble("progression")
+        val quote = o.getString("quote")
+        require(time in 1..System.currentTimeMillis() + 300000L && chapter in 0..100000 &&
+            share in 0.0..1.0 && quote.length <= 160)
+        if ((get(c, book)?.time ?: 0L) >= time) return false
+        val pos = JSONObject().put("chapter", chapter).put("progression", share).put("quote", quote).put("time", time)
+        c.getSharedPreferences(PREFS, 0).edit().putString(book, pos.toString()).apply()
+        return true
+    }
+
+    @Synchronized fun save(context: Context, book: String, chapter: Int, progression: Float, quote: String) {
         if (book.isEmpty() || chapter < 0) return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(book,
             JSONObject().put("chapter", chapter).put("progression", progression.toDouble()).put("quote", quote)

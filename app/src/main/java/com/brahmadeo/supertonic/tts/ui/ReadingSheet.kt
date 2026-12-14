@@ -467,6 +467,7 @@ private fun SleepSettings() {
  */
 @Composable
 internal fun QuotesDialog(
+    history: List<com.brahmadeo.supertonic.tts.utils.Quotes.Quote>,
     quotes: List<com.brahmadeo.supertonic.tts.utils.Quotes.Quote>,
     onGo: (com.brahmadeo.supertonic.tts.utils.Quotes.Quote) -> Unit,
     onShare: (com.brahmadeo.supertonic.tts.utils.Quotes.Quote) -> Unit,
@@ -476,6 +477,7 @@ internal fun QuotesDialog(
     onNote: (com.brahmadeo.supertonic.tts.utils.Quotes.Quote, String) -> Unit = { _, _ -> },
     onExport: (() -> Unit)? = null
 ) {
+    var showHistory by remember { mutableStateOf(false) }
     var noteFor by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.brahmadeo.supertonic.tts.utils.Quotes.Quote?>(null) }
     noteFor?.let { q ->
         var t by androidx.compose.runtime.remember(q) { androidx.compose.runtime.mutableStateOf(q.note) }
@@ -496,9 +498,17 @@ internal fun QuotesDialog(
     }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(AppR.string.quotes_title)) },
+        title = {
+            Column {
+                Text(if (showHistory) "История переходов" else stringResource(AppR.string.quotes_title))
+                TextButton(onClick = { showHistory = !showHistory }) {
+                    Text(if (showHistory) "К цитатам" else "История переходов")
+                }
+            }
+        },
         text = {
-            if (quotes.isEmpty()) Text(stringResource(AppR.string.quotes_empty), style = MaterialTheme.typography.bodyMedium)
+            if (showHistory) HistoryList(history, onGo)
+            else if (quotes.isEmpty()) Text(stringResource(AppR.string.quotes_empty), style = MaterialTheme.typography.bodyMedium)
             else Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 for (q in quotes) {
                     Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -524,6 +534,6 @@ internal fun QuotesDialog(
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(AppR.string.quotes_close)) } },
-        dismissButton = if (onExport == null || quotes.isEmpty()) null else { { TextButton(onClick = onExport) { Text("Выгрузить") } } }
+        dismissButton = if (showHistory || onExport == null || quotes.isEmpty()) null else { { TextButton(onClick = onExport) { Text("Выгрузить") } } }
     )
 }
