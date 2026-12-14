@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.GridView
@@ -363,7 +364,7 @@ class EbookLibraryActivity : ComponentActivity() {
                         var backupMenu by remember { mutableStateOf(false) }
                         Box {
                             IconButton(onClick = { backupMenu = true }) {
-                                Icon(androidx.compose.material.icons.Icons.Default.SettingsBackupRestore, contentDescription = "Копия чтения")
+                                Icon(Icons.Default.SettingsBackupRestore, contentDescription = "Копия чтения")
                             }
                             DropdownMenu(expanded = backupMenu, onDismissRequest = { backupMenu = false }) {
                                 Text("Места в книгах, цитаты и заметки, голоса книг, ударения, словарь", style = MaterialTheme.typography.labelMedium,
