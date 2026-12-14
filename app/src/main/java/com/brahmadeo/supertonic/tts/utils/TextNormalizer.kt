@@ -364,6 +364,8 @@ class TextNormalizer {
                 // church Slavonic words of Gospel quotes («аще», «иже», «грядет») with their stress (after the
                 // user's rules, so a rule of the user's own still wins; dictionary of mr430, 4PDA)
                 t = ChurchSlavonic.apply(t)
+                // 2.40: «на́ руку», «бе́з вести», «не́ был»: the stress on the preposition / «не» in set phrases
+                t = StressShift.apply(t)
                 // 1.91: «-сший/-зший» (высшая, несшая, заросшая): their regular stress, «ё» in «нёсший»
                 t = SshWords.apply(t)
                 // English words inside Russian text → Russian letters (after the user's rules,
