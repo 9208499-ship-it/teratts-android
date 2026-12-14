@@ -3396,7 +3396,9 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         // (a file labelled with a wrong rate is not copied as it is: made again at its real rate)
         val asIs = kotlin.math.abs(speed - 1f) < 0.01f && index.pcmRate == index.rate &&
             index.file.extension !in setOf("webm", "mp4")   // 2.08: Opus from the server goes into Music as .m4a, like the rest
-        if (asIs && music == null) {
+        // 1.85: «Звучание» — и в файле (2.45: a chapter at 1× is no longer copied raw while a colour is on)
+        val color = com.brahmadeo.supertonic.tts.utils.SoundColor.stream(this, index.pcmRate)
+        if (asIs && music == null && color == null) {
             // nothing to change: the file itself (with the chapter's title, the book and the cover)
             val made = File(tmpDir, "chapter." + index.file.extension)
             index.file.copyTo(made, overwrite = true)
@@ -3408,7 +3410,6 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         }
         val (writer, made) = com.brahmadeo.supertonic.tts.utils.AudioFileWriter.open(File(tmpDir, "chapter.m4a"), index.pcmRate)
         val reader = com.brahmadeo.supertonic.tts.utils.BookPrep.Reader(index)
-        val color = com.brahmadeo.supertonic.tts.utils.SoundColor.stream(this, index.pcmRate)   // 1.85: «Звучание» — и в файле
         var complete = false
         try {
             var i = 0
