@@ -183,6 +183,12 @@ internal object BookFont {
     val size = androidx.compose.runtime.mutableFloatStateOf(DEFAULT)
     val family = androidx.compose.runtime.mutableStateOf(SERIF)
     /**
+     * 2.45: the app's own type (PT Serif / PT Sans) instead of the phone's. A phone theme's font may be swapped
+     * in only when drawn: the lines are laid out by one width of letters and drawn by narrower ones, so each
+     * line ends short of the right margin (the right margin twice the left one, 4PDA). Off by default.
+     */
+    val builtin = androidx.compose.runtime.mutableStateOf(false)
+    /**
      * Both edges even (justified). 2.29: off by default and a setting of its own — words are hyphenated
      * always; stretched to the width, the gaps between words differed from line to line (4PDA).
      */
@@ -215,6 +221,7 @@ internal object BookFont {
         loaded = true
         size.floatValue = prefs(c).getFloat("book_font_size", DEFAULT).coerceIn(MIN, MAX)
         family.value = prefs(c).getString("book_font_family", SERIF)?.takeIf { it == SANS } ?: SERIF
+        builtin.value = prefs(c).getBoolean("book_font_builtin", false)
         typeset.value = prefs(c).getBoolean("book_justify", false)
         spacing.floatValue = prefs(c).getFloat("book_line_spacing", SP_DEFAULT).coerceIn(SP_MIN, SP_MAX)
         margin.floatValue = prefs(c).getFloat("book_margin", M_DEFAULT).coerceIn(M_MIN, M_MAX)
@@ -307,6 +314,18 @@ internal object BookFont {
         prefs(c).edit().putString("book_font_family", family.value).apply()
     }
 
-    fun fontFamily(): androidx.compose.ui.text.font.FontFamily =
-        if (family.value == SANS) androidx.compose.ui.text.font.FontFamily.SansSerif else androidx.compose.ui.text.font.FontFamily.Serif
+    fun setBuiltin(c: Context, v: Boolean) {
+        builtin.value = v
+        prefs(c).edit().putBoolean("book_font_builtin", v).apply()
+    }
+
+    private val ptSerif by lazy { androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(com.brahmadeo.supertonic.tts.R.font.pt_serif)) }
+    private val ptSans by lazy { androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(com.brahmadeo.supertonic.tts.R.font.pt_sans)) }
+
+    fun fontFamily(): androidx.compose.ui.text.font.FontFamily = when {
+        builtin.value && family.value == SANS -> ptSans
+        builtin.value -> ptSerif
+        family.value == SANS -> androidx.compose.ui.text.font.FontFamily.SansSerif
+        else -> androidx.compose.ui.text.font.FontFamily.Serif
+    }
 }

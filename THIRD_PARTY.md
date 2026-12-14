@@ -17,3 +17,5 @@
   тексты лицензий приложены к выпуску. Словарь «ё» — RUAccent (MIT).
 - eSpeak NG 1.52.0 (GPL-3.0) — libespeak-ng.so, собирается из исходников при сборке APK
   (tools/vanya/build-espeak-android.sh); его русские данные скачиваются вместе с голосом «Малёк Ванёк».
+- Шрифты PT Serif и PT Sans (ParaType, SIL Open Font License 1.1) — app/src/main/res/font, настройка
+  «Встроенный шрифт» в «Аа»; текст лицензии — app/src/main/assets/licenses/PT-OFL.txt.

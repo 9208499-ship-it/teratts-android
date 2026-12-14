@@ -139,6 +139,16 @@ internal fun LookControls(
                 }
                 Switch(checked = typeset, onCheckedChange = onTypeset)
             }
+            // 2.45: the app's own type — the phone's theme font cannot be swapped in (even margins)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                var builtin by remember { mutableStateOf(BookFont.builtin.value) }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(AppR.string.font_builtin_title), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(AppR.string.font_builtin_desc), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = builtin, onCheckedChange = { builtin = it; BookFont.setBuiltin(context, it) })
+            }
             // ---- the text: a ribbon to scroll or pages to turn (how they turn, with a rustle or not) ----
             Spacer(modifier = Modifier.padding(top = 6.dp))
             Text(stringResource(AppR.string.text_view_title), style = MaterialTheme.typography.titleSmall)
