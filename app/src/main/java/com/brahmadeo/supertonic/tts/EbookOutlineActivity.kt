@@ -88,6 +88,9 @@ import java.io.File
 import kotlin.math.max
 import androidx.core.graphics.createBitmap
 
+/** 2.37: «42 мин», «1 ч 05 мин». */
+private fun hm(mins: Int): String = if (mins < 60) "$mins мин" else "${mins / 60} ч %02d мин".format(mins % 60)
+
 class EbookOutlineActivity : ComponentActivity() {
     // 1.88: the app's own language on Android 12 and older
     override fun attachBaseContext(newBase: android.content.Context) =
@@ -340,11 +343,55 @@ class EbookOutlineActivity : ComponentActivity() {
                 best
             }
         }
+        // 2.37 (as Libby shows what is downloaded): the chapters made for the voice chosen now, and how long the
+        // made audio lasts on from the place reached — e.g. before a trip
+        var ready by remember(publication) { mutableStateOf<Map<Int, Double>?>(null) }
+        LaunchedEffect(publication, book) {
+            if (book == null) return@LaunchedEffect
+            ready = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                try {
+                    val ctx = this@EbookOutlineActivity
+                    val voice = com.brahmadeo.supertonic.tts.utils.BookPrep.voicePath(ctx)
+                    val lang = ctx.getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("last_lang", "ru") ?: "ru"
+                    com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(ctx, book).mapNotNull { c ->
+                        com.brahmadeo.supertonic.tts.utils.BookPrep.readySeconds(ctx, book, c.text, voice, lang)?.let { c.index to it }
+                    }.toMap()
+                } catch (e: Exception) { emptyMap() }
+            }
+        }
+        val pace = remember { getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getFloat("last_speed", 1f).coerceIn(0.5f, 2.5f) }
+        fun indexOf(l: Link): Int {
+            val path = l.url().toString().substringBefore('#')
+            return order.indexOfFirst { sameResource(it.url().toString().substringBefore('#'), path) }
+        }
         val topIndex = links.indexOfFirst { it === current || it.children.any { c -> c === current } }
         val listState = androidx.compose.foundation.lazy.rememberLazyListState(
             initialFirstVisibleItemIndex = if (topIndex < 0) 0
                 else (topIndex + (if (book != null && saved != null) 1 else 0) - 2).coerceAtLeast(0))
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+            if (book != null) item {
+                val r = ready
+                val line = when {
+                    r == null -> "Смотрю, какие главы уже озвучены…"
+                    r.isEmpty() -> "Для выбранного голоса готовых глав нет: книга читается вживую."
+                    else -> {
+                        // on from the place reached: the rest of its chapter, then the next ones while they are made
+                        val from = if (reading >= 0) reading else 0
+                        var sec = 0.0
+                        var i = from
+                        while (true) {
+                            val d = r[i] ?: break
+                            sec += if (i == reading && saved?.chapter == reading) d * (1f - saved!!.progression.coerceIn(0f, 1f)) else d
+                            i++
+                        }
+                        val mins = (sec / pace / 60).toInt()
+                        (if (mins > 0) "Готово ещё ${hm(mins)} подряд от текущего места" else "С текущего места готового звука нет") +
+                            " · всего готово глав: ${r.size} из ${order.size}"
+                    }
+                }
+                Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            }
             if (book != null && saved != null && saved.chapter in publication.readingOrder.indices) {
                 item {
                     val link = publication.readingOrder[saved.chapter]
@@ -374,9 +421,11 @@ class EbookOutlineActivity : ComponentActivity() {
                 }
             }
             items(links) { link ->
-                ChapterItem(link, publication, onTextExtracted, setExtracting, current = link === current)
+                ChapterItem(link, publication, onTextExtracted, setExtracting, current = link === current,
+                    readySec = ready?.get(indexOf(link))?.div(pace))
                 link.children.forEach { child ->
-                    ChapterItem(child, publication, onTextExtracted, setExtracting, level = 1, current = child === current)
+                    ChapterItem(child, publication, onTextExtracted, setExtracting, level = 1, current = child === current,
+                        readySec = ready?.get(indexOf(child))?.div(pace))
                 }
             }
         }
@@ -394,12 +443,17 @@ class EbookOutlineActivity : ComponentActivity() {
         onTextExtracted: (String) -> Unit,
         setExtracting: (Boolean) -> Unit,
         level: Int = 0,
-        current: Boolean = false
+        current: Boolean = false,
+        // 2.37: the chapter's made audio for the voice chosen now (seconds at today's pace); null — not made
+        readySec: Double? = null
     ) {
-        val readingNow: (@Composable () -> Unit)? = if (current) {
+        val readyText = readySec?.let { "✓ озвучена · " + hm(maxOf(1, (it / 60).toInt())) }
+        val readingNow: (@Composable () -> Unit)? = if (current || readyText != null) {
             {
-                Text(stringResource(R.string.outline_reading_now), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(start = (level * 16).dp))
+                Text(listOfNotNull(if (current) stringResource(R.string.outline_reading_now) else null, readyText).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = (level * 16).dp))
             }
         } else null
         ListItem(

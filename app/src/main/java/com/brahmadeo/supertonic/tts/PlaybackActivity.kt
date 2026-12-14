@@ -1073,7 +1073,7 @@ class PlaybackActivity : ComponentActivity() {
     // ---- 2.36: «Вернуть на прежнее место» (owner, after KOReader and Smart AudioBook Player): a jump the reader
     // made — a skip, «Читать отсюда», a phrase tapped far off, the contents, the search, a quote — is undone by
     // one tap. The place before the first of a run of jumps is kept; the button stays 20 s after the last one.
-    class Back(val text: String, val index: Int, var at: Long)
+    class Back(val text: String, val index: Int, var at: Long, val seconds: Double = -1.0)
     private val backState = mutableStateOf<Back?>(null)
     private fun markBack() {
         val now = android.os.SystemClock.elapsedRealtime()
@@ -1082,20 +1082,30 @@ class PlaybackActivity : ComponentActivity() {
         val text = p?.voiceText ?: currentText
         val idx = if (p != null) voiceIndex else currentIndexState.intValue
         if (text.isEmpty() || idx < 0) return
-        backState.value = Back(text, idx, now)
+        // 2.37: the very second heard (a chapter from its file), not only the phrase
+        val sec = try { playbackService?.positionSeconds ?: -1.0 } catch (_: Exception) { -1.0 }
+        pendingAt = -1.0
+        backState.value = Back(text, idx, now, sec)
         backTick.intValue++
     }
+    /** 2.37: a place to start from at its second (undone while paused): used by the next play of [pendingAtIndex]. */
+    private var pendingAt = -1.0
+    private var pendingAtIndex = -1
     private val backTick = mutableIntStateOf(0)
     private fun undoJump() {
         val b = backState.value ?: return
         backState.value = null
         markBack()   // the place left now: the button takes it back again
+        // 2.37: to the very second; paused (or stopped) — it stays so, and «play» starts there
+        val playing = isPlayingState.value
+        pendingAt = b.seconds; pendingAtIndex = b.index
         val p = peekState.value
         if (p == null && b.text == currentText) {
             currentIndexState.intValue = b.index
             jumpSeq.intValue++
-            if (voiceAlive()) playFromIndex(b.index)
-        } else openChapter(b.text, atPlace = false, pick = { _, _ -> b.index }, play = voiceAlive(), mark = false)
+            if (playing) playFromIndex(b.index)
+            else if (isServiceActiveState.value) restartOnPlay = true
+        } else openChapter(b.text, atPlace = false, pick = { _, _ -> b.index }, play = playing, mark = false)
     }
 
     private fun playFromIndex(index: Int) {
@@ -1104,8 +1114,11 @@ class PlaybackActivity : ComponentActivity() {
         peekState.value?.let { p -> peekState.value = null; adoptPeek(p) }
         restartOnPlay = false
         saveState()
+        val at = if (pendingAtIndex == index) pendingAt else -1.0
+        pendingAt = -1.0; pendingAtIndex = -1
         try {
-            playbackService?.synthesizeAndPlay(currentText, currentLang, currentVoicePath, currentSpeed, currentSteps, index)
+            if (at >= 0.0) playbackService?.synthesizeAndPlayAt(currentText, currentLang, currentVoicePath, currentSpeed, currentSteps, index, at)
+            else playbackService?.synthesizeAndPlay(currentText, currentLang, currentVoicePath, currentSpeed, currentSteps, index)
         } catch (e: RemoteException) {
             e.printStackTrace()
         }

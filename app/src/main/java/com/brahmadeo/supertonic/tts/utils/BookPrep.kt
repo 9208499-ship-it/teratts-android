@@ -276,6 +276,28 @@ object BookPrep {
         return listOf(File(dir, "$key.${voiceTag(settings(context, voicePath))}.json"), File(dir, "$key.json")).filter { it.isFile }
     }
 
+    /**
+     * 2.37 (contents, as Libby shows what is downloaded): how long the made audio of chapter [raw] (its text as
+     * the book gives it) lasts for today's voice and settings, in seconds; null — not made for them.
+     */
+    fun readySeconds(context: Context, bookPath: String, raw: String, voicePath: String, lang: String = "ru"): Double? {
+        val t = raw.trim()
+        val text = if (lang.lowercase().startsWith("ko") || t.endsWith(" .")) t else "$t ."
+        val dir = bookDir(context, bookPath)
+        val fps = fingerprints(context, voicePath)
+        val now = settings(context, voicePath)
+        for (json in indexFiles(context, bookPath, text, voicePath)) try {
+            val o = JSONObject(json.readText())
+            if (!fits(o, fps, now)) continue
+            val audio = File(dir, o.getString("file"))
+            if (!audio.isFile || audio.extension == "webm") continue
+            val st = o.getJSONArray("starts")
+            if (st.length() < 2) continue
+            return st.getLong(st.length() - 1).toDouble() / o.getInt("rate")
+        } catch (_: Exception) { }
+        return null
+    }
+
     /** 2.36: when the chapter's index for [voicePath] was written (0 — none): for the server's «заново». */
     fun madeAt(context: Context, bookPath: String, text: String, voicePath: String): Long =
         indexFiles(context, bookPath, text, voicePath).firstOrNull()?.lastModified() ?: 0L
