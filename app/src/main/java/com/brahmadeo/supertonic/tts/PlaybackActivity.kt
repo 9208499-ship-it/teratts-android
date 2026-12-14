@@ -485,6 +485,8 @@ class PlaybackActivity : ComponentActivity() {
         }
 
         setupList(currentText)
+        // 2.41: a book opened: its own voice and pace (the first time — the ones set now, kept for it)
+        if (intent.getBooleanExtra("fresh", false) && isBookState.value) bookVoiceOnOpen()
         // a book opened at its place: it is now "the text in the player" (the app's next
         // launch and the lock-screen Play continue it, not what was read before)
         if (intent.getBooleanExtra("fresh", false) && currentText.isNotEmpty()) {
@@ -576,6 +578,7 @@ class PlaybackActivity : ComponentActivity() {
                         try { playbackService?.setSpeed(v) } catch (e: Exception) { }
                         getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).edit()
                             .putFloat("last_speed", v).putFloat("speed", v).apply()
+                        if (changed) bookVoiceKeep()
                         // what is already made (up to a minute ahead) was made at the old pace: while
                         // reading, the phrase being heard is made again at the new one, so the change
                         // is heard at once; paused — the next "play" starts afresh at the new pace
@@ -781,6 +784,7 @@ class PlaybackActivity : ComponentActivity() {
             chosen.substringBeforeLast('.') != File(currentVoicePath).name.substringBeforeLast('.')) {
             currentVoicePath = File(File(currentVoicePath).parentFile, chosen).absolutePath
             prefs0.edit().putString("last_voice_path", currentVoicePath).apply()
+            bookVoiceKeep()
             try { if (isPlayingState.value && currentIndexState.intValue >= 0) playFromIndex(currentIndexState.intValue) } catch (_: Exception) { }
         }
         followService(prefs0)
@@ -953,7 +957,40 @@ class PlaybackActivity : ComponentActivity() {
         currentVoicePath = File(dir, file).absolutePath
         getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).edit()
             .putString("selected_voice", file).putString("last_voice_path", currentVoicePath).apply()
+        bookVoiceKeep()
         restartReading()
+    }
+
+    /** 2.41: the book's own voice and pace (BookVoice): brought back on opening it, the first time taken from now. */
+    private fun bookVoiceOnOpen() {
+        val book = com.brahmadeo.supertonic.tts.utils.BookSession.scopeFor(this, currentText)
+        if (book.isEmpty()) return
+        val bv = com.brahmadeo.supertonic.tts.utils.BookVoice
+        val got = bv.get(this, book)
+        if (got == null) { bv.save(this, book, currentVoicePath, currentSpeed); return }
+        val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).edit()
+        if (got.speed in 0.3f..3f && Math.abs(got.speed - currentSpeed) > 0.001f) {
+            currentSpeed = got.speed
+            prefs.putFloat("last_speed", got.speed).putFloat("speed", got.speed)
+            com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "book's own pace: ${got.speed}")
+        }
+        val v = got.voice
+        if (v != null && !currentVoicePath.contains(';') && File(currentVoicePath).name != v) {
+            val dir = File(filesDir, "${com.brahmadeo.supertonic.tts.utils.AssetManager.MODEL_VERSION}/voice_styles")
+            val f = File(dir, v)
+            if (f.exists() && !com.brahmadeo.supertonic.tts.utils.ShtormVoices.isOff(this, v)) {
+                currentVoicePath = f.absolutePath
+                prefs.putString("selected_voice", v).putString("last_voice_path", currentVoicePath)
+                com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "book's own voice: $v")
+            }
+        }
+        prefs.apply()
+    }
+
+    private fun bookVoiceKeep() {
+        if (!isBookState.value) return
+        val book = com.brahmadeo.supertonic.tts.utils.BookSession.scopeFor(this, peekState.value?.voiceText ?: currentText)
+        com.brahmadeo.supertonic.tts.utils.BookVoice.save(this, book, currentVoicePath, currentSpeed)
     }
 
     /** The model chosen in the sheet: the service restarts the engine and, if reading, goes on with it. */
@@ -1156,9 +1193,14 @@ class PlaybackActivity : ComponentActivity() {
                     val ready = chapters.filter { com.brahmadeo.supertonic.tts.utils.BookPrep.readySeconds(ctx, path, it.text, voice, currentLang) != null }
                         .map { it.index }.toSet()
                     val texts = chapters.associate { it.index to it.text }
-                    val quotes = com.brahmadeo.supertonic.tts.utils.Quotes.of(ctx, qBook).mapNotNull { q ->
+                    // 2.41: the same words saved twice: the second quote at the second place they occur (by its phrase number)
+                    val all = com.brahmadeo.supertonic.tts.utils.Quotes.of(ctx, qBook)
+                    val quotes = all.mapNotNull { q ->
                         val t = texts[q.ch] ?: return@mapNotNull null
-                        val at = t.indexOf(q.text).takeIf { it >= 0 } ?: return@mapNotNull null
+                        val nth = all.count { o -> o.ch == q.ch && o.text == q.text && (o.i < q.i || (o.i == q.i && o.at < q.at)) }
+                        var at = t.indexOf(q.text)
+                        repeat(nth) { if (at >= 0) at = t.indexOf(q.text, at + 1).let { n -> if (n < 0) at else n } }
+                        if (at < 0) return@mapNotNull null
                         com.brahmadeo.supertonic.tts.utils.BookProgress.share(lens, q.ch, at.toFloat() / t.length.coerceAtLeast(1))?.let { it to q.text }
                     }
                     com.brahmadeo.supertonic.tts.ui.TimelineData(lens, chapters.associate { it.index to (it.title ?: "") }, ready, quotes) to

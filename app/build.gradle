@@ -122,8 +122,8 @@ android {
         applicationId "ru.tolyos.teratts"
         minSdk 24
         targetSdk 36
-        versionCode 292
-        versionName "2.40-tera"
+        versionCode 293
+        versionName "2.41-tera"
 
         ndk {
             abiFilters "arm64-v8a", "armeabi-v7a", "x86", "x86_64"

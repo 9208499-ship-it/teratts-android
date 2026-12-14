@@ -52,6 +52,26 @@ object Quotes {
     /** The quotes of [book], the latest first. */
     fun of(c: Context, book: String): List<Quote> = all(c).filter { it.book == book }.sortedByDescending { it.at }
 
+    /** 2.41: all quotes, for the backup (ReadingBackup). */
+    fun toJson(c: Context): JSONArray = try { JSONArray(file(c).takeIf { it.isFile }?.readText() ?: "[]") } catch (_: Exception) { JSONArray() }
+
+    /** 2.41: the quotes of a backup added (one already here keeps its own note, takes the copy's if it has none). How many were new. */
+    @Synchronized
+    fun merge(c: Context, a: JSONArray): Int {
+        val list = all(c)
+        var added = 0
+        for (k in 0 until a.length()) {
+            val o = a.optJSONObject(k) ?: continue
+            val q = Quote(o.optString("b"), o.optString("c"), o.optString("t"), o.optLong("at"), o.optInt("ch", -1), o.optInt("i", -1), o.optString("n", ""))
+            if (q.book.isEmpty() || q.text.isEmpty()) continue
+            val at = list.indexOfFirst { it.book == q.book && it.text == q.text && it.at == q.at }
+            if (at < 0) { list.add(q); added++ }
+            else if (list[at].note.isEmpty() && q.note.isNotEmpty()) list[at] = list[at].let { Quote(it.book, it.chapter, it.text, it.at, it.ch, it.i, q.note) }
+        }
+        save(c, list)
+        return added
+    }
+
     /** 2.39: the quote's note ("" — none). */
     fun setNote(c: Context, q: Quote, note: String) = save(c, all(c).map {
         if (it.book == q.book && it.text == q.text && it.at == q.at) Quote(it.book, it.chapter, it.text, it.at, it.ch, it.i, note.trim()) else it

@@ -358,7 +358,8 @@ class EbookOutlineActivity : ComponentActivity() {
                     val voice = com.brahmadeo.supertonic.tts.utils.BookPrep.voicePath(ctx)
                     val lang = ctx.getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("last_lang", "ru") ?: "ru"
                     val all = com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(ctx, book)
-                    wordless = all.filter { c -> c.text.none { it.isLetterOrDigit() } }.map { it.index }.toSet()
+                    // 2.41: a short page with a few words (a cover, a title page) without audio does not break the count either
+                    wordless = all.filter { c -> c.text.count { it.isLetterOrDigit() } < 300 }.map { it.index }.toSet()
                     all.mapNotNull { c ->
                         com.brahmadeo.supertonic.tts.utils.BookPrep.readySeconds(ctx, book, c.text, voice, lang)?.let { c.index to it }
                     }.toMap()
@@ -386,8 +387,7 @@ class EbookOutlineActivity : ComponentActivity() {
                         var sec = 0.0
                         var i = from
                         while (i < order.size) {
-                            if (i in wordless) { i++; continue }
-                            val d = r[i] ?: break
+                            val d = r[i] ?: if (i in wordless) { i++; continue } else break
                             sec += if (i == reading && saved?.chapter == reading) d * (1f - saved!!.progression.coerceIn(0f, 1f)) else d
                             i++
                         }

@@ -159,6 +159,20 @@ class EbookLibraryActivity : ComponentActivity() {
             bad
         }
 
+    // 2.41: the reading copy (places, quotes with notes, books' voices, characters, stresses, dictionary)
+    private val backupSave = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri != null) Toast.makeText(this, if (com.brahmadeo.supertonic.tts.utils.ReadingBackup.save(this, uri))
+            "Копия сохранена. На другом телефоне: Библиотека → значок копии → «Восстановить из копии»." else "Не удалось сохранить копию.",
+            Toast.LENGTH_LONG).show()
+    }
+    private val backupOpen = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        val r = com.brahmadeo.supertonic.tts.utils.ReadingBackup.restore(this, uri)
+        Toast.makeText(this, if (r == null) "Это не копия TeraTTS." else
+            "Восстановлено: мест в книгах ${r.places}, цитат ${r.quotes}, слов словаря ${r.words}, прочих настроек ${r.other}. " +
+                "Книги добавьте те же файлы — место найдётся само.", Toast.LENGTH_LONG).show()
+    }
+
     /** The user's own shelf picture (a .9.png shelf, as AlReader's skins, or any picture of the wall). */
     private val shelfSkinLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null && !com.brahmadeo.supertonic.tts.utils.Skins.importShelf(this, uri))
@@ -343,6 +357,25 @@ class EbookLibraryActivity : ComponentActivity() {
                                         DropdownMenuItem(text = { Text(getString(R.string.shelf_skin_default)) },
                                             onClick = { skinMenu = false; com.brahmadeo.supertonic.tts.utils.Skins.removeShelf(ctx) })
                                 }
+                            }
+                        }
+                        // 2.41: the reading copy — to another phone or just to keep
+                        var backupMenu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { backupMenu = true }) {
+                                Icon(androidx.compose.material.icons.Icons.Default.SettingsBackupRestore, contentDescription = "Копия чтения")
+                            }
+                            DropdownMenu(expanded = backupMenu, onDismissRequest = { backupMenu = false }) {
+                                Text("Места в книгах, цитаты и заметки, голоса книг, ударения, словарь", style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                                DropdownMenuItem(text = { Text("Сохранить копию…") }, onClick = {
+                                    backupMenu = false
+                                    backupSave.launch("TeraTTS-копия-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) + ".json")
+                                })
+                                DropdownMenuItem(text = { Text("Восстановить из копии…") }, onClick = {
+                                    backupMenu = false
+                                    backupOpen.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*"))
+                                })
                             }
                         }
                         // the folder looked through for new books (Download, the card…)
