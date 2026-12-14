@@ -183,9 +183,8 @@ internal object BookFont {
     val size = androidx.compose.runtime.mutableFloatStateOf(DEFAULT)
     val family = androidx.compose.runtime.mutableStateOf(SERIF)
     /**
-     * 2.45: the app's own type (PT Serif / PT Sans) instead of the phone's. A phone theme's font may be swapped
-     * in only when drawn: the lines are laid out by one width of letters and drawn by narrower ones, so each
-     * line ends short of the right margin (the right margin twice the left one, 4PDA). Off by default.
+     * 2.45: the app's own type (PT Serif / PT Sans) instead of the phone's (a theme's font) — the same on any
+     * phone. Off by default.
      */
     val builtin = androidx.compose.runtime.mutableStateOf(false)
     /**
@@ -284,6 +283,9 @@ internal object BookFont {
         val s = base.copy(fontFamily = fontFamily(), fontSize = androidx.compose.ui.unit.TextUnit(size.floatValue, androidx.compose.ui.unit.TextUnitType.Sp),
             lineHeight = androidx.compose.ui.unit.TextUnit(spacing.floatValue, androidx.compose.ui.unit.TextUnitType.Em),
             hyphens = androidx.compose.ui.text.style.Hyphens.Auto,
+            // 2.46: no spacing between letters (bodyLarge has 0.5 sp): lines were laid out with it and ended
+            // short of the right margin — the right margin a letter's spacing × letters wider than the left (4PDA)
+            letterSpacing = androidx.compose.ui.unit.TextUnit(0f, androidx.compose.ui.unit.TextUnitType.Sp),
             localeList = androidx.compose.ui.text.intl.LocaleList(if (cyrillic) "ru" else "en"))
         return if (typeset.value) s.copy(
             textAlign = androidx.compose.ui.text.style.TextAlign.Justify,

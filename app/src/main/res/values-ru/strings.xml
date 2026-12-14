@@ -727,7 +727,7 @@
     <string name="typeset_title">Выравнивание по ширине</string>
     <string name="typeset_desc">Оба края текста ровные, но пробелы между словами в разных строках разные. Переносы слов есть всегда</string>
     <string name="font_builtin_title">Встроенный шрифт</string>
-    <string name="font_builtin_desc">Шрифт самого приложения (PT Serif / PT Sans), а не телефона. Включите, если правое поле шире левого — так бывает со шрифтами из темы телефона</string>
+    <string name="font_builtin_desc">Шрифт самого приложения (PT Serif / PT Sans), а не телефона: одинаковый на любом телефоне, тема его не меняет</string>
     <string name="prep_min_level">От батареи — при заряде не ниже %1$d процентов</string>
     <string name="prep_speed_note">На зарядке книга озвучивается в полную силу. От батареи — медленно, в фоне, чтобы телефон не тормозил и не грелся.</string>
     <string name="role_bench_title">Скорость модели ролей (опыт)</string>
