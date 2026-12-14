@@ -200,6 +200,12 @@ internal object BookFont {
     val awake = androidx.compose.runtime.mutableStateOf(true)
     /** 2.26: «чтение глазами» — while the voice reads, the sentence heard stays mid-screen and the rest is paler. */
     val focus = androidx.compose.runtime.mutableStateOf(false)
+    /**
+     * 2.36: looked away from the voice in the same chapter (scrolled, paged) while it reads: the screen goes
+     * back to it after this many seconds; 0 — only by «К голосу» (as Voice Dream: back by one's own hand).
+     */
+    val back = androidx.compose.runtime.mutableIntStateOf(15)
+    val BACKS = listOf(15, 60, 0)
     @Volatile private var loaded = false
 
     private fun prefs(c: Context) = c.getSharedPreferences("SupertonicPrefs", Context.MODE_PRIVATE)
@@ -214,6 +220,12 @@ internal object BookFont {
         margin.floatValue = prefs(c).getFloat("book_margin", M_DEFAULT).coerceIn(M_MIN, M_MAX)
         awake.value = prefs(c).getBoolean("book_awake_voice", true)
         focus.value = prefs(c).getBoolean("book_focus", false)
+        back.intValue = prefs(c).getInt("book_back_to_voice", 15).takeIf { it in BACKS } ?: 15
+    }
+
+    fun setBack(c: Context, v: Int) {
+        back.intValue = v
+        prefs(c).edit().putInt("book_back_to_voice", v).apply()
     }
 
     fun setSpacing(c: Context, v: Float) {

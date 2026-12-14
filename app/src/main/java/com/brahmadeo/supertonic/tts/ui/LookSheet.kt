@@ -193,5 +193,14 @@ internal fun LookControls(
                 }
                 Switch(checked = BookFont.focus.value, onCheckedChange = { BookFont.setFocus(context, it) })
             }
+            // ---- 2.36: back to the voice by itself, or by hand ----
+            Text("Возврат к голосу", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            Text("Если отлистать в сторону, пока голос читает: экран сам вернётся к нему — или только кнопкой «К голосу».",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (v in BookFont.BACKS) androidx.compose.material3.FilterChip(
+                    selected = BookFont.back.intValue == v, onClick = { BookFont.setBack(context, v) },
+                    label = { Text(when (v) { 0 -> "Вручную"; 60 -> "Через минуту"; else -> "Через $v с" }) })
+            }
     }
 }

@@ -33,7 +33,7 @@ class RussianNumberNormalizer {
     // The TTS service hits normalize() once per Russian sentence, so on a
     // 1000-sentence audiobook we were burning ~7000 redundant compiles.
     private val rangeRegex = Regex("\\b(\\d+)\\s*[-–—]\\s*(\\d+)\\b")
-    private val percentRegex = Regex("\\b(\\d+(?:[,.]\\d+)?)\\s*%")
+    private val percentRegex = Regex("\\b(\\d+(?:[,.]\\d+)?)[\\s\\u00A0\\u2007\\u2009\\u200A\\u202F]*%")   // 2.36: narrow and no-break spaces too
     private val celsiusRegex = Regex("(-?\\d+(?:[,.]\\d+)?)\\s*°\\s*[CС]\\b")
     private val degreesRegex = Regex("(-?\\d+(?:[,.]\\d+)?)\\s*°")
     private val decimalRegex = Regex("(?<![\\p{L}\\d])(-?\\d+),(\\d+)(?!\\d)")
@@ -627,7 +627,7 @@ class RussianNumberNormalizer {
     private val centuryAbbrRegex = Regex("(?<![\\p{L}\\d])((?:в|В)\\s+)?(\\d{1,2}|[IVXLC]{1,6})\\s?(вв|в)\\.")
     // "+10 к силе" → "плюс 10 к силе"; 2.35: also with a space ("Магии + 30 %", "Мистицизм + 25"): the lone
     // "+" was left in the text, and the engine takes "+" for a stress mark — the words after it were lost
-    private val plusNumberRegex = Regex("(?<![\\p{L}\\d+])\\+[ \\u00A0]?(?=\\d)")
+    private val plusNumberRegex = Regex("(?<![\\p{L}\\d+])\\+[ \\t\\u00A0\\u2007\\u2009\\u200A\\u202F]*(?=\\d)")   // 2.36: any spaces after «+» (two, narrow)
 
     private fun centuryOrdinal(token: String, prepositional: Boolean): String? {
         val n = token.toLongOrNull() ?: romanToInt(token) ?: return null

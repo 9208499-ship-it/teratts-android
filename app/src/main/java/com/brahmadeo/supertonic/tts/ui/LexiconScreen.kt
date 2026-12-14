@@ -704,19 +704,27 @@ private fun RemotePrepRow(book: String?) {
                 // 2.34: the button above skips the chapters made already — a book voiced through stayed as it was
                 // (after the dictionary or the stress were put right). Here what is made goes, and it is sent again.
                 var askRedo by remember { mutableStateOf(false) }
+                val pocket = com.brahmadeo.supertonic.tts.utils.AssetManager.engine(context) == com.brahmadeo.supertonic.tts.utils.AssetManager.ENGINE_SHTORM
                 if (book != null) TextButton(onClick = { askRedo = true }) { Text("Озвучить на сервере заново") }
                 if (askRedo && book != null) androidx.compose.material3.AlertDialog(
                     onDismissRequest = { askRedo = false },
                     title = { Text("Озвучить на сервере заново") },
-                    text = { Text("Готовые главы этой книги удалятся, и сервер озвучит её снова — с нынешним словарём, ударениями и голосом, " +
-                        "с главы, которую вы читаете, до конца. Пока главы не готовы, книга читается вживую.") },
+                    // 2.36: nothing is deleted beforehand: each chapter is replaced only when the server's new one has come
+                    // (2.34 deleted the whole book — every voice's chapters — and then voiced only from the chapter read)
+                    text = { Text(if (!pocket) "Сервер озвучивает только моделью Pocket (Шторм), а сейчас выбрана другая. " +
+                            "Выберите Pocket в настройках — тогда книгу можно озвучить заново. Готовые главы не тронуты."
+                        else "Сервер озвучит книгу снова — с нынешним словарём, ударениями и голосом: с главы, которую вы читаете, " +
+                            "до конца, потом начало. Старые главы остаются и читаются, пока новые не готовы: каждая заменяется, " +
+                            "только когда сервер её прислал. Записи другими голосами не трогаются.") },
                     confirmButton = { TextButton(onClick = {
                         askRedo = false
-                        com.brahmadeo.supertonic.tts.utils.BookPrep.deleteBook(context, book)
-                        rp.setNote(context, book, null); note = null
-                        rp.start(context)
-                    }) { Text("Озвучить заново") } },
-                    dismissButton = { TextButton(onClick = { askRedo = false }) { Text(stringResource(android.R.string.cancel)) } }
+                        if (pocket) {
+                            rp.setRedo(context, book, System.currentTimeMillis())
+                            rp.setNote(context, book, null); note = null
+                            rp.start(context)
+                        }
+                    }) { Text(if (pocket) "Озвучить заново" else stringResource(android.R.string.ok)) } },
+                    dismissButton = if (!pocket) null else { { TextButton(onClick = { askRedo = false }) { Text(stringResource(android.R.string.cancel)) } } }
                 )
             }
         }

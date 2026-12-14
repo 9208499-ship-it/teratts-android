@@ -269,7 +269,9 @@ fun PlaybackScreen(
     // 2.19: another chapter looked at — what the voice has left of its own (characters), -1 — not so
     voiceLeftChars: Int = -1,
     voiceLeftSec: Int = -1,
-    onSkipTime: (Int) -> Boolean = { false }
+    onSkipTime: (Int) -> Boolean = { false },
+    // 2.36: «Вернуть на прежнее место» after a jump the reader made (null — nothing to go back to)
+    onUndoJump: (() -> Unit)? = null
 ) {
     // ⚙ while reading: the sheet of the reading's settings
     var sheetOpen by remember { mutableStateOf(false) }
@@ -400,10 +402,13 @@ fun PlaybackScreen(
         val delta = y - view * 0.4f
         if (kotlin.math.abs(delta) > 4f) listState.animateScrollBy(delta, androidx.compose.animation.core.tween(450))
     }
-    LaunchedEffect(followVoice, isServiceActive || isPlaying, peeking, awayTouch) {
+    val backAfter = BookFont.back.intValue
+    LaunchedEffect(followVoice, isServiceActive || isPlaying, peeking, awayTouch, backAfter) {
         if (followVoice) { awayLong = false; return@LaunchedEffect }
         if (!(isServiceActive || isPlaying) || peeking) return@LaunchedEffect
-        kotlinx.coroutines.delay(if (awayLong) 60_000L else 15_000L)
+        // 2.36: the reader's choice («Аа»): 15 s, a minute, or only by «К голосу»
+        if (backAfter <= 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(if (awayLong) maxOf(60_000L, backAfter * 1000L) else backAfter * 1000L)
         if (!listState.isScrollInProgress) followVoice = true
     }
     val playFrom: (Int) -> Unit = { i -> followVoice = true; onItemClick(i) }
@@ -778,6 +783,12 @@ fun PlaybackScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 2.dp)
                         )
+                    }
+                    // 2.36 (as KOReader's «back», Smart AudioBook Player's «undo»): a skip, «Читать отсюда»,
+                    // the contents or the search moved the place — one tap takes it back
+                    if (onUndoJump != null) androidx.compose.material3.FilledTonalButton(onClick = onUndoJump,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) {
+                        Text("↶ Вернуть на прежнее место")
                     }
                 }
 

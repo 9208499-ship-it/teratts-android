@@ -276,6 +276,10 @@ object BookPrep {
         return listOf(File(dir, "$key.${voiceTag(settings(context, voicePath))}.json"), File(dir, "$key.json")).filter { it.isFile }
     }
 
+    /** 2.36: when the chapter's index for [voicePath] was written (0 — none): for the server's «заново». */
+    fun madeAt(context: Context, bookPath: String, text: String, voicePath: String): Long =
+        indexFiles(context, bookPath, text, voicePath).firstOrNull()?.lastModified() ?: 0L
+
     /** All the settings that change how a chapter sounds (and the voice it is read in). */
     fun fingerprint(context: Context, voicePath: String): String =
         Integer.toHexString(settings(context, voicePath).joinToString("|") { it.second }.hashCode())

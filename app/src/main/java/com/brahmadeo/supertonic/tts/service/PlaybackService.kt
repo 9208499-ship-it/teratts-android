@@ -1273,7 +1273,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                                 val omitted = minOf(skip, pcm0.size.toLong() / 2)
                                 skip -= omitted
                                 if (omitted * 2 >= pcm0.size) continue
-                                val audible = if (omitted == 0L) pcm0 else pcm0.copyOfRange((omitted * 2).toInt(), pcm0.size)
+                                // 2.36: begun inside a phrase (a skip by seconds): the sound rises over 40 ms
+                                // instead of starting mid-wave (a click, a syllable cut off sharply)
+                                val audible = if (omitted == 0L) pcm0 else {
+                                    pcm0.copyOfRange((omitted * 2).toInt(), pcm0.size).also { a -> fadeIn(a, (prepared?.pcmRate ?: 24000) / 25) }
+                                }
                                 if (sentStarts.size > 1) {
                                     val m = ByteArray(0)
                                     subMarkers[m] = longArrayOf(index.toLong(), charAt.toLong())
@@ -2343,6 +2347,17 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         return PrepEnd.DONE
     }
 
+    /** 2.36: 16-bit mono PCM [pcm] rising from silence over its first [samples] samples (in place). */
+    private fun fadeIn(pcm: ByteArray, samples: Int) {
+        val n = minOf(samples, pcm.size / 2)
+        for (i in 0 until n) {
+            val v = ((pcm[2 * i + 1].toInt() shl 8) or (pcm[2 * i].toInt() and 0xFF)).toShort()
+            val g = (i + 1).toFloat() / (n + 1)
+            val w = (v * g * g).toInt()
+            pcm[2 * i] = (w and 0xFF).toByte(); pcm[2 * i + 1] = ((w shr 8) and 0xFF).toByte()
+        }
+    }
+
     // ---- 2.03: a book voiced on the author's own server (RemotePrep; hidden, his setting only) ----
     @Volatile private var remoteJob: Job? = null
 
@@ -2514,7 +2529,9 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val all = com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(this, book)
         if (all.isEmpty()) { rp.setNote(this, book, getString(R.string.prep_no_book)); return true }
         // from the chapter being read on (it first), to the end of the book
-        val chapters = all.filter { it.index >= current }
+        // 2.36: voiced anew («заново»): the whole book — then the chapters before the one being read too
+        val redoSince = rp.redoSince(this, book)
+        val chapters = all.filter { it.index >= current } + (if (redoSince > 0) all.filter { it.index < current } else emptyList())
         val settings = org.json.JSONObject()
             .put("pause", pp.pauseScale.toDouble()).put("noise", pp.noiseScale.toDouble()).put("para", pp.paragraphPause.toDouble())
             .put("comma", am.commaQuotes).put("temp", pp.shtormLiveliness.toDouble()).put("bright", pp.shtormBrightness.toDouble())
@@ -2538,7 +2555,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     val c = todo.first()
                     val (text, effLang, sentences) = chapterForSpeech(c.text, lang)
                     val n = all.indexOf(c) + 1
-                    if (sentences.isEmpty() || prep.find(this, book, text, sentences.size, stylePath) != null) { todo.removeFirst(); ready++; continue }
+                    if (sentences.isEmpty() || (prep.find(this, book, text, sentences.size, stylePath) != null &&
+                            (redoSince == 0L || prep.madeAt(this, book, text, stylePath) >= redoSince))) { todo.removeFirst(); ready++; continue }
                     // 2.10: what is already back is shown while sending too (it looked as if nothing was voiced yet)
                     remoteShow("Сервер: готово $ready из $total · отправляю главу $n из ${all.size}", -1)
                     val madeWith = prep.settings(this, stylePath)
@@ -2626,12 +2644,16 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             val key = prep.textKey(rc.text)
                             // 2.12: Opus in MP4 (Android 10+ reads it, and seeks in it as in AAC; Opus in WebM
                             // seeked badly — silence); older phones and older servers: AAC
+                            // 2.36: downloaded beside, under a name of its own: the chapter's old audio (voiced
+                            // before, «заново») stays and reads until the new one is whole and checked
+                            fun fresh(ext: String) = prep.chapterAudio(this, book, rc.text, rc.madeWith, ext)
+                                .let { File(it.parentFile, it.name.removeSuffix(".$ext") + ".new.$ext") }
                             val audio = try {
                                 if (android.os.Build.VERSION.SDK_INT < 29) throw com.brahmadeo.supertonic.tts.utils.RemotePrep.HttpError(404, "")
-                                prep.chapterAudio(this, book, rc.text, rc.madeWith, "mp4").also { rp.download(this, rc.id, it, opus = true) }
+                                fresh("mp4").also { rp.download(this, rc.id, it, opus = true) }
                             } catch (e: com.brahmadeo.supertonic.tts.utils.RemotePrep.HttpError) {
                                 if (e.code != 404) throw e
-                                prep.chapterAudio(this, book, rc.text, rc.madeWith, "m4a").also { rp.download(this, rc.id, it) }
+                                fresh("m4a").also { rp.download(this, rc.id, it) }
                             }
                             val starts = ArrayList<Long>(); val subsAll = ArrayList<List<Pair<Int, Long>>>()
                             var samples = 0L; var p = 0
@@ -2654,13 +2676,22 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             if (!ok && file.extension == "mp4") {
                                 // this phone does not read the Opus file well: the same chapter in AAC
                                 file.delete()
-                                file = prep.chapterAudio(this, book, rc.text, rc.madeWith, "m4a")
+                                file = fresh("m4a")
                                 ok = try { rp.download(this, rc.id, file); check(file) } catch (e: Exception) { Log.w(TAG, "Remote: AAC too: ${e.message}"); false }
                                 Log.w(TAG, "Remote: chapter ${rc.n}: Opus did not read, AAC " + if (ok) "did" else "did not either")
                             }
-                            val saved = ok && prep.saveIndex(this, book, rc.text, file, rate, starts, subsAll, stylePath, rc.madeWith)
+                            // checked: in its place (the old audio of this voice goes only now), then its index
+                            var placed = false
+                            if (ok) {
+                                val target = prep.chapterAudio(this, book, rc.text, rc.madeWith, file.extension)
+                                placed = file.renameTo(target)
+                                if (placed) file = target
+                            }
+                            val saved = placed && prep.saveIndex(this, book, rc.text, file, rate, starts, subsAll, stylePath, rc.madeWith)
                             if (!saved) {
-                                prep.deleteChapter(this, book, rc.text, rc.madeWith)
+                                // not checked or not moved: only the new download goes, the old chapter stays;
+                                // moved but its index not written: this voice's chapter goes (it would not match)
+                                if (placed) prep.deleteChapter(this, book, rc.text, rc.madeWith) else file.delete()
                                 rc.saveFails++
                                 Log.w(TAG, "Remote: chapter ${rc.n} did not save on the phone (try ${rc.saveFails})")
                                 com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "server: chapter ${rc.n} did not read back whole (try ${rc.saveFails})")
@@ -2696,7 +2727,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 delay(30_000)
             }
         }
-        rp.setNote(this, book, if (notReady.isEmpty()) "Сервер озвучил книгу: готово $ready глав."
+        if (notReady.isEmpty()) rp.setRedo(this, book, 0L)
+        rp.setNote(this, book, if (notReady.isEmpty()) "Сервер озвучил книгу${if (redoSince > 0) " заново" else ""}: готово $ready глав."
             else "Сервер озвучил книгу, кроме глав: ${notReady.joinToString(", ")} (они читаются как обычно). Нажмите кнопку ещё раз — сервер попробует их снова.")
         return true
     }

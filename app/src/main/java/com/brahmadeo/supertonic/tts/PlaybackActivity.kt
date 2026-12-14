@@ -30,6 +30,8 @@ import java.util.Locale
 import androidx.core.content.edit
 import kotlinx.coroutines.launch
 
+private const val BACK_SHOWN = 20_000L
+
 class PlaybackActivity : ComponentActivity() {
     // 1.88: the app's own language on Android 12 and older
     override fun attachBaseContext(newBase: android.content.Context) =
@@ -57,6 +59,7 @@ class PlaybackActivity : ComponentActivity() {
 
     /** 2.00: back to the phrase where the sleep timer was set (another chapter of this book — it is opened). */
     private fun goToSleepMark() {
+        markBack()   // 2.36
         endPeek(show = true)
         val m = com.brahmadeo.supertonic.tts.utils.SleepTimer.markPlace(this) ?: return
         val session = com.brahmadeo.supertonic.tts.utils.BookSession
@@ -148,6 +151,7 @@ class PlaybackActivity : ComponentActivity() {
 
     /** A chapter shown at a found place ([offset] in its text): that phrase lit, read from it if it was reading. */
     private fun openChapterAt(raw: String, offset: Int) {
+        markBack()
         peekState.value = null
         val wasPlaying = isPlayingState.value
         val t = raw.trim()
@@ -195,7 +199,9 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     /** Show [raw] (a chapter of the book) in the player; keep reading if it was reading. */
-    private fun openChapter(raw: String, atPlace: Boolean, pick: ((String, List<String>) -> Int)? = null, play: Boolean? = null) {
+    private fun openChapter(raw: String, atPlace: Boolean, pick: ((String, List<String>) -> Int)? = null, play: Boolean? = null,
+                            mark: Boolean = true) {
+        if (mark) markBack()
         peekState.value = null
         val wasPlaying = isPlayingState.value
         val t = raw.trim()
@@ -273,6 +279,7 @@ class PlaybackActivity : ComponentActivity() {
 
     /** «Читать отсюда» in a chapter looked at: it becomes the book's chapter and the voice reads from [i]. */
     private fun readHere(i: Int) {
+        markBack()
         currentIndexState.intValue = i
         playFromIndex(i)
     }
@@ -554,7 +561,11 @@ class PlaybackActivity : ComponentActivity() {
                             (exportCurrentState.intValue % 1000) / 10)
                         else null,
                     onBackClick = { finish() },
-                    onItemClick = { index -> playFromIndex(index) },
+                    onItemClick = { index ->
+                        // 2.36: a phrase far from the voice's: a jump that can be taken back
+                        if (kotlin.math.abs(index - currentIndexState.intValue) > 1 || peekState.value != null) markBack()
+                        playFromIndex(index)
+                    },
                     onPlayPauseClick = { handlePlayPause() },
                     onStopClick = { handleStop() },
                     onExportClick = { startExport() },
@@ -581,10 +592,18 @@ class PlaybackActivity : ComponentActivity() {
                     voiceLeftChars = peekState.value?.let { p -> p.voiceSentences.drop(voiceIndex).sumOf { it.length } } ?: -1,
                     voiceLeftSec = com.brahmadeo.supertonic.tts.utils.PhraseTimes.remaining.value
                         ?.takeIf { it.text == (peekState.value?.voiceText ?: currentText) }?.seconds ?: -1,
+                    onUndoJump = run {
+                        val b = backState.value
+                        // shown 20 s after the last jump (backTick: a new jump in a run keeps it longer)
+                        var live by remember(b, backTick.intValue) { mutableStateOf(b != null) }
+                        LaunchedEffect(b, backTick.intValue) { if (b != null) { kotlinx.coroutines.delay(BACK_SHOWN); live = false } }
+                        if (b != null && live) ({ undoJump() }) else null
+                    },
                     onSkipTime = { direction ->
                         try {
                             val service = playbackService
                             if (service?.isServiceActive == true) {
+                                markBack()
                                 service.skipTime(direction)
                                 true
                             } else false
@@ -966,6 +985,7 @@ class PlaybackActivity : ComponentActivity() {
      * from it; reading by eye: it is just shown.
      */
     private fun openQuote(q: com.brahmadeo.supertonic.tts.utils.Quotes.Quote) {
+        markBack()   // 2.36
         // 2.18: the kept chapter first, in it the kept phrase (the same words may stand elsewhere too)
         fun at(sentences: List<String>): Int =
             if (q.i >= 0 && sentences.getOrNull(q.i)?.trim() == q.text) q.i else sentences.indexOfFirst { it.trim() == q.text }
@@ -1007,7 +1027,7 @@ class PlaybackActivity : ComponentActivity() {
         val bs = com.brahmadeo.supertonic.tts.utils.BookSession
         if (!voiceAlive()) {
             if (raw == null) { currentIndexState.intValue = i; jumpSeq.intValue++ }
-            else openChapter(raw, atPlace = false, pick = { _, s -> pick?.invoke(s) ?: i }, play = false)
+            else openChapter(raw, atPlace = false, pick = { _, s -> pick?.invoke(s) ?: i }, play = false, mark = false)
             return
         }
         val voiceCh = bs.currentIndex(this)
@@ -1048,6 +1068,34 @@ class PlaybackActivity : ComponentActivity() {
     private fun adoptPeek(p: Peek) {
         if (p.shown >= 0) com.brahmadeo.supertonic.tts.utils.BookSession.moveTo(this, p.shown, currentText)
         else com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this, currentText)
+    }
+
+    // ---- 2.36: «Вернуть на прежнее место» (owner, after KOReader and Smart AudioBook Player): a jump the reader
+    // made — a skip, «Читать отсюда», a phrase tapped far off, the contents, the search, a quote — is undone by
+    // one tap. The place before the first of a run of jumps is kept; the button stays 20 s after the last one.
+    class Back(val text: String, val index: Int, var at: Long)
+    private val backState = mutableStateOf<Back?>(null)
+    private fun markBack() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        backState.value?.let { b -> if (now - b.at < BACK_SHOWN) { b.at = now; backTick.intValue++; return } }
+        val p = peekState.value
+        val text = p?.voiceText ?: currentText
+        val idx = if (p != null) voiceIndex else currentIndexState.intValue
+        if (text.isEmpty() || idx < 0) return
+        backState.value = Back(text, idx, now)
+        backTick.intValue++
+    }
+    private val backTick = mutableIntStateOf(0)
+    private fun undoJump() {
+        val b = backState.value ?: return
+        backState.value = null
+        markBack()   // the place left now: the button takes it back again
+        val p = peekState.value
+        if (p == null && b.text == currentText) {
+            currentIndexState.intValue = b.index
+            jumpSeq.intValue++
+            if (voiceAlive()) playFromIndex(b.index)
+        } else openChapter(b.text, atPlace = false, pick = { _, _ -> b.index }, play = voiceAlive(), mark = false)
     }
 
     private fun playFromIndex(index: Int) {

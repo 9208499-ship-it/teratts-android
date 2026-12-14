@@ -46,6 +46,19 @@ object RemotePrep {
     fun setNote(c: Context, book: String, s: String?) =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("note:$book", s).apply()
 
+    /**
+     * 2.36: «Озвучить на сервере заново» no longer throws the made chapters away first: the book is voiced
+     * anew and each chapter's old audio stays (and reads) until the server's new one has come and been
+     * checked. The moment it was asked for is kept: a chapter made after it counts as done (also after
+     * a stop or the app closed), one made before is voiced again. 0 — not asked.
+     */
+    fun redoSince(c: Context, book: String): Long = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("redo:$book", 0L)
+    fun setRedo(c: Context, book: String, since: Long) {
+        val e = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (since > 0) e.putLong("redo:$book", since) else e.remove("redo:$book")
+        e.apply()
+    }
+
     fun start(c: Context) {
         val i = Intent(c, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java).setAction(ACTION)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(i) else c.startService(i)
