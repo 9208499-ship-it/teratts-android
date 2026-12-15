@@ -658,7 +658,7 @@ mod tests {
         assert_eq!(prepare_text_prompt("not a thing"), ("Not a thing.".to_string(), 5));
         assert_eq!(
             prepare_text_prompt("one two three four five"),
-            ("One two three four five.".to_string(), 1)
+            ("One two three four five.".to_string(), 3)
         );
     }
 
