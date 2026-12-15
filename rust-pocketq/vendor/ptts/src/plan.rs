@@ -56,8 +56,8 @@ pub fn seq_budget(num_tokens: usize, frame_budget: usize) -> usize {
 /// Tracks the tail of a generation: once the model reports EOS, a few more
 /// frames are still emitted so the codec can close out the utterance cleanly.
 ///
-/// `frames_after_eos` comes from [`crate::tts_model::prepare_text_prompt`] — 3
-/// for very short prompts, 1 otherwise.
+/// `frames_after_eos` comes from [`crate::tts_model::prepare_text_prompt`] — 5
+/// for very short prompts, 3 otherwise.
 #[derive(Clone, Copy, Debug)]
 pub struct EosPolicy {
     frames_after_eos: usize,

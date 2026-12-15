@@ -623,13 +623,15 @@ fn full_stop(c: char) -> char {
 pub fn prepare_text_prompt(text: &str) -> (String, usize) {
     let text = text.trim().to_string();
     if text.is_empty() {
-        return (text, 3);
+        return (text, 5);
     }
     let text = text.replace(['\n', '\r'], " ");
     let mut text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
 
     let number_of_words = text.split_whitespace().count();
-    let frames_after_eos = if number_of_words <= 4 { 3 } else { 1 };
+    // TeraTTS 2.47: upstream's guess + 2 (as Kyutai's pocket_tts and PocketTTS.cpp): with 3/1 a long
+    // phrase stopped 80 ms after the end signal and its last syllable was cut off
+    let frames_after_eos = if number_of_words <= 4 { 5 } else { 3 };
     let mut chars = text.chars();
     if let Some(first) = chars.next() {
         text = first.to_uppercase().to_string() + chars.as_str();
@@ -653,7 +655,7 @@ mod tests {
     fn short_text_is_not_padded() {
         // pocket-tts prepended 8 spaces to texts of fewer than 5 words; Phonon models
         // never see those spaces, and short texts go wrong with them.
-        assert_eq!(prepare_text_prompt("not a thing"), ("Not a thing.".to_string(), 3));
+        assert_eq!(prepare_text_prompt("not a thing"), ("Not a thing.".to_string(), 5));
         assert_eq!(
             prepare_text_prompt("one two three four five"),
             ("One two three four five.".to_string(), 1)
@@ -663,23 +665,23 @@ mod tests {
     #[test]
     fn prepare_text_prompt_edge_cases() {
         let cases: &[(&str, &str, usize)] = &[
-            ("", "", 3),
-            ("  \n ", "", 3),
+            ("", "", 5),
+            ("  \n ", "", 5),
             // Only a trailing letter or digit gets a full stop; other punctuation is kept.
-            ("is it?", "Is it?", 3),
-            ("hello world!", "Hello world!", 3),
-            ("call me at 5", "Call me at 5.", 3),
+            ("is it?", "Is it?", 5),
+            ("hello world!", "Hello world!", 5),
+            ("call me at 5", "Call me at 5.", 5),
             // Line breaks, CRLF included, and runs of spaces become one space.
-            ("one\r\ntwo   three\nfour five", "One two three four five.", 1),
-            ("éclair au chocolat", "Éclair au chocolat.", 3),
+            ("one\r\ntwo   three\nfour five", "One two three four five.", 3),
+            ("éclair au chocolat", "Éclair au chocolat.", 5),
             // The full stop of the script the text ends in.
-            ("で す", "で す 。", 3),
-            ("你好", "你好。", 3),
-            ("ｶﾀｶﾅ", "ｶﾀｶﾅ。", 3),
-            ("𠀋", "𠀋。", 3),
-            ("नमस्ते", "नमस्ते।", 3),
-            ("안녕하세요", "안녕하세요.", 3),
-            ("です。", "です。", 3),
+            ("で す", "で す 。", 5),
+            ("你好", "你好。", 5),
+            ("ｶﾀｶﾅ", "ｶﾀｶﾅ。", 5),
+            ("𠀋", "𠀋。", 5),
+            ("नमस्ते", "नमस्ते।", 5),
+            ("안녕하세요", "안녕하세요.", 5),
+            ("です。", "です。", 5),
         ];
         for &(input, text, frames) in cases {
             assert_eq!(prepare_text_prompt(input), (text.to_string(), frames), "{input:?}");
