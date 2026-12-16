@@ -3,6 +3,8 @@ package com.brahmadeo.supertonic.tts.utils
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -94,7 +96,7 @@ object AssetManager {
     }
 
     suspend fun download(context: Context, onProgress: (String, Float) -> Unit) {
-        withContext(Dispatchers.IO) {
+        PackDownloads.run(teraDir(context), vanyaDir(context)) {
             val baseDir = File(context.filesDir, MODEL_VERSION)
             baseDir.mkdirs()
             val total = graphBytes.values.sum().toFloat()
@@ -137,11 +139,9 @@ object AssetManager {
         }
     }
 
-    /** Set to stop TeraTTS's download (another model is taken instead); cleared when it starts again. */
-    @Volatile var teraCancelled = false
-
     /** Download to a .part file first, so an interrupted download never looks complete. */
-    private fun fetch(url: String, target: File, expected: Long? = null, report: (Long) -> Unit = {}) {
+    private suspend fun fetch(url: String, target: File, expected: Long? = null, report: (Long) -> Unit = {}) {
+        currentCoroutineContext().ensureActive()
         target.parentFile?.mkdirs()
         val part = File(target.path + ".part" + android.os.Process.myTid())
         try {
@@ -152,28 +152,16 @@ object AssetManager {
             }
             connection.getInputStream().use { input ->
                 FileOutputStream(part).use { output ->
-                    var received = 0L
-                    var reported = 0L
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        if (teraCancelled) throw java.util.concurrent.CancellationException("TeraTTS download stopped")
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        output.write(buf, 0, n)
-                        received += n
-                        if (received - reported >= 512_000) {
-                            reported = received
-                            report(received)
-                        }
-                    }
+                    val received = PackDownloads.copy(input, output, report)
                     if (expected != null && received != expected) {
                         throw java.io.IOException("Incomplete download of " + target.name)
                     }
                 }
             }
+            currentCoroutineContext().ensureActive()
             if (!part.renameTo(target)) throw java.io.IOException("rename failed: $part")
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to download $url", e)
+            if (e !is kotlinx.coroutines.CancellationException) Log.e(TAG, "Failed to download $url", e)
             part.delete()
             throw e
         }
@@ -515,7 +503,7 @@ object AssetManager {
         (vanyaDir(context).walkTopDown().filter { it.isFile }.sumOf { it.length() }) / (1024 * 1024)
 
     /** Downloads Vanya (≈105 MB, checked): only what is missing; eSpeak's data is unpacked and its archive deleted. */
-    suspend fun downloadVanya(context: Context, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun downloadVanya(context: Context, onProgress: (Float) -> Unit) = PackDownloads.run(teraDir(context), vanyaDir(context)) {
         val dir = vanyaDir(context).apply { mkdirs() }
         val needData = !File(dir, "espeak-ng-data/ru_dict").isFile || !File(dir, "espeak-ng-data/phontab").isFile
         val missing = VANYA_FILES.filter { if (it.name.endsWith(".zip")) needData else File(dir, it.name).length() != it.size }
@@ -523,7 +511,7 @@ object AssetManager {
         var done = 0L
         for (f in missing) {
             val target = File(dir, f.name)
-            fetchCounting("$VANYA_URL/${f.name}", target) { n -> onProgress(((done + n).toFloat() / total).coerceIn(0f, 0.97f)) }
+            fetch("$VANYA_URL/${f.name}", target, f.size) { n -> onProgress(((done + n).toFloat() / total).coerceIn(0f, 0.97f)) }
             if (target.length() != f.size || sha256(target) != f.sha) {
                 target.delete()
                 throw java.io.IOException("файл ${f.name} повреждён, попробуйте ещё раз")
@@ -814,10 +802,10 @@ object AssetManager {
     fun teacherOn(context: Context) = teacherDownloaded(context) && File(teraDir(context), TEACHER_MARK).exists()
 
     /** Switches the teacher on (downloading it once, 256 MB, checked) or off; the engine restarts after. */
-    suspend fun setTeacher(context: Context, on: Boolean, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun setTeacher(context: Context, on: Boolean, onProgress: (Float) -> Unit) = PackDownloads.run(teraDir(context)) {
         val dir = teraDir(context)
         val mark = File(dir, TEACHER_MARK)
-        if (!on) { mark.delete(); return@withContext }
+        if (!on) { mark.delete(); return@run }
         val file = File(dir, TEACHER_FILE)
         if (file.length() != TEACHER_SIZE) {
             fetchCounting(TEACHER_URL, file) { n -> onProgress((n.toFloat() / TEACHER_SIZE).coerceIn(0f, 0.99f)) }

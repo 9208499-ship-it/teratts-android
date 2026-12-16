@@ -277,7 +277,7 @@ class MainActivity : ComponentActivity() {
                     DownloadScreen(
                         small = vanyaInstead.value,
                         onChooseAgain = {
-                            downloadSeq++
+                            cancelPack()
                             viewModel.isDownloading.value = false
                             choosingVoice.value = true
                         },
@@ -653,6 +653,14 @@ class MainActivity : ComponentActivity() {
 
     /** Which download the screen shows: a stopped one does not report its error over the next one. */
     @Volatile private var downloadSeq = 0
+    private var packJob: kotlinx.coroutines.Job? = null
+
+    private fun cancelPack() {
+        downloadSeq++
+        packJob?.cancel()
+        packJob = null
+    }
+
     /** The download screen is getting Vanya (not TeraTTS). */
     private val vanyaInstead = androidx.compose.runtime.mutableStateOf(false)
 
@@ -676,14 +684,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startDownload() {
-        val seq = ++downloadSeq
+        cancelPack()
+        val seq = downloadSeq
         vanyaInstead.value = false
-        AssetManager.teraCancelled = false
         viewModel.downloadProgress.floatValue = 0f
         viewModel.downloadStatus.value = getString(R.string.engine_tera)
         viewModel.isDownloading.value = true
         viewModel.downloadError.value = null
-        CoroutineScope(Dispatchers.IO).launch {
+        packJob = uiScope.launch(Dispatchers.IO) {
             try {
                 AssetManager.download(this@MainActivity) { status, progress ->
                     runOnUiThread {
@@ -696,6 +704,8 @@ class MainActivity : ComponentActivity() {
                     if (seq != downloadSeq) return@withContext
                     downloadFinished()
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     if (seq != downloadSeq) return@withContext
@@ -711,15 +721,15 @@ class MainActivity : ComponentActivity() {
      * and becomes the model — the app speaks without TeraTTS (it can be downloaded later in the settings).
      */
     private fun startVanyaInstead() {
-        val seq = ++downloadSeq
+        cancelPack()
+        val seq = downloadSeq
         vanyaInstead.value = true
-        AssetManager.teraCancelled = true
         viewModel.isDownloading.value = true
         viewModel.downloadError.value = null
         val label = getString(R.string.engine_vanya)
         viewModel.downloadStatus.value = label
         viewModel.downloadProgress.floatValue = 0f
-        CoroutineScope(Dispatchers.IO).launch {
+        packJob = uiScope.launch(Dispatchers.IO) {
             try {
                 AssetManager.downloadVanya(this@MainActivity) { p ->
                     runOnUiThread { if (seq == downloadSeq) viewModel.downloadProgress.floatValue = p }
@@ -729,6 +739,8 @@ class MainActivity : ComponentActivity() {
                     AssetManager.setEngine(this@MainActivity, AssetManager.ENGINE_VANYA)
                     downloadFinished()
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     if (seq != downloadSeq) return@withContext
@@ -1026,7 +1038,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        downloadSeq++
+        cancelPack()
         super.onDestroy()
         uiScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         if (isBound) {

@@ -677,12 +677,29 @@ class RussianNumberNormalizer {
     private val groupedAmount = Regex("""[1-9][0-9]{0,2}(?:[ \u00a0\u202f\u2009\u2007][0-9]{3}){1,3}""")
     private val identifier = Regex("""(?:[+№#]|\b(?:тел|телефон|номер|код|индекс|артикул|инн)\.?:?)[\p{Zs}\t]*$""", RegexOption.IGNORE_CASE)
 
+    private val sectionLabel = Regex(
+        """\b(?:глав[аыеу]|пункт(?:ы|е|а)?|раздел(?:ы|е|а)?|страниц[аыеу]|част[ьи]|стать[яие]|гл\.|стр\.|п\.)\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+    // The first amount in a range can borrow the unit from the second.
+    private val amountSuffix = Regex(
+        """^(?:[.,]\d+)?(?:\p{Zs}*(?:[-–—]|до)\p{Zs}*\d+(?:[ \u00a0\u202f\u2009\u2007]\d{3}){0,3}(?:[.,]\d+)?)?\p{Zs}*([\p{L}]+|[₽$€%°])""",
+        RegexOption.IGNORE_CASE
+    )
+
     private fun joinThousands(text: String): String = digitRun.replace(text) { m ->
         if (!groupedAmount.matches(m.value)) return@replace m.value
         val i = m.range.first
         val before = text.substring(maxOf(0, i - 32), i)
         if (identifier.containsMatchIn(before) || before.lastOrNull()?.isLetter() == true ||
             (i >= 2 && text[i - 1] in ".,/" && text[i - 2].isDigit())) return@replace m.value
+        if (' ' in m.value && text.trim() != m.value) {
+            if (sectionLabel.containsMatchIn(before)) return@replace m.value
+            val end = m.range.last + 1
+            val suffix = amountSuffix.find(text.substring(end, minOf(text.length, end + 80)))
+            val unit = suffix?.groupValues?.get(1)?.lowercase()
+            if (unit !in amountWords) return@replace m.value
+        }
         m.value.filter { it.isDigit() }
     }
 
@@ -698,6 +715,9 @@ class RussianNumberNormalizer {
     private val feminineOne = feminineForms.map { it.first }.toSet()
     private val feminineTwo = feminineForms.map { it.second }.toSet()
     private val feminineObject = feminineOne.map { feminineAccusative(it) }.toSet() - feminineOne
+
+    private val amountWords = measureUnits.keys + measureUnits.values.flatMap { listOf(it.one, it.few, it.many) } +
+        countNouns + feminineOne + feminineTwo + feminineObject + setOf("людей", "°", "дней", "лет", "год", "года")
 
     private fun countedFeminine(n: Long, word: String): String? {
         if (n % 100 in 11L..12L) return null
