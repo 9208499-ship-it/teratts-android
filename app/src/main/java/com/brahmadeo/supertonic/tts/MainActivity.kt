@@ -211,7 +211,6 @@ class MainActivity : ComponentActivity() {
         PDFBoxResourceLoader.init(this)
 
         loadPreferences()
-        checkNotificationPermission()
 
         val bindIntent = Intent(this, PlaybackService::class.java)
         bindService(bindIntent, connection, BIND_AUTO_CREATE)
@@ -227,14 +226,17 @@ class MainActivity : ComponentActivity() {
         // Wipe v1/v2 leftovers from prior versions of the app so we don't waste storage.
         AssetManager.cleanupOldVersions(this)
 
-        // TeraTTS: download on first launch, initialize otherwise.
-        if (!AssetManager.isReady(this)) {
-            startDownload()
-        } else {
+        viewModel.isDownloading.value = false
+        // The two short recordings are bundled. Wait for a choice before
+        // downloading a voice pack or opening an incoming book or shared link.
+        if (AssetManager.isReady(this)) {
+            checkNotificationPermission()
             initializeEngine()
+            handleIntent(intent)
+        } else {
+            deferredIntent = intent
+            choosingVoice.value = true
         }
-
-        handleIntent(intent)
 
         // once a day: is a newer TeraTTS out on GitHub (offered on whatever screen is open)
         if (savedInstanceState == null) uiScope.launch { com.brahmadeo.supertonic.tts.utils.Updater.checkAtStart(applicationContext) }
@@ -265,8 +267,20 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             SupertonicTheme(voiceFile = viewModel.selectedVoiceFile.value) {
-                if (viewModel.isDownloading.value) {
+                if (choosingVoice.value) {
+                    com.brahmadeo.supertonic.tts.ui.FirstVoiceScreen(
+                        lifecycle = lifecycle,
+                        onTera = { choosePack(false) },
+                        onVanya = { choosePack(true) }
+                    )
+                } else if (viewModel.isDownloading.value) {
                     DownloadScreen(
+                        small = vanyaInstead.value,
+                        onChooseAgain = {
+                            downloadSeq++
+                            viewModel.isDownloading.value = false
+                            choosingVoice.value = true
+                        },
                         status = viewModel.downloadStatus.value,
                         progress = viewModel.downloadProgress.floatValue,
                         error = viewModel.downloadError.value,
@@ -305,8 +319,7 @@ class MainActivity : ComponentActivity() {
                                         AssetManager.delete(this@MainActivity)
                                         viewModel.showModelDeleteDialog.value = false
                                         Toast.makeText(this@MainActivity, getString(R.string.model_deleted_msg), Toast.LENGTH_SHORT).show()
-                                        // Restart download flow so the app remains usable.
-                                        startDownload()
+                                        choosingVoice.value = true
                                     },
                                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                                 ) { Text(getString(R.string.delete)) }
@@ -643,25 +656,45 @@ class MainActivity : ComponentActivity() {
     /** The download screen is getting Vanya (not TeraTTS). */
     private val vanyaInstead = androidx.compose.runtime.mutableStateOf(false)
 
+    private val choosingVoice = androidx.compose.runtime.mutableStateOf(false)
+    private var deferredIntent: Intent? = null
+
+    private fun choosePack(small: Boolean) {
+        if (!choosingVoice.value) return
+        choosingVoice.value = false
+        if (small) startVanyaInstead() else startDownload()
+        checkNotificationPermission()
+    }
+
+    private fun downloadFinished() {
+        viewModel.isDownloading.value = false
+        initializeEngine()
+        val incoming = deferredIntent
+        deferredIntent = null
+        if (incoming != null) handleIntent(incoming)
+        if ((incoming ?: intent)?.action == Intent.ACTION_MAIN && !libraryIsHome) openLibraryHome()
+    }
+
     private fun startDownload() {
         val seq = ++downloadSeq
         vanyaInstead.value = false
         AssetManager.teraCancelled = false
+        viewModel.downloadProgress.floatValue = 0f
+        viewModel.downloadStatus.value = getString(R.string.engine_tera)
         viewModel.isDownloading.value = true
         viewModel.downloadError.value = null
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 AssetManager.download(this@MainActivity) { status, progress ->
                     runOnUiThread {
+                        if (seq != downloadSeq) return@runOnUiThread
                         viewModel.downloadStatus.value = status
                         viewModel.downloadProgress.floatValue = progress
                     }
                 }
                 withContext(Dispatchers.Main) {
-                    viewModel.isDownloading.value = false
-                    initializeEngine()
-                    // the first start: the models are here now — the library is the home screen, as on every start
-                    if (intent?.action == Intent.ACTION_MAIN && !libraryIsHome) openLibraryHome()
+                    if (seq != downloadSeq) return@withContext
+                    downloadFinished()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -691,12 +724,10 @@ class MainActivity : ComponentActivity() {
                 AssetManager.downloadVanya(this@MainActivity) { p ->
                     runOnUiThread { if (seq == downloadSeq) viewModel.downloadProgress.floatValue = p }
                 }
-                AssetManager.setEngine(this@MainActivity, AssetManager.ENGINE_VANYA)
                 withContext(Dispatchers.Main) {
                     if (seq != downloadSeq) return@withContext
-                    viewModel.isDownloading.value = false
-                    initializeEngine()
-                    if (intent?.action == Intent.ACTION_MAIN && !libraryIsHome) openLibraryHome()
+                    AssetManager.setEngine(this@MainActivity, AssetManager.ENGINE_VANYA)
+                    downloadFinished()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -982,6 +1013,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (choosingVoice.value || viewModel.isDownloading.value) {
+            if (intent.action != Intent.ACTION_MAIN) deferredIntent = intent
+            return
+        }
         // 1.93: TeraTTS chosen in the settings while its files are not here: its download starts
         if (intent.getBooleanExtra(EXTRA_DOWNLOAD_TERA, false)) {
             if (!AssetManager.isReady(this) && !viewModel.isDownloading.value) startDownload()
@@ -991,6 +1026,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        downloadSeq++
         super.onDestroy()
         uiScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         if (isBound) {

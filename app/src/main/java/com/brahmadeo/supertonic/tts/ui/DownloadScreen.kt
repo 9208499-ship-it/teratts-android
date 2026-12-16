@@ -1,17 +1,24 @@
 package com.brahmadeo.supertonic.tts.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.brahmadeo.supertonic.tts.R as AppR
+import com.brahmadeo.supertonic.tts.utils.AssetManager
 import com.brahmadeo.supertonic.tts.ui.components.WavyLinearProgressIndicator
 
 @Composable
 fun DownloadScreen(
+    small: Boolean,
+    onChooseAgain: () -> Unit,
     status: String,
     progress: Float,
     error: String? = null,
@@ -19,7 +26,8 @@ fun DownloadScreen(
     /** 1.93: take Малёк Ванёк (smaller) instead of TeraTTS; null — not offered */
     onVanya: (() -> Unit)? = null
 ) {
-    val message = stringResource(AppR.string.download_intro)
+    val name = stringResource(if (small) AppR.string.intro_vanya else AppR.string.engine_tera)
+    val message = stringResource(AppR.string.intro_downloading, name, if (small) AssetManager.VANYA_DOWNLOAD_MB else AssetManager.TERA_DOWNLOAD_MB)
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -28,7 +36,9 @@ fun DownloadScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(32.dp),
+                .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -39,7 +49,7 @@ fun DownloadScreen(
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = error ?: message,
+                text = if (error == null) message else stringResource(AppR.string.intro_connection, name),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -53,7 +63,8 @@ fun DownloadScreen(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = status,
+                    text = (if (!small && status.startsWith("Voice ")) stringResource(AppR.string.intro_voices) else name) +
+                        " · " + java.text.NumberFormat.getPercentInstance().format(progress.coerceIn(0f, 1f).toDouble()),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -65,8 +76,16 @@ fun DownloadScreen(
                 ) {
                     Text(stringResource(AppR.string.action_retry_download))
                 }
+                TextButton(onClick = onChooseAgain) {
+                    Text(stringResource(AppR.string.intro_change))
+                }
+                var details by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                TextButton(onClick = { details = !details }) {
+                    Text(stringResource(AppR.string.intro_details))
+                }
+                if (details) Text(error, style = MaterialTheme.typography.bodySmall)
             }
-            if (onVanya != null) {
+            if (error == null && onVanya != null) {
                 Spacer(modifier = Modifier.height(24.dp))
                 OutlinedButton(onClick = onVanya) {
                     Text(stringResource(AppR.string.download_use_vanya), textAlign = androidx.compose.ui.text.style.TextAlign.Center)

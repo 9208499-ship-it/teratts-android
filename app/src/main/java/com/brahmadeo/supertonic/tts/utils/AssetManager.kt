@@ -54,6 +54,17 @@ object AssetManager {
         "unicode_indexer.json" to "onnx/unicode_indexer.json"
     )
 
+    // Pinned graphs plus the index. The small voice styles account for the rest.
+    private val graphBytes = mapOf(
+        "onnx/text_encoder.onnx" to 27_910_305L,
+        "onnx/duration_predictor.onnx" to 1_572_411L,
+        "onnx/sampler_distilled_int8.onnx" to 71_835_413L,
+        "onnx/vocoder.onnx" to 101_416_199L,
+        "onnx/unicode_indexer.json" to 262_171L
+    )
+    const val TERA_DOWNLOAD_MB = 206
+    const val VANYA_DOWNLOAD_MB = 105
+
     private fun localTargets(): List<String> =
         MODEL_FILES.map { it.second } + VOICES.map { "voice_styles/$it.json" } +
             SUPERTONIC_VOICES.map { supertonicLocal(it) }
@@ -86,20 +97,27 @@ object AssetManager {
         withContext(Dispatchers.IO) {
             val baseDir = File(context.filesDir, MODEL_VERSION)
             baseDir.mkdirs()
-            val total = (MODEL_FILES.size + VOICES.size + SUPERTONIC_VOICES.size).toFloat()
-            var step = 0
-
+            val total = graphBytes.values.sum().toFloat()
+            var done = 0L
             for ((remote, local) in MODEL_FILES) {
                 val target = File(baseDir, local)
-                onProgress("Downloading ${target.name}...", step++ / total)
-                if (!target.exists()) fetch(if (remote.startsWith("https://")) remote else "$BASE_URL/$remote", target)
+                val size = graphBytes.getValue(local)
+                fun report(bytes: Long) = onProgress("TeraTTS", 0.98f * (done + bytes.coerceAtMost(size)) / total)
+                report(0L)
+                if (!target.exists()) {
+                    val url = if (remote.startsWith("https://")) remote else "$BASE_URL/$remote"
+                    fetch(url, target, size, ::report)
+                }
+                done += size
             }
+            val styles = (VOICES.size + SUPERTONIC_VOICES.size).toFloat()
+            var step = 0
             removeOldSampler(context)
 
             // Voice styles: two small .npy files per voice → one Supertonic-style JSON.
             for (voice in VOICES) {
                 val target = File(baseDir, "voice_styles/$voice.json")
-                onProgress("Voice $voice...", step++ / total)
+                onProgress("Voice $voice...", 0.98f + 0.02f * step++ / styles)
                 if (target.exists()) continue
                 val tmpDir = File(context.cacheDir, "styles/$voice").apply { mkdirs() }
                 val ttl = File(tmpDir, "style_ttl.npy")
@@ -112,7 +130,7 @@ object AssetManager {
             // Supertonic 3 styles are already in the JSON layout the engine reads.
             for (name in SUPERTONIC_VOICES) {
                 val target = File(baseDir, supertonicLocal(name))
-                onProgress("Voice st3_$name...", step++ / total)
+                onProgress("Voice st3_$name...", 0.98f + 0.02f * step++ / styles)
                 if (!target.exists()) fetch("$SUPERTONIC_URL/$name.json", target)
             }
             onProgress("Ready", 1.0f)
@@ -123,19 +141,33 @@ object AssetManager {
     @Volatile var teraCancelled = false
 
     /** Download to a .part file first, so an interrupted download never looks complete. */
-    private fun fetch(url: String, target: File) {
+    private fun fetch(url: String, target: File, expected: Long? = null, report: (Long) -> Unit = {}) {
         target.parentFile?.mkdirs()
-        val part = File(target.path + ".part")
+        val part = File(target.path + ".part" + android.os.Process.myTid())
         try {
             Log.d(TAG, "Downloading $url")
-            URL(url).openStream().use { input ->
+            val connection = URL(url).openConnection().apply {
+                connectTimeout = 20_000
+                readTimeout = 45_000
+            }
+            connection.getInputStream().use { input ->
                 FileOutputStream(part).use { output ->
+                    var received = 0L
+                    var reported = 0L
                     val buf = ByteArray(64 * 1024)
                     while (true) {
                         if (teraCancelled) throw java.util.concurrent.CancellationException("TeraTTS download stopped")
                         val n = input.read(buf)
                         if (n < 0) break
                         output.write(buf, 0, n)
+                        received += n
+                        if (received - reported >= 512_000) {
+                            reported = received
+                            report(received)
+                        }
+                    }
+                    if (expected != null && received != expected) {
+                        throw java.io.IOException("Incomplete download of " + target.name)
                     }
                 }
             }
@@ -485,7 +517,7 @@ object AssetManager {
     /** Downloads Vanya (≈105 MB, checked): only what is missing; eSpeak's data is unpacked and its archive deleted. */
     suspend fun downloadVanya(context: Context, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
         val dir = vanyaDir(context).apply { mkdirs() }
-        val needData = !File(dir, "espeak-ng-data/ru_dict").isFile
+        val needData = !File(dir, "espeak-ng-data/ru_dict").isFile || !File(dir, "espeak-ng-data/phontab").isFile
         val missing = VANYA_FILES.filter { if (it.name.endsWith(".zip")) needData else File(dir, it.name).length() != it.size }
         val total = missing.sumOf { it.size }.coerceAtLeast(1L)
         var done = 0L
@@ -504,6 +536,7 @@ object AssetManager {
             unzipInto(zip, dir)
             zip.delete()
         }
+        if (!vanyaReady(context)) throw java.io.IOException("Incomplete Vanya voice pack")
         val voices = voiceDir(context).apply { mkdirs() }
         for (v in VANYA_VOICES) File(voices, "$v$VANYA_EXT").takeIf { !it.exists() }?.writeText("Малёк Ванёк\n")
         onProgress(1f)
@@ -732,7 +765,10 @@ object AssetManager {
         // a name of its own: two downloads of one file at once no longer take each other's file away
         val part = File(target.path + ".part" + android.os.Process.myTid())
         try {
-            URL(url).openStream().use { input ->
+            URL(url).openConnection().apply {
+                connectTimeout = 20_000
+                readTimeout = 45_000
+            }.getInputStream().use { input ->
                 FileOutputStream(part).use { output ->
                     val buf = ByteArray(1 shl 16)
                     var n = 0L

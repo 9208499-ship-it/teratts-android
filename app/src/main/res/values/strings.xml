@@ -38,10 +38,10 @@
     <string name="added_to_queue">Added to queue</string>
 
     <string name="model_download_title">Download TeraTTS models?</string>
-    <string name="model_download_message">TeraTTS speaks Russian and English and needs a one-time download (~390 MB). Download now?</string>
+    <string name="model_download_message">TeraTTS speaks Russian and English and needs a one-time download (~206 MB). Download now?</string>
     <string name="model_download_button">Download</string>
     <string name="model_delete_title">Delete TTS Models?</string>
-    <string name="model_delete_message">This will remove the TeraTTS models and voices to free up space (~390 MB). You can download them again later.</string>
+    <string name="model_delete_message">This will remove the TeraTTS models and voices to free up space. You can download them again later.</string>
     <string name="model_deleted_msg">TTS models deleted</string>
 
     <!-- Playback Activity -->
@@ -289,7 +289,7 @@
     <string name="search_history_placeholder">Search history...</string>
     <string name="action_retry_download">Retry Download</string>
     <string name="download_use_vanya">Use «Tiny Vanya» instead (about 105 MB, smaller and faster)</string>
-    <string name="download_intro">Downloading TeraTTS models (~390 MB, Russian and English). This happens only once.</string>
+    <string name="download_intro">Downloading TeraTTS models (~206 MB, Russian and English). This happens only once.</string>
     <string name="download_failed">Download Failed</string>
     <string name="download_in_progress">Downloading Models</string>
     <string name="edit_rule_title">Edit Rule</string>
@@ -612,7 +612,7 @@
     <string name="voice_note_noisy">Background noise is heard (the voice is only %1$d dB louder): the voice will carry it into the reading. Record in silence.</string>
     <string name="voice_note_short">Less than 6 seconds of clean speech: 6–10 seconds of whole phrases is better.</string>
     <string name="shtorm_quality_title">Sound quality</string>
-    <string name="shtorm_quality_desc">How many steps the network takes for each bit of sound: more is cleaner but slower (2 steps about +10% time, 4 about +20%). From the next phrase.</string>
+    <string name="shtorm_quality_desc" formatted="false">How many steps the network takes for each bit of sound: more is cleaner but slower (2 steps about +10% time, 4 about +20%). From the next phrase.</string>
     <string name="shtorm_quality_fast">Has no effect with the fast engine (q4k): it takes one step. Turn the fast engine off to choose quality.</string>
     <string name="shtorm_quality_1">Usual</string>
     <string name="shtorm_quality_2">High</string>

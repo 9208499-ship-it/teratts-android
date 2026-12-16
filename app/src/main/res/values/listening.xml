@@ -1,0 +1,18 @@
+<resources>
+    <string name="listen_open">Player</string>
+    <string name="listen_large">Large playback controls</string>
+    <string name="listen_close">Back to text</string>
+    <string name="listen_pause">Pause</string>
+    <string name="listen_resume">Resume</string>
+    <string name="listen_title">Read aloud</string>
+    <string name="listen_chapter">Chapter %1$d of %2$d</string>
+    <string name="listen_left">%1$s left</string>
+    <string name="listen_approx">About %1$s left</string>
+    <string name="listen_undo">Return to previous position</string>
+    <string name="listen_speed">Speed %1$s×</string>
+    <string name="listen_back">Back %1$d seconds</string>
+    <string name="listen_forward">Forward %1$d seconds</string>
+    <string name="listen_short_back">−%1$d s</string>
+    <string name="listen_short_forward">+%1$d s</string>
+    <string name="listen_timer_off">Turn off sleep timer</string>
+</resources>

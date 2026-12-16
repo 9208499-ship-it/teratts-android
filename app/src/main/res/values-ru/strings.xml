@@ -38,10 +38,10 @@
     <string name="added_to_queue">Добавлено в очередь</string>
 
     <string name="model_download_title">Скачать модели TeraTTS?</string>
-    <string name="model_download_message">TeraTTS говорит по-русски и по-английски, нужна разовая загрузка (~390 МБ). Скачать сейчас?</string>
+    <string name="model_download_message">TeraTTS говорит по-русски и по-английски, нужна разовая загрузка (~206 МБ). Скачать сейчас?</string>
     <string name="model_download_button">Скачать</string>
     <string name="model_delete_title">Удалить TTS-модели?</string>
-    <string name="model_delete_message">Это удалит модели и голоса TeraTTS, чтобы освободить место (~390 МБ). Их можно будет скачать заново.</string>
+    <string name="model_delete_message">Это удалит модели и голоса TeraTTS, чтобы освободить место. Их можно будет скачать заново.</string>
     <string name="model_deleted_msg">TTS-модели удалены</string>
 
     <!-- Playback Activity -->
@@ -299,10 +299,10 @@
     <string name="clear_history_msg">Удалить все записи из истории?</string>
     <string name="search_history_placeholder">Поиск в истории…</string>
     <string name="action_retry_download">Повторить загрузку</string>
-    <string name="download_use_vanya">Вместо неё — «Малёк Ванёк» (около 105 МБ, меньше и быстрее)</string>
-    <string name="download_intro">Загрузка моделей TeraTTS (~390 МБ, русский и английский). Это разовая загрузка.</string>
+    <string name="download_use_vanya">Перейти на «Малёк Ванёк» (около 105 МБ)</string>
+    <string name="download_intro">Загрузка моделей TeraTTS (~206 МБ, русский и английский). Это разовая загрузка.</string>
     <string name="download_failed">Ошибка загрузки</string>
-    <string name="download_in_progress">Загрузка моделей</string>
+    <string name="download_in_progress">Загрузка голосов</string>
     <string name="edit_rule_title">Изменить правило</string>
     <string name="regex_mode_label">Режим регулярного выражения</string>
     <string name="regex_pattern_label">Регулярное выражение</string>
@@ -612,7 +612,7 @@
     <string name="voice_note_noisy">Слышен фоновый шум (голос громче него всего на %1$d дБ) — голос перенесёт его в чтение. Лучше записать в тишине.</string>
     <string name="voice_note_short">Чистой речи меньше 6 секунд — лучше 6–10 секунд законченными фразами.</string>
     <string name="shtorm_quality_title">Качество звука</string>
-    <string name="shtorm_quality_desc">Сколько шагов нейросеть делает на каждый кусочек звука: больше — чище, но медленнее (2 шага — примерно +10% времени, 4 — +20%). С новой фразы.</string>
+    <string name="shtorm_quality_desc" formatted="false">Сколько шагов нейросеть делает на каждый кусочек звука: больше — чище, но медленнее (2 шага — примерно +10% времени, 4 — +20%). С новой фразы.</string>
     <string name="shtorm_quality_fast">В быстром движке (q4k) не действует: он делает один шаг. Выключите быстрый движок, чтобы выбирать качество.</string>
     <string name="shtorm_quality_1">Обычное</string>
     <string name="shtorm_quality_2">Высокое</string>

@@ -1,0 +1,18 @@
+<resources>
+    <string name="listen_open">Плеер</string>
+    <string name="listen_large">Плеер с крупными кнопками</string>
+    <string name="listen_close">К тексту</string>
+    <string name="listen_pause">Пауза</string>
+    <string name="listen_resume">Продолжить</string>
+    <string name="listen_title">Чтение вслух</string>
+    <string name="listen_chapter">Глава %1$d из %2$d</string>
+    <string name="listen_left">Осталось %1$s</string>
+    <string name="listen_approx">Осталось около %1$s</string>
+    <string name="listen_undo">Вернуть на прежнее место</string>
+    <string name="listen_speed">Скорость %1$s×</string>
+    <string name="listen_back">Назад на %1$d с</string>
+    <string name="listen_forward">Вперёд на %1$d с</string>
+    <string name="listen_short_back">−%1$d с</string>
+    <string name="listen_short_forward">+%1$d с</string>
+    <string name="listen_timer_off">Выключить таймер</string>
+</resources>

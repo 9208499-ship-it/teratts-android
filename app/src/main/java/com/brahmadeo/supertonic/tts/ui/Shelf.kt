@@ -79,7 +79,8 @@ internal fun BookShelf(
     onRename: (RecentBook) -> Unit,
     onDelete: (RecentBook) -> Unit,
     labels: ShelfLabels,
-    refresh: Int = 0
+    refresh: Int = 0,
+    header: (@Composable () -> Unit)? = null
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val wall = remember(dark) { woodTile(dark) }
@@ -104,6 +105,7 @@ internal fun BookShelf(
         },
         contentPadding = PaddingValues(top = if (skin?.nine != null) 0.dp else 12.dp, bottom = 96.dp)
     ) {
+        if (header != null) item { header() }
         items(rows.size) { r ->
             val nine = skin?.nine
             if (skin != null && nine != null) {

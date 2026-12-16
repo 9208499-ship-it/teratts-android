@@ -1,0 +1,22 @@
+<resources>
+    <string name="intro_title">Какой голос вам нравится?</string>
+    <string name="intro_hint">Послушайте одну фразу в двух вариантах. Примеры работают без интернета. После загрузки можно слушать книги без сети и менять голоса в настройках.</string>
+    <string name="intro_vanya">Малёк Ванёк</string>
+    <string name="intro_small">Русский язык. Два голоса. Подойдёт, если на телефоне мало места.</string>
+    <string name="intro_full">Русский и английский языки. Большой выбор голосов.</string>
+    <string name="intro_play">Послушать «%1$s»</string>
+    <string name="intro_stop">Остановить пример «%1$s»</string>
+    <string name="intro_get">Скачать «%1$s» (около %2$d МБ)</string>
+    <string name="intro_audio_error">Не удалось воспроизвести пример. Попробуйте ещё раз.</string>
+    <string name="intro_change">Вернуться к выбору голоса</string>
+    <string name="intro_connection">Не удалось скачать «%1$s». Проверьте интернет и свободное место. Затем повторите попытку или выберите другой голос.</string>
+    <string name="intro_details">Подробности ошибки</string>
+    <string name="intro_downloading">Загружаем «%1$s», около %2$d МБ. Затем можно слушать без интернета.</string>
+    <string name="intro_voices">Подготавливаем голоса</string>
+    <string name="reader_pause">Пауза</string>
+    <string name="reader_play">Воспроизвести</string>
+    <string name="home_continue">Продолжить чтение</string>
+    <string name="home_voice">Выбрать голос</string>
+    <string name="home_start">С чего начнём?</string>
+    <string name="home_hint">Откройте книгу с телефона или вставьте текст для озвучки.</string>
+</resources>

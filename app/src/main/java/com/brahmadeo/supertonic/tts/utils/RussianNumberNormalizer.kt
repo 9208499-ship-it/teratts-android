@@ -14,17 +14,9 @@ import java.util.regex.Pattern
  *   for short decimals, otherwise digit-by-digit after the comma.
  * - "N%" -> "N процентов" (genitive plural form covers most cases).
  * - "N°C" -> "N градусов Цельсия".
- * - Ordinal-looking suffixes ("1-й", "2-я") are left alone — they're
- *   genuinely ambiguous without morphological context.
- *
- * Not in scope (intentionally — would need a morphological analyzer):
- * - Gender agreement of "один/одна/одно" with the following noun.
- * - Case agreement (always emits nominative).
- * - Phone numbers, IBANs, ranges with hyphens beyond simple "10-15".
- *
- * Practical tradeoff: in 95% of book/article text the nominative reading
- * sounds natural; in legal/technical text with heavy case agreement the
- * model already gets some words wrong regardless.
+ * - Common ordinals, dates, ranges and grouped thousands.
+ * - Standard grouped Russian phone numbers and a limited set of noun forms.
+ * This uses local context, not full morphological analysis.
  */
 class RussianNumberNormalizer {
 
@@ -437,7 +429,7 @@ class RussianNumberNormalizer {
             val fracValue = fractional.toLong()
             val fracWords = spellIntegerFeminine(fracValue) // "одна сотая", "две десятых"
             // Use feminine for the integer triad here too (целая is feminine).
-            val intWordsFem = spellIntegerFeminine(integerPart)
+            val intWordsFem = natural(spellIntegerFeminine(integerPart))
             val denomWord = if (fractional.length == 1) {
                 pluralForm(fracValue, "десятая", "десятых", "десятых")
             } else {
@@ -672,8 +664,54 @@ class RussianNumberNormalizer {
         return if (c.isUpperCase() || c == '«' || c == '"' || c == '„') "." else ""
     }
 
+    // Read the entire run before merging. A partial match would join the first
+    // three blocks of a phone number such as 8 900 123 45 67.
+    private val russianPhone = Regex("""(?<![\p{L}\d+])(?:\+7|8)[ \u00a0\u202f-]?(?:\([0-9]{3}\)|[0-9]{3})[ \u00a0\u202f-][0-9]{3}[ \u00a0\u202f-][0-9]{2}[ \u00a0\u202f-][0-9]{2}(?![\p{L}\d])""")
+    private fun readPhones(text: String): String = russianPhone.replace(text) { m ->
+        // Preserve leading zeros and keep hyphens out of the number-range rule.
+        val prefix = if (m.value.startsWith("+")) "плюс " else ""
+        prefix + m.value.filter { it.isDigit() }.map { units[it - '0'] }.joinToString(" ")
+    }
+
+    private val digitRun = Regex("""(?<![0-9])[0-9]++(?:[ \u00a0\u202f\u2009\u2007][0-9]++)++""")
+    private val groupedAmount = Regex("""[1-9][0-9]{0,2}(?:[ \u00a0\u202f\u2009\u2007][0-9]{3}){1,3}""")
+    private val identifier = Regex("""(?:[+№#]|\b(?:тел|телефон|номер|код|индекс|артикул|инн)\.?:?)[\p{Zs}\t]*$""", RegexOption.IGNORE_CASE)
+
+    private fun joinThousands(text: String): String = digitRun.replace(text) { m ->
+        if (!groupedAmount.matches(m.value)) return@replace m.value
+        val i = m.range.first
+        val before = text.substring(maxOf(0, i - 32), i)
+        if (identifier.containsMatchIn(before) || before.lastOrNull()?.isLetter() == true ||
+            (i >= 2 && text[i - 1] in ".,/" && text[i - 2].isDigit())) return@replace m.value
+        m.value.filter { it.isDigit() }
+    }
+
+    // Restrict gender agreement to known noun forms. Guessing from the last
+    // letter alone would turn "два часа" into "две часа".
+    private val feminineForms = measureUnits.values.filter { it.feminine }.map { it.one to it.few } +
+        listOf("книга" to "книги", "глава" to "главы", "строка" to "строки",
+            "фраза" to "фразы", "машина" to "машины", "карта" to "карты",
+            "комната" to "комнаты", "девочка" to "девочки", "женщина" to "женщины",
+            "задача" to "задачи", "песня" to "песни", "остановка" to "остановки",
+            "часть" to "части", "ночь" to "ночи", "запись" to "записи")
+    private val countNouns = setOf("рублей", "рубля", "долларов", "евро", "метров", "минут", "секунд", "страниц", "книг")
+    private val feminineOne = feminineForms.map { it.first }.toSet()
+    private val feminineTwo = feminineForms.map { it.second }.toSet()
+    private val feminineObject = feminineOne.map { feminineAccusative(it) }.toSet() - feminineOne
+
+    private fun countedFeminine(n: Long, word: String): String? {
+        if (n % 100 in 11L..12L) return null
+        return when {
+            n % 10 == 1L && word in feminineObject ->
+                natural(spellIntegerFeminine(n)).removeSuffix("одна") + "одну"
+            n % 10 == 1L && word in feminineOne || n % 10 == 2L && word in feminineTwo ->
+                natural(spellIntegerFeminine(n))
+            else -> null
+        }
+    }
+
     fun normalize(text: String): String {
-        var t = expandAbbreviations(numberDashRegex.replace(text, "-"))
+        var t = expandAbbreviations(numberDashRegex.replace(joinThousands(readPhones(text)), "-"))
 
         // "XIX веке" → "19 веке" (spelled as an ordinal just below)
         t = romanNounRegex.replace(t) { m ->
@@ -829,11 +867,14 @@ class RussianNumberNormalizer {
             val n = raw.toLongOrNull() ?: return@replace raw
             // in the case the preposition or the noun asks for ("из двух вариантов")
             if (n >= 0) {
-                val at = caseAround(src.substring(0, m.range.first), src.substring(m.range.last + 1), n)
+                val after = src.substring(m.range.last + 1)
+                val at = caseAround(src.substring(0, m.range.first), after, n)
+                val noun = nextWordRegex.find(after)?.groupValues?.get(1)?.lowercase().orEmpty()
                 // 1000–2100 alone after a preposition is most likely a year ("с 1941 по 1945"):
                 // left as it was; with a noun's ending ("к 2000 метрам") it is a count
-                val yearLike = n in 1000..2100 && !at.byNoun
+                val yearLike = n in 1000..2100 && !at.byNoun && noun !in countNouns
                 if (at.case >= 0 && !yearLike) spellCardinalCase(n, at.case, at.feminine)?.let { return@replace it }
+                if (at.case < 0) countedFeminine(n, noun)?.let { return@replace it }
             }
             natural(spellInteger(n))
         }

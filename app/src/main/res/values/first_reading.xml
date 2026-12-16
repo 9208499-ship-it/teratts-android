@@ -1,0 +1,22 @@
+<resources>
+    <string name="intro_title">Which voice do you prefer?</string>
+    <string name="intro_hint">Compare two readings of the same sentence. The samples work offline. After downloading a voice pack, you can listen offline and change voices in Settings.</string>
+    <string name="intro_vanya">Tiny Vanya</string>
+    <string name="intro_small">Russian. Two voices. A good choice if storage is limited.</string>
+    <string name="intro_full">Russian and English. A wider choice of voices.</string>
+    <string name="intro_play">Listen to %1$s</string>
+    <string name="intro_stop">Stop %1$s</string>
+    <string name="intro_get">Download %1$s · ≈%2$d MB</string>
+    <string name="intro_audio_error">Could not play this sample. Try again.</string>
+    <string name="intro_change">Back to voice selection</string>
+    <string name="intro_connection">Could not download %1$s. Check your connection and storage, then retry or choose another voice.</string>
+    <string name="intro_details">Error details</string>
+    <string name="intro_downloading">Downloading %1$s, about %2$d MB. You can then listen offline.</string>
+    <string name="intro_voices">Preparing voices</string>
+    <string name="reader_pause">Pause</string>
+    <string name="reader_play">Play</string>
+    <string name="home_continue">Continue reading</string>
+    <string name="home_voice">Choose a voice</string>
+    <string name="home_start">What would you like to read?</string>
+    <string name="home_hint">Open a book on this device or paste text to hear it read aloud.</string>
+</resources>

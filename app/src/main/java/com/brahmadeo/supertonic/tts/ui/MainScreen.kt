@@ -203,7 +203,7 @@ fun MainScreen(
                     ) {
                         Icon(
                             if (miniPlayerIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (miniPlayerIsPlaying) "Pause" else "Play"
+                            contentDescription = stringResource(if (miniPlayerIsPlaying) AppR.string.reader_pause else AppR.string.reader_play)
                         )
                     }
                 }
@@ -459,7 +459,7 @@ fun MainScreen(
                         IconButton(onClick = onMiniPlayerPlayPauseClick) {
                             Icon(
                                 imageVector = if (miniPlayerIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (miniPlayerIsPlaying) "Pause" else "Play",
+                                contentDescription = stringResource(if (miniPlayerIsPlaying) AppR.string.reader_pause else AppR.string.reader_play),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }

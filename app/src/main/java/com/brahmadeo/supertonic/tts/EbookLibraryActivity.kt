@@ -411,7 +411,7 @@ class EbookLibraryActivity : ComponentActivity() {
                             }
                         }
                         // your own text (the old main screen) and the settings
-                        IconButton(onClick = { setResult(RESULT_CANCELED); finish() }) {
+                        if (!isHome) IconButton(onClick = { setResult(RESULT_CANCELED); finish() }) {
                             Icon(androidx.compose.material.icons.Icons.Default.EditNote, contentDescription = getString(R.string.library_paste_text))
                         }
                         IconButton(onClick = { startActivity(Intent(this@EbookLibraryActivity, LexiconActivity::class.java)) }) {
@@ -421,12 +421,36 @@ class EbookLibraryActivity : ComponentActivity() {
                 )
             },
             floatingActionButton = {
-                FloatingActionButton(onClick = onOpenNew) {
+                if (!isHome) FloatingActionButton(onClick = onOpenNew) {
                     Icon(Icons.Default.Add, contentDescription = "Open New Ebook")
                 }
             }
         ) { paddingValues ->
-            if (recentBooks.isEmpty()) {
+            val home: (@Composable () -> Unit)? = if (!isHome) null else ({
+                var latest by remember(recentBooks, tick) { mutableStateOf<RecentBook?>(null) }
+                LaunchedEffect(recentBooks, tick) {
+                    val snapshot = recentBooks
+                    latest = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        snapshot.mapNotNull { book ->
+                            val file = java.io.File(book.path)
+                            val pos = com.brahmadeo.supertonic.tts.utils.BookPositions.get(ctx, file.name)
+                            if (pos != null && file.isFile) book to pos.time else null
+                        }.maxByOrNull { it.second }?.first
+                    }
+                }
+                val last = latest
+                com.brahmadeo.supertonic.tts.ui.LibraryActions(
+                    empty = recentBooks.isEmpty(),
+                    title = last?.let { titleOf(it) },
+                    onResume = { if (last != null) onBookClick(last) },
+                    onOpen = onOpenNew,
+                    onPaste = { setResult(RESULT_CANCELED); finish() },
+                    onVoice = { startActivity(Intent(ctx, LexiconActivity::class.java).putExtra("page", "voice")) }
+                )
+            })
+            if (recentBooks.isEmpty() && home != null) {
+                LazyColumn(Modifier.fillMaxSize().padding(paddingValues)) { item { home() } }
+            } else if (recentBooks.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(getString(R.string.library_empty), style = MaterialTheme.typography.bodyLarge)
@@ -446,13 +470,15 @@ class EbookLibraryActivity : ComponentActivity() {
                     onDelete = { deleting = it },
                     labels = com.brahmadeo.supertonic.tts.ui.ShelfLabels(getString(R.string.player_toc),
                         getString(R.string.library_rename), getString(R.string.delete)),
-                    refresh = tick
+                    refresh = tick,
+                    header = home
                 )
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(paddingValues),
                     contentPadding = PaddingValues(bottom = 80.dp)
                 ) {
+                    if (home != null) item { home() }
                     items(recentBooks) { book ->
                         ListItem(
                             headlineContent = {

@@ -4,6 +4,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import com.brahmadeo.supertonic.tts.utils.ListeningProgress
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.combinedClickable
@@ -89,9 +94,6 @@ import androidx.compose.ui.text.withStyle
 import com.brahmadeo.supertonic.tts.R as AppR
 import com.brahmadeo.supertonic.tts.ui.components.IndeterminateWavyProgressIndicator
 import com.brahmadeo.supertonic.tts.ui.components.WavyCircularProgressIndicator
-
-/** Average pace of Russian speech at 1.0×, characters per second (for the time left). */
-private const val CHARS_PER_SECOND = 14f
 
 private fun formatTime(seconds: Int): String {
     val s = seconds.coerceAtLeast(0)
@@ -485,10 +487,15 @@ fun PlaybackScreen(
 
     // time left: remaining characters at the current pace
     var sliderSpeed by remember(speed) { mutableStateOf(speed) }
-    val screenLeftChars = remember(sentences, index) { sentences.drop(index).sumOf { it.length } }
-    val remainingChars = if (voiceLeftChars >= 0) voiceLeftChars else screenLeftChars
-    val remainingSeconds = if (voiceLeftSec >= 0) voiceLeftSec
-        else (remainingChars / (CHARS_PER_SECOND * sliderSpeed.coerceAtLeast(0.3f))).toInt()
+    val chapterClock = remember(sentences) { ListeningProgress(sentences) }
+    // A pause clears the word highlight but should not reset the time to the start of the phrase.
+    var lastPart by remember(sentences, index) { mutableFloatStateOf(0f) }
+    if (currentFraction >= 0f && !peeking) SideEffect { lastPart = currentFraction }
+    val heardPart = if (currentFraction >= 0f) currentFraction else if (!isPlaying && isServiceActive) lastPart else 0f
+    val progressNow = chapterClock.at(index, heardPart, sliderSpeed, voiceLeftSec, voiceLeftChars)
+    val timeLabel = stringResource(if (progressNow.approximate) AppR.string.listen_approx else AppR.string.listen_left,
+        formatTime(progressNow.seconds))
+    var largePlayer by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
     // As in Moon+ Reader: the text takes the whole screen. Not reading aloud — a tap shows the bars
     // (title above; below: the place in the book and the buttons, 🔊 first); reading aloud — the
@@ -593,6 +600,21 @@ fun PlaybackScreen(
             },
             confirmButton = { TextButton(onClick = { longFor = null; playFrom(i) }) { Text(stringResource(AppR.string.player_read_here)) } },
             dismissButton = { TextButton(onClick = { longFor = null; onSentenceLongClick(i) }) { Text(stringResource(AppR.string.player_who_says)) } }
+        )
+    }
+
+    if (largePlayer) {
+        val seconds = remember { com.brahmadeo.supertonic.tts.utils.SkipStep.seconds(pageCtx) }
+        ListeningPlayer(
+            title = title, chapter = chapterNumber, progress = progressNow.fraction, timeLeft = timeLabel,
+            playing = isPlaying, step = seconds, canBack = n > 0 && (index > 0 || onCrossChapter != null || heardPart > 0f),
+            canForward = n > 0 && (index < n - 1 || onCrossChapter != null),
+            speed = sliderSpeed, sleepLeft = sleepLeft,
+            onClose = { largePlayer = false },
+            onPlayPause = onPlayPauseClick, onStep = { timeGo(it) },
+            onSpeed = { sliderSpeed = it; onSpeedChange(it) }, onSleep = onSleepTimer,
+            onUndo = onUndoJump,
+            onStop = { largePlayer = false; onStopReading() }
         )
     }
 
@@ -791,22 +813,32 @@ fun PlaybackScreen(
                     // the contents or the search moved the place — one tap takes it back
                     if (onUndoJump != null) androidx.compose.material3.FilledTonalButton(onClick = onUndoJump,
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) {
-                        Text("↶ Вернуть на прежнее место")
+                        Text(stringResource(AppR.string.listen_undo))
                     }
                 }
 
                 if ((speaking && !hideBars) || chrome) {
                     // ---- the place and the buttons: one narrow panel ----
                     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()
-                        .onSizeChanged { if (speaking && it.height > panelPx) panelPx = it.height }) {
+                        .onSizeChanged { if (speaking && it.height != panelPx) panelPx = it.height }) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp).padding(top = 2.dp, bottom = 6.dp)) {
                             var seeking by remember { mutableStateOf<Float?>(null) }
                             val fraction = if (n > 1) shown.toFloat() / (n - 1) else 0f
                             // 2.14 (as Moon+): while reading, a thin line above — the place, the time left, «Аа»;
                             // then ‹ the slider ›; then the buttons. Everything on one line each, nothing pushed off.
                             if (speaking) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(30.dp)) {
-                                    Spacer(modifier = Modifier.width(30.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                    val largeLabel = stringResource(AppR.string.listen_large)
+                                    FilledTonalButton(
+                                        onClick = {
+                                            if (peeking) onToVoice()
+                                            largePlayer = true
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = largeLabel }
+                                    ) {
+                                        Text(stringResource(AppR.string.listen_open))
+                                    }
                                     Text(
                                         placeLabel,
                                         style = MaterialTheme.typography.labelMedium,
@@ -816,7 +848,8 @@ fun PlaybackScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
-                                        "-" + formatTime(remainingSeconds),
+                                        (if (progressNow.approximate) "≈" else "") + formatTime(progressNow.seconds),
+                                        modifier = Modifier.semantics { contentDescription = timeLabel },
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -869,7 +902,7 @@ fun PlaybackScreen(
                                 }
                             }
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().then(if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 364) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -910,7 +943,7 @@ fun PlaybackScreen(
                                     ) {
                                         Icon(
                                             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                            contentDescription = if (isPlaying) "Pause" else "Play",
+                                            contentDescription = stringResource(if (isPlaying) AppR.string.reader_pause else AppR.string.reader_play),
                                             modifier = Modifier.size(32.dp)
                                         )
                                     }
