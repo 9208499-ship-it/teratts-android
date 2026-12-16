@@ -76,14 +76,14 @@ fun DownloadScreen(
                 ) {
                     Text(stringResource(AppR.string.action_retry_download))
                 }
-                TextButton(onClick = onChooseAgain) {
-                    Text(stringResource(AppR.string.intro_change))
-                }
                 var details by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                 TextButton(onClick = { details = !details }) {
                     Text(stringResource(AppR.string.intro_details))
                 }
                 if (details) Text(error, style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onChooseAgain) {
+                Text(stringResource(AppR.string.intro_change))
             }
             if (error == null && onVanya != null) {
                 Spacer(modifier = Modifier.height(24.dp))
