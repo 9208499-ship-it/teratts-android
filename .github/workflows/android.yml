@@ -1,0 +1,82 @@
+name: First launch on Android
+on:
+  push:
+    branches: ['qa-tera30-android*']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      BUILD: '49721746815'
+      REVISION: e1d33498eb47c0a8183870e656590d3f116bbc76
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Prepare a virtual phone
+        run: |
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          image='system-images;android-33;google_apis;x86_64'
+          sdkmanager --install 'platform-tools' 'emulator' "$image" > sdk.log || { tail -c 2000 sdk.log; exit 1; }
+          echo no | avdmanager create avd -n tera -k "$image" -d pixel_4
+          command -v adb
+          sudo apt-get -qq update > apt.log 2>&1 || tail -5 apt.log
+          sudo apt-get -y -qq install libpulse0 libxkbcommon-x11-0 libxcb-cursor0 libnss3 libasound2t64 libgl1 > libs.log 2>&1 || tail -10 libs.log
+          mkdir -p "$HOME/.android"
+          adb start-server
+          echo "no" | "$ANDROID_HOME/emulator/emulator" -list-avds
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          df -h "$HOME"
+          "$ANDROID_HOME/emulator/emulator" -avd tera -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 2048 -cores 2 -partition-size 2048 > boot.log 2>&1 &
+          emulatorpid=$!
+          for i in {1..72}; do
+            kill -0 "$emulatorpid" || { tail -50 boot.log; exit 1; }
+            if [[ "$(timeout 6 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 3
+          done
+          tail -40 boot.log
+          adb devices -l
+          timeout 10 adb shell getprop ro.product.cpu.abilist | grep arm64-v8a
+          adb shell svc power stayon true
+          adb shell input keyevent 82
+          adb shell wm size 1080x2400
+          adb shell wm density 340
+          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v2.47/TeraTTS-2.47-arm64.apk" -o stable.apk
+          adb install stable.apk
+          adb shell dumpsys package ru.tolyos.teratts | grep versionName
+      - name: Wait for signed application
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..70}; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD" --jq '.conclusion // .status')
+            if [[ "$state" == success ]]; then break; fi
+            if [[ "$state" == failure || "$state" == cancelled ]]; then exit 1; fi
+            sleep 10
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD" --jq .head_sha)" = "$REVISION"
+          gh run download "$BUILD" -n "TeraTTS-signed-arm64-$REVISION"
+      - name: Install over 2.47 and try the voice screen
+        run: |
+          adb install -r -g TeraTTS-3.0-arm64.apk
+          adb shell dumpsys package ru.tolyos.teratts | grep versionName
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell input keyevent 82
+          adb shell svc power stayon true
+          adb shell settings put system screen_off_timeout 3600000
+          python3 -u check_android.py
+      - name: Diagnostics
+        if: always()
+        run: |
+          tail -20 boot.log || true
+          timeout 8 adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity|EbookOutline' | head || true
+          timeout 8 adb logcat -b crash -d | tail -40 || true
+          timeout 8 adb logcat -d | grep -E 'Download failed|download failed|Failed to download|FATAL EXCEPTION|ANR in|Unable to start|EbookOutlineActivity|Permission Denial' | tail -25 || true
+
