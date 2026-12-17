@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     env:
-      BUILD: '49721746815'
-      REVISION: e1d33498eb47c0a8183870e656590d3f116bbc76
+      BUILD: '49952693521'
+      REVISION: e8b755912f90efc8e2b385393bc27f3098454fc9
     steps:
       - uses: actions/checkout@v5
         with:
@@ -63,7 +63,7 @@ jobs:
           adb shell input keyevent 82
           adb shell wm size 1080x2400
           adb shell wm density 340
-          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v2.47/TeraTTS-2.47-arm64.apk" -o stable.apk
+          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v3.0/TeraTTS-3.0-arm64.apk" -o stable.apk
           adb install stable.apk
           adb shell dumpsys package ru.tolyos.teratts | grep versionName
       - name: Wait for signed application
@@ -77,10 +77,15 @@ jobs:
             sleep 10
           done
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD" --jq .head_sha)" = "$REVISION"
-          gh run download "$BUILD" -n "TeraTTS-signed-arm64-$REVISION"
-      - name: Install over 2.47 and try the voice screen
+          gh run download "$BUILD" -n encrypted-beta
+      - name: Unlock the verified build on the temporary runner
+        env:
+          CIPHER: ${{ secrets.BETA301_CIPHER }}
         run: |
-          adb install -r -g TeraTTS-3.0-arm64.apk
+          printf %s "$CIPHER" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 -o beta.apk -d beta.gpg
+      - name: Install over 3.0 and try the voice screen
+        run: |
+          adb install -r -g beta.apk
           adb shell dumpsys package ru.tolyos.teratts | grep versionName
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell input keyevent 82
