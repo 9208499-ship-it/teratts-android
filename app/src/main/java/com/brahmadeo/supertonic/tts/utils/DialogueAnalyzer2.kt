@@ -228,7 +228,9 @@ object DialogueAnalyzer2 {
     private val SPACED_DASH = Regex("""[\s\u00A0\u202F][—–―-][\s\u00A0\u202F]|(?<=[,.!?…])[—–―][\s\u00A0\u202F]?|[\s\u00A0\u202F][—–―](?=\p{Ll})""")
     /** A dash opening a line inside a paragraph: after ":" or the end of a sentence, before a capital or a quote. */
     private val INNER_DASH_LINE = Regex("""(?<=[:.!?…])[\s\u00A0\u202F]+[—–―][\s\u00A0\u202F]+(?=[«"„“\p{Lu}])""")
-    private val WORD = Regex("""\d+[‑-][а-яё]+|[А-Яа-яЁё]+""")
+    // Compound personal names, including a single-letter final component.
+    private const val COMPOUND = "[А-ЯЁ][а-яё]+(?:[‐‑-][А-ЯЁ][а-яё]*)+"
+    private val WORD = Regex("""\d+[‑-][а-яё]+|$COMPOUND|[А-Яа-яЁё]+""")
     /** After a speech verb, the one spoken to: "сказал я Коту", "ответила ему Маше", "обратился к Глебу". */
     private val TO_WHOM = Regex("""(?:[Сс]казал|[Оо]тветил|[Сс]просил|[Бб]росил|[Кк]рикнул|[Пп]рошептал|[Шш]епнул|[Пп]редложил|[Оо]братил(?:ся|ась))(?:а|и)?\s+(?:я\s+|он\s+|она\s+|мы\s+)?(?:к\s+)?([А-ЯЁ][а-яё]+)""")
     /** "начал свой рассказ", "стала рассказывать": the speaker's next line is the story going on. */
@@ -447,6 +449,9 @@ object DialogueAnalyzer2 {
 
     fun analyze(text: String, prior: Prior? = null): Result {
         val proper = MID_CAPS.findAll(text).map { normHyphen(it.value) }.toHashSet()
+        // In this chapter a familiar character may occur only at sentence starts.
+        prior?.genders?.keys?.filter { it.firstOrNull()?.isUpperCase() == true && it != HERO && it != SYSTEM }
+            ?.forEach { proper.add(normHyphen(it)) }
         properTL.set(proper)
         // stems of those names: "Анна" seen only at sentence starts, but "Анне", "Анну" inside them
         stemTL.set(proper.filter { it.length >= 4 }.flatMap { listOf(it.dropLast(1), it.dropLast(2)) }.toHashSet())
@@ -1720,7 +1725,7 @@ object DialogueAnalyzer2 {
         val st = stemTL.get() ?: return false
         return w.dropLast(1) in st || w.dropLast(2) in st
     }
-    private val MID_CAPS = Regex("""(?<=[\p{Ll}\d,;:)»”][\s\u00A0]{1,3})(\p{Lu}[\p{Ll}]+)""")
+    private val MID_CAPS = Regex("""(?<=[\p{Ll}\d,;:)»”][\s\u00A0]{1,3})($COMPOUND|\p{Lu}[\p{Ll}]+)""")
     private fun isProper(w: String): Boolean =
         w.isNotEmpty() && (w[0].isDigit() || (w.length in 2..5 && w.all { it.isUpperCase() }) ||   // "ИИ"
             properTL.get()?.contains(w) != false)
@@ -2121,7 +2126,7 @@ object DialogueAnalyzer2 {
             isNameWord(w) && head.getOrNull(k - 1)?.lowercase() !in prepositions && fits(w, tagG) && !possessor(head, k) &&
                 // "цитировать Гагарина": the object of a verb, not its subject
                 (tagG != null || head.getOrNull(k - 1)?.lowercase()?.let { pw -> pw.endsWith("ть") || pw.endsWith("ться") || pw.endsWith("ти") } != true) &&
-                (isProper(w) || (k == 0 && properByStem(w) && pastGender(w, true) == null &&
+                (isProper(w) || (k == 0 && (properByStem(w) || (w.first().isUpperCase() && w.contains('-'))) && pastGender(w, true) == null &&
                     // not a gerund ("Решив", "Обернувшись")
                     listOf("ив", "ав", "ыв", "ув", "вши", "вшись").none { e -> w.lowercase().endsWith(e) } &&
                     (1..5).any { d -> head.getOrNull(d)?.let { pastGender(it, false) } != null }))

@@ -7,6 +7,30 @@ import org.junit.Test
 /** Lines and remarks in one paragraph (тест, 11.2026). Run: ./gradlew testDebugUnitTest */
 class DialogueAnalyzer2Test {
 
+    @Test fun compoundNameWithAction() {
+        for (dash in listOf("-", "‐", "‑")) {
+            val t = "– Уже светает? – Лира${dash}Э медленно подняла голову.\n– Да, – ответил я."
+            val (r, probes) = DialogueAnalyzer2.analyzeLines(t)
+            val line = r.spans.first { it.role != Role.NARRATOR }
+            assertEquals("Лира-Э", line.speaker)
+            assertEquals(Role.FEMALE, line.role)
+            val p = probes.first()
+            val w = RoleWindows.Line(p.ps, p.pe, p.kind, p.quoted, p.speech, p.authors, "Лира-Э")
+            assertEquals(true, w.confirmsAction(t, Role.FEMALE))
+            assertEquals(false, w.confirmsAction(t, Role.MALE))
+            assertEquals(Role.NARRATOR, roleAt(t, "подняла"))
+            assertEquals(Role.MALE, roleAt(t, "Да,"))
+        }
+    }
+
+    @Test fun bookNameAtStartOfRemark() {
+        val t = "— Где карта? — Мирена тихо улыбнулась."
+        val prior = DialogueAnalyzer2.Prior(genders = mapOf("Мирена" to Role.FEMALE))
+        val line = DialogueAnalyzer2.analyze(t, prior).spans.first { it.role != Role.NARRATOR }
+        assertEquals("Мирена", line.speaker)
+        assertEquals(Role.FEMALE, line.role)
+    }
+
     /** The role of the span the first [word] in [text] falls into. */
     private fun roleAt(text: String, word: String): Role {
         val at = text.indexOf(word)

@@ -28,7 +28,7 @@ object BookRoster {
 
     /** Bumped when the analysis changes: an older roster is built again (1.6.7: one name per person). */
     // 3 (1.6.15): the hero's own name and first name + surname are one person
-    private const val VERSION = 8   // 1.27: a name told by its owner («Зовут меня Котофей»), "Кота" = Кот;
+    private const val VERSION = 9   // 1.27: a name told by its owner («Зовут меня Котофей»), "Кота" = Кот;
                                     // 1.37: the book's own speaker nouns («ответил корнол») and their names (корнол = Котофей)
                                     // 1.49: «мистер Беннет» is Беннет (not «мистер»), a family's surname joins nobody, no «я» in a third-person book
                                     // 1.52 (8): who tells the book — a first-person book's narration is said in the teller's voice

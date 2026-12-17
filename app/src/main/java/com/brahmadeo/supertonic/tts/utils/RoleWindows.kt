@@ -14,7 +14,14 @@ object RoleWindows {
 
     /** A line of the text as the rules saw it ([DialogueAnalyzer2.Probe]); [rules] — its speaker by the rules. */
     class Line(val start: Int, val end: Int, val kind: Int, val quoted: Boolean,
-               val speech: List<IntArray>, val authors: List<IntArray>, val rules: String)
+               val speech: List<IntArray>, val authors: List<IntArray>, val rules: String) {
+        // Keep a named speaker when the first following action agrees with the assigned voice.
+        fun confirmsAction(text: String, role: DialogueAnalyzer2.Role): Boolean {
+            if (kind != 4 || rules.isEmpty() || speech.isEmpty()) return false
+            val a = authors.firstOrNull { it[0] >= speech.first()[1] } ?: return false
+            return DialogueAnalyzer2.remarkSex(text.substring(a[0], a[1])) == role
+        }
+    }
 
     /** [type]: 0 a name, 1 «я», 2 a neighbour's author words. Offsets are in the window. */
     class Mention(val ent: String, val a: Int, val b: Int, val type: Int)

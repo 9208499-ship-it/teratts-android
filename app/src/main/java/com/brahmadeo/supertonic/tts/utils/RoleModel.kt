@@ -676,7 +676,7 @@ object RoleModel {
             val mine = spans.indices.filter { i ->
                 spans[i].role != DialogueAnalyzer2.Role.NARRATOR && l.speech.any { spans[i].start >= it[0] && spans[i].start < it[1] }
             }
-            if (mine.isEmpty()) continue
+            if (mine.isEmpty() || l.confirmsAction(text, spans[mine.first()].role)) continue
             // a paragraph the rules gave to two speakers (a line and the answer to it): not made one (1.56)
             if (mine.mapNotNull { spans[it].speaker }.distinct().size > 1) continue
             // The sex the line's author words give («спросила она», «ответил Пётр» — their first past-tense verb)

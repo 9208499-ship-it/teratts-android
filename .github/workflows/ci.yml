@@ -1,8 +1,8 @@
-name: TeraTTS beta 3.2
+name: TeraTTS beta 3.3
 
 on:
   push:
-    branches: ['build/owner-beta-302']
+    branches: ['build/owner-beta-303']
 
 permissions:
   contents: write
@@ -121,5 +121,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$SIGNED_APK" = "TeraTTS-3.2-arm64.apk"
-          gh release create v3.2 "$SIGNED_APK" --target "$GITHUB_SHA" --prerelease --latest=false --title "TeraTTS 3.2 (бета)" --notes "Исправлены ударения после существительных, похожих по окончанию на прилагательные. Например, «величие страны́» и «наличие земли́»."
+          test "$SIGNED_APK" = "TeraTTS-3.3-arm64.apk"
+          gh release create v3.3 "$SIGNED_APK" --target "$GITHUB_SHA" --prerelease --latest=false --title "TeraTTS 3.3 (бета)" --notes "Улучшено чтение по ролям. Программа лучше распознаёт составные имена, учитывает список персонажей книги и действия героев после реплик."
