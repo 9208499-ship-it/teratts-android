@@ -30,11 +30,22 @@ object BookSession {
         } catch (e: Exception) { }
     }
 
+    fun memory(context: Context, event: String) {
+        val rt = Runtime.getRuntime()
+        val info = android.app.ActivityManager.MemoryInfo()
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        am.getMemoryInfo(info)
+        val mb = 1024L * 1024
+        log(context, "memory $event: heap=${(rt.totalMemory()-rt.freeMemory())/mb}MB native=${android.os.Debug.getNativeHeapAllocatedSize()/mb}MB available=${info.availMem/mb}MB low=${info.lowMemory}")
+    }
+
     /** The user opened chapter [index] of [path] from the table of contents. */
     fun start(context: Context, path: String, index: Int, chapterText: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_PATH, path).putInt(KEY_INDEX, index).putString(KEY_PREFIX, prefixOf(chapterText))
             .apply()
+        peeked = null
+        memory(context, "chapter opened")
         // a different book: forget the old one's chapters
         if (context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("chapters_of", null) != path) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -329,14 +340,16 @@ object BookSession {
         if (!file.exists()) return null
         val parser = EbookParser(context)
         val publication = parser.openPublication(file).getOrNull() ?: return null
-        val order = publication.readingOrder
-        for (i in index + 1 until order.size) {
-            val text = parser.extractText(publication, order[i]).getOrNull()?.trim()
-            if (text == null || text.length < MIN_CHAPTER_CHARS) continue
-            peeked = Peeked(path, index, i, text)
-            return text
-        }
-        return null
+        try {
+            val order = publication.readingOrder
+            for (i in index + 1 until order.size) {
+                val text = parser.extractText(publication, order[i]).getOrNull()?.trim()
+                if (text == null || text.length < MIN_CHAPTER_CHARS) continue
+                if (currentPath(context) == path && currentIndex(context) == index) peeked = Peeked(path, index, i, text)
+                return text
+            }
+            return null
+        } finally { publication.close() }
     }
 
     suspend fun nextChapter(context: Context, completed: Boolean = false): String? {

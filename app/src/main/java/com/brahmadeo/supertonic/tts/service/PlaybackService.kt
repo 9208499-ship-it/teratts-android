@@ -2493,7 +2493,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     /** A chapter sent to the server: what is needed to keep it as BookPrep keeps its own. */
     private class RemoteChapter(val n: Int, val text: String, val phrases: Int, val madeWith: List<Pair<String, String>>,
                                 val pieceOf: IntArray, val marks: IntArray, var id: String = "", var lastState: String = "",
-                                val src: com.brahmadeo.supertonic.tts.utils.BookSession.TitledChapter? = null,
+                                val src: Int,
                                 var saveFails: Int = 0)
 
     private fun remoteShow(text: String, percent: Int) {
@@ -2546,12 +2546,16 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val stylePath = prep.voicePathFor(this, book)
         val scope = File(book).name
         val isAdvancedEnabled = prefs.getBoolean("is_advanced_normalization", false)
-        val all = com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(this, book)
-        if (all.isEmpty()) { rp.setNote(this, book, getString(R.string.prep_no_book)); return true }
-        // from the chapter being read on (it first), to the end of the book
-        // 2.36: voiced anew («заново»): the whole book — then the chapters before the one being read too
+        val session = com.brahmadeo.supertonic.tts.utils.BookSession
+        val parser = com.brahmadeo.supertonic.tts.utils.EbookParser(this)
+        session.memory(this, "remote open")
+        val publication = parser.openPublication(File(book)).getOrNull()
+        if (publication == null) { rp.setNote(this, book, getString(R.string.prep_no_book)); return false }
+        try {
+        val order = publication.readingOrder
         val redoSince = rp.redoSince(this, book)
-        val chapters = all.filter { it.index >= current } + (if (redoSince > 0) all.filter { it.index < current } else emptyList())
+        val chapters = order.indices.filter { it >= current } +
+            (if (redoSince > 0) order.indices.filter { it < current } else emptyList())
         val settings = org.json.JSONObject()
             .put("pause", pp.pauseScale.toDouble()).put("noise", pp.noiseScale.toDouble()).put("para", pp.paragraphPause.toDouble())
             .put("comma", am.commaQuotes).put("temp", pp.shtormLiveliness.toDouble()).put("bright", pp.shtormBrightness.toDouble())
@@ -2562,23 +2566,30 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val pending = ArrayList<RemoteChapter>()
         var ready = 0; var netErrors = 0
         val notReady = sortedSetOf<Int>()   // 2.07: chapters the server gave no sound for: named at the end
-        val total = chapters.size
-        Log.i(TAG, "Remote: from chapter ${current + 1}, ${chapters.size} of ${all.size}")
+        var total = chapters.size
+        Log.i(TAG, "Remote: from chapter ${current + 1}, ${chapters.size} of ${order.size}")
         rp.setNote(this, book, null)
         while (todo.isNotEmpty() || pending.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
             try {
-                // one more chapter sent (each in its turn: the first ones are voiced while the rest are prepared)
-                if (todo.isNotEmpty()) {
+                // Keep only one chapter in flight, including retries.
+                if (todo.isNotEmpty() && pending.isEmpty()) {
                     // 2.07: taken off the list only once the server has it (a lost connection while sending
                     // dropped the chapter: the book was "ready" without it)
                     val c = todo.first()
-                    val (text, effLang, sentences) = chapterForSpeech(c.text, lang)
-                    val n = all.indexOf(c) + 1
+                    val raw = parser.extractText(publication, order[c]).getOrNull()?.trim()
+                    if (raw == null || raw.length < session.MIN_CHAPTER_CHARS) {
+                        todo.removeFirst()
+                        total--
+                        continue
+                    }
+                    val (text, effLang, sentences) = chapterForSpeech(raw, lang)
+                    val n = c + 1
+                    session.memory(this, "remote chapter $n")
                     if (sentences.isEmpty() || (prep.find(this, book, text, sentences.size, stylePath) != null &&
                             (redoSince == 0L || prep.madeAt(this, book, text, stylePath) >= redoSince))) { todo.removeFirst(); ready++; continue }
                     // 2.10: what is already back is shown while sending too (it looked as if nothing was voiced yet)
-                    remoteShow("Сервер: готово $ready из $total · отправляю главу $n из ${all.size}", -1)
+                    remoteShow("Сервер: готово $ready из $total · отправляю главу $n из ${order.size}", -1)
                     val madeWith = prep.settings(this, stylePath)
                     val plan = voicePlan(text, sentences, stylePath, scope, 2) { false }
                     val paraEnds = paragraphEnds(text, sentences)
@@ -2637,7 +2648,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     val st = try { rp.call(this, "GET", "/v1/job/${rc.id}") } catch (e: com.brahmadeo.supertonic.tts.utils.RemotePrep.HttpError) {
                         if (e.code != 404) throw e
                         // 2.07: the server has lost it (cleaned, restarted from nothing): sent again
-                        iter.remove(); rc.src?.let { todo.addFirst(it) } ?: notReady.add(rc.n)
+                        iter.remove(); todo.addFirst(rc.src)
                         Log.w(TAG, "Remote: chapter ${rc.n} not on the server, sent again"); continue
                     }
                     when (st.optString("state")) {
@@ -2656,7 +2667,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                                 val report = if (error.isNotEmpty()) "проверка на слух не завершилась"
                                     else "проверка на слух — подозрительных кусков ${h.optInt("flagged")}, " +
                                         "переозвучено ${h.optInt("fixed")}, осталось ${h.optJSONArray("left")?.length() ?: 0}"
-                                com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "глава ${rc.n + 1}: $report")
+                                com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "глава ${rc.n}: $report")
                             }
                             val dir = prep.bookDir(this, book).apply { mkdirs() }
                             // 2.08: Opus 32 kbit/s (half the size of AAC 64 — mobile data); a server
@@ -2730,7 +2741,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 val sent = total - todo.size
                 remoteShow("Сервер: готово $ready из $total глав" + (if (working.isNotEmpty()) " · сейчас $working" else "") +
                     (if (todo.isNotEmpty()) " · отправлено $sent" else ""), ready * 100 / total.coerceAtLeast(1))
-                if (todo.isEmpty() && pending.isNotEmpty()) delay(15_000)
+                if (pending.isNotEmpty()) delay(5_000)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: com.brahmadeo.supertonic.tts.utils.RemotePrep.HttpError) {
                 if (e.code == 401) { rp.setNote(this, book, "Сервер не принял ключ. Проверьте ключ (7 нажатий на версию)."); return false }
@@ -2745,10 +2756,15 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 delay(30_000)
             }
         }
+        if (total == 0) { rp.setNote(this, book, getString(R.string.prep_no_book)); return true }
         if (notReady.isEmpty()) rp.setRedo(this, book, 0L)
         rp.setNote(this, book, if (notReady.isEmpty()) "Сервер озвучил книгу${if (redoSince > 0) " заново" else ""}: готово $ready глав."
             else "Сервер озвучил книгу, кроме глав: ${notReady.joinToString(", ")} (они читаются как обычно). Нажмите кнопку ещё раз — сервер попробует их снова.")
         return true
+        } finally {
+            publication.close()
+            session.memory(this, "remote closed")
+        }
     }
 
     /**

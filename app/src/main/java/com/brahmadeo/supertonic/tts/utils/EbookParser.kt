@@ -59,9 +59,9 @@ class EbookParser(private val context: Context) {
             
             if (content != null) {
                 val chapterText = StringBuilder()
-                val elements = content.elements()
+                // Stop at the chapter boundary without materializing the rest of the book.
 
-                for (element in elements) {
+                for (element in content) {
                     val elementUrl = element.locator.href.toString()
                     val elementPath = elementUrl.substringBefore('#')
                     

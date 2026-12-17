@@ -1,17 +1,16 @@
-name: CI Build
+name: TeraTTS beta 3.2
 
 on:
   push:
-    branches:
-      - '**'
-  pull_request:
-  workflow_dispatch:
+    branches: ['build/owner-beta-302']
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    name: Build Debug APK
+    name: Build unsigned arm64 APK
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -42,7 +41,7 @@ jobs:
         with:
           targets: aarch64-linux-android, armv7-linux-androideabi, i686-linux-android, x86_64-linux-android
 
-      - name: Configure cargo linker for aarch64-android
+      - name: Configure cargo linkers for Android targets
         run: |
           mkdir -p rust/.cargo
           cat <<'EOF' > rust/.cargo/config.toml
@@ -56,6 +55,22 @@ jobs:
           linker = "x86_64-linux-android34-clang"
           EOF
 
+      # 1.81: быстрый движок Pocket — отдельная библиотека с инструкциями ARMv8.2 (dotprod, fp16); основная
+      # библиотека загружает её только на процессорах, где они есть (rust/src/pocketq.rs)
+      - name: Build Pocket fast engine (libpocketq.so)
+        env:
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C target-cpu=generic -C target-feature=+dotprod,+fp16 -C link-arg=-Wl,-z,max-page-size=16384"
+          CC_aarch64_linux_android: aarch64-linux-android34-clang
+          CXX_aarch64_linux_android: aarch64-linux-android34-clang++
+          AR_aarch64_linux_android: llvm-ar
+        run: |
+          mkdir -p rust-pocketq/.cargo && cp rust/.cargo/config.toml rust-pocketq/.cargo/config.toml
+          cd rust-pocketq
+          cargo build --release --lib --target aarch64-linux-android
+          mkdir -p ../app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/libpocketq.so ../app/src/main/jniLibs/arm64-v8a/
+          ls -la ../app/src/main/jniLibs/arm64-v8a/
+
       # 1.92: eSpeak NG for Малёк Ванёк (rust/src/vanya.rs loads it at run time)
       - name: Build eSpeak NG (libespeak-ng.so)
         run: tools/vanya/build-espeak-android.sh "${{ steps.setup-ndk.outputs.ndk-path }}" app/src/main/jniLibs/arm64-v8a
@@ -66,25 +81,45 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Debug signing key (the Mac's, from the secret)
+      - name: Build unsigned release APK
+        run: ./gradlew assembleRelease --stacktrace
+
+      # The phone's app is signed with the owner's own key (certificate «tolyos»). With the secrets
+      # RELEASE_KEYSTORE_B64 (the key file) and RELEASE_KEYSTORE_PASSWORD (optionally RELEASE_KEY_PASSWORD if the
+      # key has its own password) the APK is signed here with that key, so it installs over the old version.
+      - name: Sign arm64 APK with the owner's key
         env:
-          KS: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+          KS_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_PASS_SECRET: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -n "$KS" ]; then
-            echo "$KS" | base64 -d > "$RUNNER_TEMP/debug.keystore"
-            echo "TERA_DEBUG_KEYSTORE=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
-            echo "Signing with the key from DEBUG_KEYSTORE_B64"
-          else
-            echo "::warning::No DEBUG_KEYSTORE_B64 secret — the APK will not install over the phone's app"
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
+            echo "::warning::No RELEASE_KEYSTORE_B64 / RELEASE_KEYSTORE_PASSWORD secrets — APK left unsigned"
+            exit 0
           fi
+          KS="$RUNNER_TEMP/release.keystore"
+          echo "$KS_B64" | base64 -d > "$KS"
+          export KEY_PASS="${KEY_PASS_SECRET:-$KS_PASS}"
+          ALIAS=$(keytool -list -keystore "$KS" -storepass:env KS_PASS 2>/dev/null \
+                  | grep -iE 'PrivateKeyEntry' | head -1 | cut -d, -f1)
+          [ -n "$ALIAS" ] || { echo "::error::Could not read the key (wrong password?)"; exit 1; }
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          VER=$(grep -m1 versionName app/build.gradle | sed -E 's/.*"([0-9.]+).*/\1/')
+          OUT="TeraTTS-$VER-arm64.apk"
+          "$BT/apksigner" sign --ks "$KS" --ks-pass env:KS_PASS --ks-key-alias "$ALIAS" --key-pass env:KEY_PASS \
+            --out "$OUT" app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
+          rm -f "$KS"
+          FP=$("$BT/apksigner" verify --print-certs "$OUT" | grep -m1 'SHA-256' | awk '{print $NF}')
+          echo "Signed $OUT, certificate SHA-256 $FP"
+          if [ "$FP" != "81149a16e5bf1c64b08c3cc7fefcbda5bbe7ad7c341ba01c4f87fac5d5ce4266" ]; then
+            echo "::error::This is not the key the phone's app was signed with — it would not install over it"
+            exit 1
+          fi
+          echo "SIGNED_APK=$OUT" >> "$GITHUB_ENV"
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v5
-        with:
-          name: supertonic-debug-${{ github.sha }}
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 30
+      - name: Publish signed prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$SIGNED_APK" = "TeraTTS-3.2-arm64.apk"
+          gh release create v3.2 "$SIGNED_APK" --target "$GITHUB_SHA" --prerelease --latest=false --title "TeraTTS 3.2 (бета)" --notes "Исправлены ударения после существительных, похожих по окончанию на прилагательные. Например, «величие страны́» и «наличие земли́»."

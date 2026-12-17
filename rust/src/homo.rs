@@ -579,7 +579,7 @@ pub fn case_rule(text: &str, c: &Candidate, vars: &[String]) -> Option<String> {
     if is(GEN_PREPS, p) { return Some(gen) }
     if p == "нет" || (pp == "не" && is(&["было", "будет", "стало", "осталось", "оказалось"], p)) { return Some(gen) }
     if is(&["его", "её", "ее", "их"], p) { return if is(GEN_PREPS, pp) { Some(gen) } else { None } }
-    if is(PLURAL_WORDS, p) || p.ends_with("ые") || ends_any(p, &["кие", "гие", "хие", "шие", "жие", "чие", "щие"]) {
+    if plural_adj(p) {
         return Some(plural)
     }
     if p.chars().count() >= 3 && (p.ends_with("ой") || p.ends_with("ей")) && !is(NOT_FEM_ADJ, p) { return Some(gen) }
@@ -617,7 +617,15 @@ const GEN_OR_PLURAL_A: &[&str] = &[
 /// Prepositions that may stand between a plural adjective and its noun: «сказанные в гневе слова».
 const INNER_PREPS: &[&str] = &["в", "во", "на", "по", "с", "со", "от", "за", "до", "из", "у", "при", "для", "без", "к", "ко", "под", "над"];
 
+// Neuter nouns with adjective-like endings can govern a genitive.
+// Keep genuine plural modifiers (e.g. «свежие», «другие») intact.
+fn neuter_noun(x: &str) -> bool {
+    ends_any(x, &["оружие", "душие", "величие", "наличие", "отличие", "различие",
+        "обличие", "благополучие", "разноречие", "противоречие"])
+}
+
 fn plural_adj(x: &str) -> bool {
+    if neuter_noun(x) { return false }
     PLURAL_WORDS.contains(&x) || x.ends_with("ые") || ends_any(x, &["кие", "гие", "хие", "шие", "жие", "чие", "щие"])
 }
 
@@ -637,6 +645,7 @@ pub fn neut_rule(text: &str, c: &Candidate, vars: &[String]) -> Option<String> {
     let a0 = after.first().map(String::as_str).unwrap_or("");
     let a1 = after.get(1).map(String::as_str).unwrap_or("");
     if a0 == "нет" || (a0 == "не" && ["было", "будет", "стало", "оказалось"].contains(&a1)) { return Some(gen) }
+    if neuter_noun(p) { return Some(gen) }
     // «свои права», «все слова», «старые леса»
     if plural_adj(p) { return Some(plural) }
     // «положенные по закону права», «сказанные в гневе слова»
@@ -734,6 +743,24 @@ mod vse_tests {
         assert_eq!(pick("Мы жили у моря.", "моря", &["м+оря", "мор+я"], neut_rule), Some("м+оря".into()));
         assert_eq!(pick("Жители города и деревни", "города", &["город+а", "г+орода"], neut_rule), None);
         assert_eq!(pick("Он был дома.", "дома", &["дом+а", "д+ома"], neut_rule), None);
+    }
+
+    #[test]
+    fn neuter_heads_and_plural_modifiers() {
+        let country = ["стр+аны", "стран+ы"];
+        for text in ["оружие страны", "ор+ужие страны", "величие страны", "благополучие страны"] {
+            assert_eq!(pick(text, "страны", &country, case_rule).as_deref(), Some("стран+ы"));
+        }
+        let land = ["з+емли", "земл+и"];
+        for text in ["наличие земли", "отличие Земли"] {
+            assert_eq!(pick(text, text.split_whitespace().last().unwrap(), &land, case_rule).as_deref(), Some("земл+и"));
+        }
+        for text in ["чужие земли", "другие земли", "ближайшие земли"] {
+            assert_eq!(pick(text, "земли", &land, case_rule).as_deref(), Some("з+емли"));
+        }
+        let city = ["г+орода", "город+а"];
+        assert_eq!(pick("величие города", "города", &city, neut_rule).as_deref(), Some("г+орода"));
+        assert_eq!(pick("большие города", "города", &city, neut_rule).as_deref(), Some("город+а"));
     }
 
     #[test]
