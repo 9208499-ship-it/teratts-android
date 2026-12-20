@@ -13,6 +13,7 @@ object ReadingTools {
         links = prefs(c).getBoolean("links", true)
         brackets = prefs(c).getBoolean("brackets", false)
     }
+    fun footnotes(c: Context) = prefs(c).getBoolean("footnotes", false)
     fun headers(c: Context) = prefs(c).getBoolean("headers", false)
     fun set(c: Context, key: String, on: Boolean) {
         prefs(c).edit().putBoolean(key, on).apply()

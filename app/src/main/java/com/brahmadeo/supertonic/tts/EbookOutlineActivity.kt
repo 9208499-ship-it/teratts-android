@@ -423,6 +423,7 @@ class EbookOutlineActivity : ComponentActivity() {
                                 val result = ebookParser.extractText(publication, link)
                                 setExtracting(false)
                                 result.onSuccess { text ->
+                                    if (text.isBlank()) return@onSuccess
                                     startOrLook(book, saved.chapter, text)
                                     autoPlay = true
                                     openPlayer = true
@@ -492,6 +493,10 @@ class EbookOutlineActivity : ComponentActivity() {
                     val result = ebookParser.extractText(publication, link)
                     setExtracting(false)
                     result.onSuccess { text ->
+                        if (text.isBlank()) {
+                            Toast.makeText(this@EbookOutlineActivity, getString(R.string.footnotes_inline), Toast.LENGTH_SHORT).show()
+                            return@onSuccess
+                        }
                         // remember the book and the chapter: the next one follows by itself
                         val order = publication.readingOrder
                         val path = link.url().toString().substringBefore('#')

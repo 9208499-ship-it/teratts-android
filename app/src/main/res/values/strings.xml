@@ -849,4 +849,9 @@
     <string name="awake_title">Keep the screen on while the voice reads</string>
     <string name="awake_desc">To listen and read along</string>
     <string name="look_title">Appearance</string>
+    <string name="footnotes">Footnotes</string>
+    <string name="footnotes_skip">Do not read</string>
+    <string name="footnotes_read">Read right after the word</string>
+    <string name="footnotes_hint">In FB2 and EPUB books, notes are read after the sentence containing the reference.</string>
+    <string name="footnotes_inline">These notes are read at their references in the text.</string>
 </resources>

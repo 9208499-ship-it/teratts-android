@@ -23,12 +23,13 @@ import javax.xml.parsers.DocumentBuilderFactory
 object BookConverter {
 
     class Chapter(var title: String, val paragraphs: MutableList<String> = mutableListOf()) {
-        val textLength: Int get() = paragraphs.sumBy { it.length }
+        val textLength: Int get() = paragraphs.sumOf { noteMark.replace(it, "").length }
     }
 
     /** [cover]: the book's cover picture (FB2 <coverpage>), [coverMime] its type ("image/jpeg"). */
     class Book(val title: String, val author: String, val chapters: List<Chapter>,
-               val cover: ByteArray? = null, val coverMime: String? = null)
+               val cover: ByteArray? = null, val coverMime: String? = null,
+               val notes: List<String> = emptyList())
 
     /**
      * Marks an EPUB made by this converter that keeps the cover (2: since 1.6.19). Books converted
@@ -36,16 +37,17 @@ object BookConverter {
      * same file is opened once more ([outdated]).
      */
     private const val CONVERTER_MARK = "teratts-converter"
-    /** 3: a .txt's paragraphs found by indents and line ends, not by blank lines only (11.2026). */
-    private const val CONVERTER_VERSION = 3
+    /** 4 keeps FB2 notes when the original book is imported again. */
+    private const val CONVERTER_VERSION = 4
 
     /** An EPUB this converter made before covers were kept: convert the book again if its file is at hand. */
-    fun outdated(epub: File): Boolean = try {
+    fun outdated(epub: File, fb2: Boolean = false): Boolean = try {
         ZipFile(epub).use { z ->
             val opf = z.getEntry("OEBPS/content.opf")?.let { e -> z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) } } ?: return false
             if (!opf.contains("urn:teratts:")) return false
             if (!opf.contains(CONVERTER_MARK)) return true
             val version = Regex("name=\"$CONVERTER_MARK\" content=\"(\\d+)\"").find(opf)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            if (fb2 && version < 4) return true
             // made before 3 of a .txt cut by blank lines only: a paragraph pages long (a whole talk in
             // one) — made again. Only such books: an FB2 with its own paragraphs stays as it is
             if (version < 3 && z.entries().asSequence()
@@ -126,7 +128,7 @@ object BookConverter {
         }
         // the imported copy is called book_<hash>: that is no title for the library
         val unnamed = parsed.title.isBlank() || parsed.title == source.nameWithoutExtension || parsed.title.startsWith("book_")
-        val book = if (unnamed && !title.isNullOrBlank()) Book(title, parsed.author, parsed.chapters, parsed.cover, parsed.coverMime) else parsed
+        val book = if (unnamed && !title.isNullOrBlank()) Book(title, parsed.author, parsed.chapters, parsed.cover, parsed.coverMime, parsed.notes) else parsed
         writeEpub(postprocess(book), target)
     }
 
@@ -174,7 +176,8 @@ object BookConverter {
                     val el = n as Element
                     val name = localName(el)
                     val isNote = name == "a" && (el.getAttribute("type").contains("note"))
-                    if (!isNote && name != "sup") sb.append(inlineText(el))
+                    if (name == "sup") noteMark.findAll(el.textContent).forEach { sb.append(it.value) }
+                    else if (!isNote) sb.append(inlineText(el))
                 }
             }
         }
@@ -233,6 +236,47 @@ object BookConverter {
         if (cur == null && title.isNotEmpty()) chapters.add(Chapter(title))
     }
 
+    // Temporary marks survive merging and splitting chapters. XML 1.0 cannot contain U+0001.
+    private val noteMark = Regex("""\x01(\d+)\x01""")
+
+    private fun preserveNotes(root: Element, body: Element): List<String> {
+        val byId = HashMap<String, Int>()
+        val notes = ArrayList<String>()
+        fun collect(section: Element) {
+            val id = section.getAttribute("id")
+            if (id.isNotEmpty()) {
+                val parts = ArrayList<String>()
+                paragraphsOf(section, parts) // exclude the number in <title>
+                val text = parts.joinToString(" ").ifEmpty {
+                    children(section).filterNot { localName(it) in setOf("title", "section") }
+                        .joinToString(" ") { inlineText(it) }.ifEmpty {
+                            if (children(section).isEmpty()) inlineText(section) else ""
+                        }
+                }.trim()
+                if (text.isNotEmpty()) {
+                    byId[id] = notes.size
+                    notes.add(text)
+                }
+            }
+            children(section).filter { localName(it) == "section" }.forEach { collect(it) }
+        }
+        children(root).filter { localName(it) == "body" &&
+            it.getAttribute("name").lowercase() in setOf("notes", "comments", "footnotes") }.forEach { collect(it) }
+        if (notes.isEmpty()) return notes
+        fun mark(parent: Element) {
+            for (child in children(parent)) {
+                if (localName(child) == "a" && child.getAttribute("type").contains("note")) {
+                    val attrs = child.attributes
+                    val href = (0 until attrs.length).map { attrs.item(it) }.firstOrNull { localName(it) == "href" }?.nodeValue
+                    val number = byId[href?.removePrefix("#") ?: ""] ?: continue
+                    parent.replaceChild(parent.ownerDocument.createTextNode("\u0001$number\u0001"), child)
+                } else mark(child)
+            }
+        }
+        mark(body)
+        return notes
+    }
+
     fun parseFb2(bytes: ByteArray, fallbackTitle: String): Book {
         val root = parseXml(bytes)
         var title = fallbackTitle
@@ -248,9 +292,10 @@ object BookConverter {
         val chapters = ArrayList<Chapter>()
         val body = children(root).firstOrNull { localName(it) == "body" && it.getAttribute("name").lowercase() !in setOf("notes", "comments", "footnotes") }
             ?: throw IllegalArgumentException("FB2 without <body>")
+        val notes = preserveNotes(root, body)
         walkSection(body, chapters)
         val (cover, mime) = fb2Cover(root) ?: (null to null)
-        return Book(title, author, chapters, cover, mime)
+        return Book(title, author, chapters, cover, mime, notes)
     }
 
     /** <coverpage><image l:href="#cover.jpg"/></coverpage> → the <binary id="cover.jpg"> it points to. */
@@ -450,18 +495,19 @@ object BookConverter {
             if (c.textLength <= MAX_CHAPTER_CHARS) { out.add(c); continue }
             var part = Chapter(c.title); var size = 0; var n = 1
             for (p in c.paragraphs) {
-                if (size + p.length > MAX_CHAPTER_CHARS && part.paragraphs.isNotEmpty()) {
+                val length = noteMark.replace(p, "").length
+                if (size + length > MAX_CHAPTER_CHARS && part.paragraphs.isNotEmpty()) {
                     out.add(part); n++
                     part = Chapter(if (c.title.isEmpty()) "" else "${c.title} ($n)"); size = 0
                 }
-                part.paragraphs.add(p); size += p.length
+                part.paragraphs.add(p); size += length
             }
             out.add(part)
         }
         if (out.isEmpty()) throw IllegalArgumentException("no text found in the book")
         // untitled chapters get a number
         out.forEachIndexed { i, c -> if (c.title.isEmpty()) c.title = "${i + 1}" }
-        return Book(book.title, book.author, out, book.cover, book.coverMime)
+        return Book(book.title, book.author, out, book.cover, book.coverMime, book.notes)
     }
 
     private fun joinTitles(a: String, b: String): String =
@@ -497,6 +543,12 @@ object BookConverter {
   <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
 </container>
 """)
+            // Empty spans keep the default Readium text and the reading order unchanged.
+            fun paragraph(text: String) = noteMark.replace(esc(text)) { match ->
+                val note = book.notes.getOrNull(match.groupValues[1].toIntOrNull() ?: -1)
+                if (note == null) "" else """<span data-tera-note="${esc(note)}"></span>"""
+            }
+            fun heading(text: String) = esc(noteMark.replace(text, ""))
             val ids = book.chapters.indices.map { "ch%03d".format(it + 1) }
             // the cover, for the library and for the saved audio files (players show it)
             val cover = book.cover?.takeIf { book.coverMime != null }
@@ -504,22 +556,22 @@ object BookConverter {
             for ((i, c) in book.chapters.withIndex()) {
                 val sb = StringBuilder()
                 sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>")
-                    .append(esc(c.title)).append("</title></head><body>\n")
-                if (c.title.isNotEmpty()) sb.append("<h2>").append(esc(c.title)).append("</h2>\n")
-                for (p in c.paragraphs) sb.append("<p>").append(esc(p)).append("</p>\n")
+                    .append(heading(c.title)).append("</title></head><body>\n")
+                if (c.title.isNotEmpty()) sb.append("<h2>").append(paragraph(c.title)).append("</h2>\n")
+                for (p in c.paragraphs) sb.append("<p>").append(paragraph(p)).append("</p>\n")
                 sb.append("</body></html>\n")
                 put("OEBPS/${ids[i]}.xhtml", sb.toString())
             }
             val nav = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>")
                 .append(esc(book.title)).append("</title></head><body><nav epub:type=\"toc\"><ol>\n")
-            for ((i, c) in book.chapters.withIndex()) nav.append("<li><a href=\"${ids[i]}.xhtml\">").append(esc(c.title)).append("</a></li>\n")
+            for ((i, c) in book.chapters.withIndex()) nav.append("<li><a href=\"${ids[i]}.xhtml\">").append(heading(c.title)).append("</a></li>\n")
             nav.append("</ol></nav></body></html>\n")
             put("OEBPS/nav.xhtml", nav.toString())
 
             val ncx = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\"><head><meta name=\"dtb:uid\" content=\"teratts-book\"/></head><docTitle><text>")
                 .append(esc(book.title)).append("</text></docTitle><navMap>\n")
             for ((i, c) in book.chapters.withIndex())
-                ncx.append("<navPoint id=\"np${i + 1}\" playOrder=\"${i + 1}\"><navLabel><text>").append(esc(c.title))
+                ncx.append("<navPoint id=\"np${i + 1}\" playOrder=\"${i + 1}\"><navLabel><text>").append(heading(c.title))
                     .append("</text></navLabel><content src=\"${ids[i]}.xhtml\"/></navPoint>\n")
             ncx.append("</navMap></ncx>\n")
             put("OEBPS/toc.ncx", ncx.toString())

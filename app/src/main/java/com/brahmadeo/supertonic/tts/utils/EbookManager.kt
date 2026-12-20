@@ -95,6 +95,7 @@ object EbookManager {
         } catch (e: Exception) { }
         context.getSharedPreferences(NAMES, Context.MODE_PRIVATE).edit { remove(path); remove("title:$path") }
         context.getSharedPreferences("TeraBookPositions", Context.MODE_PRIVATE).edit { remove(file.name) }
+        BookSpeech.clear(context, file.name)
         try { BookRoster.clear(context, file.name) } catch (e: Exception) { }
         // its prepared audio goes with it (it stayed, taking hundreds of megabytes)
         try { BookPrep.bookDir(context, path).deleteRecursively() } catch (e: Exception) { }
@@ -239,7 +240,7 @@ object EbookManager {
             File(context.filesDir, "ebooks/book_$stamp.$extension").takeIf { it.exists() }
                 ?.let { tmp.delete(); return it.absolutePath }
             // converted before covers were kept: convert it again (same file — places and characters stay)
-            File(context.filesDir, "ebooks/book_$stamp.epub").takeIf { it.exists() && !BookConverter.outdated(it) }
+            File(context.filesDir, "ebooks/book_$stamp.epub").takeIf { it.exists() && !BookConverter.outdated(it, extension in setOf("fb2", "fb2.zip", "zip")) }
                 ?.let { tmp.delete(); return it.absolutePath }
             val destFile = File(context.filesDir, "ebooks/book_$stamp.$extension")
             if (!tmp.renameTo(destFile)) { tmp.copyTo(destFile, overwrite = true); tmp.delete() }

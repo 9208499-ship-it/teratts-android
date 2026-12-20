@@ -849,4 +849,9 @@
     <string name="awake_title">Не гасить экран, пока звучит голос</string>
     <string name="awake_desc">Чтобы слушать и читать глазами</string>
     <string name="look_title">Оформление</string>
+    <string name="footnotes">Сноски</string>
+    <string name="footnotes_skip">Не читать</string>
+    <string name="footnotes_read">Читать сразу после слова</string>
+    <string name="footnotes_hint">В FB2 и EPUB примечание прозвучит после предложения со сноской.</string>
+    <string name="footnotes_inline">Эти примечания читаются в основном тексте после предложений со сносками.</string>
 </resources>

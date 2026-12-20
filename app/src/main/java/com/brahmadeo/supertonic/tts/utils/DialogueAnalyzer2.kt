@@ -1603,6 +1603,11 @@ object DialogueAnalyzer2 {
      * digits only — robust to all of that. null = not found.
      */
     fun locateRanges(text: String, sentences: List<String>): List<IntRange?> {
+        if (sentences is NotePhrases) {
+            val main = sentences.mapIndexed { i, s -> if (sentences.main(i) == i) s else "" }
+            val ranges = locateRanges(text, main)
+            return sentences.indices.map { ranges[sentences.main(it)] }
+        }
         val map = IntArray(text.length)
         val sb = StringBuilder(text.length)
         for ((i, c) in text.withIndex()) if (c.isLetterOrDigit()) { map[sb.length] = i; sb.append(c.lowercaseChar()) }

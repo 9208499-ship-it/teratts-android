@@ -323,7 +323,7 @@ object BookSession {
 
     /** Text of the next chapter with real text (the session moves on to it), or null at the end. */
     /** The next chapter found ahead of time (the book, the chapter it follows, its index and text). */
-    private class Peeked(val path: String, val after: Int, val index: Int, val text: String)
+    private class Peeked(val path: String, val after: Int, val index: Int, val text: String, val notes: Boolean)
     @Volatile private var peeked: Peeked? = null
 
     /**
@@ -335,7 +335,8 @@ object BookSession {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val path = p.getString(KEY_PATH, null) ?: return null
         val index = p.getInt(KEY_INDEX, -1)
-        peeked?.let { if (it.path == path && it.after == index) return it.text }
+        val notes = ReadingTools.footnotes(context)
+        peeked?.let { if (it.path == path && it.after == index && it.notes == ReadingTools.footnotes(context)) return it.text }
         val file = File(path)
         if (!file.exists()) return null
         val parser = EbookParser(context)
@@ -345,7 +346,7 @@ object BookSession {
             for (i in index + 1 until order.size) {
                 val text = parser.extractText(publication, order[i]).getOrNull()?.trim()
                 if (text == null || text.length < MIN_CHAPTER_CHARS) continue
-                if (currentPath(context) == path && currentIndex(context) == index) peeked = Peeked(path, index, i, text)
+                if (currentPath(context) == path && currentIndex(context) == index) peeked = Peeked(path, index, i, text, notes)
                 return text
             }
             return null
@@ -357,7 +358,7 @@ object BookSession {
         val path = p.getString(KEY_PATH, null) ?: return null
         val index = p.getInt(KEY_INDEX, -1)
         // found ahead of time while the end of the chapter played
-        peeked?.takeIf { it.path == path && it.after == index }?.let { k ->
+        peeked?.takeIf { it.path == path && it.after == index && it.notes == ReadingTools.footnotes(context) }?.let { k ->
             peeked = null
             p.edit().putInt(KEY_INDEX, k.index).putString(KEY_PREFIX, prefixOf(k.text)).apply()
             rememberChapter(context, prefixOf(k.text), k.index)

@@ -3,6 +3,8 @@ package com.brahmadeo.supertonic.tts.utils
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.asset.AssetRetriever
@@ -31,6 +33,40 @@ class EbookParser(private val context: Context) {
     private val publicationParser = DefaultPublicationParser(context, httpClient, assetRetriever, pdfFactory)
     private val publicationOpener = PublicationOpener(publicationParser)
 
+    private var openedFile: File? = null
+    private var opened: Publication? = null
+    private var resources: Map<String, Link>? = null
+
+    private companion object {
+        val indexLock = Mutex()
+        val indexes = LinkedHashMap<String, EpubNotes>()
+    }
+
+    private suspend fun annotated(publication: Publication, url: String): String? {
+        val file = openedFile ?: return null
+        if (publication !== opened || !file.extension.equals("epub", true) || !ReadingTools.footnotes(context)) return null
+        val path = EpubNotes.path(url)
+        val links = resources ?: (publication.resources + publication.readingOrder).associateBy {
+            EpubNotes.path(it.url().toString())
+        }.also { resources = it }
+        suspend fun read(name: String): String? {
+            val link = links[name] ?: return null
+            return publication.get(link)?.use { it.read().getOrElse { ByteArray(0) } }?.decodeToString()
+        }
+        val key = "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+        val index = indexLock.withLock {
+            indexes[key] ?: EpubNotes.build(publication.readingOrder.map { EpubNotes.path(it.url().toString()) }, ::read)
+                .also {
+                    if (indexes.size >= 3) indexes.remove(indexes.keys.first())
+                    indexes[key] = it
+                }
+        }
+        if (!index.affects(path)) return null
+        val chapter = index.chapter(path, read(path) ?: return null) { WordFixer.apply(context, it) } ?: return null
+        BookSpeech.remember(context, file.name, chapter)
+        return chapter.text
+    }
+
     suspend fun openPublication(file: File): Result<Publication> = withContext(Dispatchers.IO) {
         try {
             Log.d("EbookParser", "Opening file: ${file.absolutePath}")
@@ -42,6 +78,9 @@ class EbookParser(private val context: Context) {
                 return@withContext Result.failure<Publication>(Exception("Failed to open publication: ${error.message}"))
             }
 
+            opened = publication
+            openedFile = file
+            resources = null
             Result.success(publication)
         } catch (e: Exception) {
             Result.failure(e)
@@ -52,6 +91,16 @@ class EbookParser(private val context: Context) {
                             fixes: MutableList<WordFixer.Fix>? = null): Result<String> = withContext(Dispatchers.IO) {
         try {
             val startUrl = link?.url()?.toString()
+            if (startUrl != null && fixes == null) {
+                try {
+                    // Empty is intentional for a chapter made entirely of resolved endnotes.
+                    annotated(publication, startUrl)?.let { return@withContext Result.success(it) }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("EbookParser", "Cannot resolve footnotes, using Readium", e)
+                }
+            }
             val startPath = startUrl?.substringBefore('#')
             
             val locator = link?.let { Locator(href = it.url(), mediaType = it.mediaType ?: org.readium.r2.shared.util.mediatype.MediaType.BINARY) }

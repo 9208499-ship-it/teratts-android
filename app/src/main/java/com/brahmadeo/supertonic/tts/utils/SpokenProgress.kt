@@ -77,18 +77,20 @@ object SpokenProgress {
         return res
     }
 
+    /** The opening quote or dash belongs to the next sentence. */
+    internal fun cutBefore(text: String, starts: List<Int>, k: Int): Int {
+        if (k == 0) return 0
+        if (k >= starts.size) return text.length
+        var c = starts[k]
+        while (c > starts[k - 1] + 1 && (text[c - 1].isWhitespace() || text[c - 1] in "«„“\"—–-(")) c--
+        return c
+    }
+
     /** [text] cut into sentences (punctuation before the first one stays with it). */
     fun splitSentences(text: String): List<String> {
         val starts = sentenceStarts(text)
         if (starts.size <= 1) return listOf(text)
-        // a cut goes before the sentence's opening dash or quote: "…сказала она. | — Как дела?"
-        val cuts = IntArray(starts.size) { k ->
-            if (k == 0) 0 else {
-                var c = starts[k]
-                while (c > starts[k - 1] + 1 && (text[c - 1].isWhitespace() || text[c - 1] in "«„“\"—–-(")) c--
-                c
-            }
-        }
+        val cuts = IntArray(starts.size) { cutBefore(text, starts, it) }
         val out = ArrayList<String>(starts.size)
         for (k in starts.indices) {
             val a = cuts[k]

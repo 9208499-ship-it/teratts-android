@@ -25,7 +25,18 @@ object Quotes {
         private val ranges = HashMap<PlaybackPrefs.ChunkMode, List<IntRange?>>()
 
         fun offset(quote: Quote): Int {
-            if (quote.offset in text.indices) return quote.offset
+            if (quote.offset >= 0) {
+                // Hiding EPUB markers or endnotes can change character offsets. Keep the
+                // closest occurrence when the words no longer start at the saved position.
+                val prefix = quote.text.trimStart { !it.isLetterOrDigit() }.take(48)
+                if (prefix.isNotEmpty() && !text.startsWith(prefix, quote.offset)) {
+                    val a = text.lastIndexOf(prefix, quote.offset.coerceAtMost(text.length))
+                    val b = text.indexOf(prefix, quote.offset)
+                    if (a >= 0 && (b < 0 || quote.offset - a <= b - quote.offset)) return a
+                    if (b >= 0) return b
+                }
+                if (quote.offset in text.indices) return quote.offset
+            }
             if (quote.i >= 0) {
                 val mode = PlaybackPrefs.chunkMode
                 inMode(quote, mode)?.let { return it }
@@ -45,7 +56,7 @@ object Quotes {
                 val found = DialogueAnalyzer2.locateRanges(text, sentences).indexOfFirst { it?.contains(offset) == true }
                 if (found >= 0) return found
             }
-            return sentences.indexOfFirst { it.trim() == quote.text }
+            return sentences.indices.firstOrNull { sentences.mainPhrase(it) == it && sentences[it].trim() == quote.text } ?: -1
         }
 
         private fun inMode(quote: Quote, mode: PlaybackPrefs.ChunkMode): Int? {

@@ -1,6 +1,7 @@
 package com.brahmadeo.supertonic.tts.ui
 
 import androidx.compose.animation.animateColorAsState
+import com.brahmadeo.supertonic.tts.utils.mainPhrase
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -249,6 +250,7 @@ fun PlaybackScreen(
     onVoicePick: (String) -> Unit = {},
     onEngine: (String) -> Unit = {},
     onRoles: (Boolean) -> Unit = {},
+    onFootnotes: (Boolean) -> Unit = {},
     onPocketVariant: (String) -> Unit = {},
     // ★: phrase i to the book's quotes; the list of the quotes
     onQuote: ((Int) -> Unit)? = null,
@@ -347,7 +349,7 @@ fun PlaybackScreen(
     val heard: IntRange? = if (book != null && index in sentences.indices) {
         val r = book.ranges.getOrNull(index)
         if (r == null) null
-        else if (currentFraction < 0f) r
+        else if (currentFraction < 0f || sentences.mainPhrase(index) != index) r
         else com.brahmadeo.supertonic.tts.utils.SpokenProgress.sentenceAt(sentences[index], currentFraction)
             ?.let { mapSub(book.text, r, sentences[index], it) } ?: r
     } else null
@@ -356,7 +358,7 @@ fun PlaybackScreen(
     val focusOn = BookFont.focus.value && (isServiceActive || isPlaying) && !peeking
     // 2.14: the word being heard (an estimate inside the phrase): the page turns when the voice reaches the
     // next page, also in the middle of a sentence running over the page's end
-    val heardWord: Int? = if (book != null && index in sentences.indices && currentFraction >= 0f) {
+    val heardWord: Int? = if (book != null && index in sentences.indices && sentences.mainPhrase(index) == index && currentFraction >= 0f) {
         book.ranges.getOrNull(index)?.let { r ->
             com.brahmadeo.supertonic.tts.utils.SpokenProgress.wordAt(sentences[index], currentFraction)
                 ?.let { mapSub(book.text, r, sentences[index], it)?.first }
@@ -630,6 +632,7 @@ fun PlaybackScreen(
             onVoicePick = onVoicePick,
             onEngine = onEngine,
             onRoles = onRoles,
+            onFootnotes = onFootnotes,
             onPocketVariant = onPocketVariant,
             onQuote = onQuote?.let { q -> { q(if (speaking || followVoice) index else topVisibleChunk()) } },
             onQuotes = onQuotes,
@@ -1069,7 +1072,7 @@ fun PlaybackScreen(
     } // PageTheme
 }
 
-/** One piece of a paragraph on a page: its lines [first..last], where they start in its layout, how tall. */
+/** One piece of a paragraph on a page: its lines `first..last`, where they start in its layout, how tall. */
 private class PageFrag(val p: Int, val first: Int, val last: Int, val top: Int, val height: Int)
 
 /** A page: its pieces and where it starts in the chapter's text. */
@@ -1508,7 +1511,7 @@ private fun BookParagraph(
                 if (e > s) addStyle(SpanStyle(background = color), s, e)
             }
             // while reading: just the sentence being heard, as in Moon+; paused: the whole phrase
-            val heard = if (fraction < 0f) null else
+            val heard = if (fraction < 0f || sentences.mainPhrase(current) != current) null else
                 com.brahmadeo.supertonic.tts.utils.SpokenProgress.sentenceAt(sentences[current], fraction)
                     ?.let { mapSub(book.text, r, sentences[current], it) }
             if (heard != null) shadeRange(heard.first, heard.last, strong) else shadeRange(r.first, r.last, shade)

@@ -77,6 +77,7 @@ internal fun ReadingSheet(
     onVoicePick: (String) -> Unit,
     onEngine: (String) -> Unit,
     onRoles: (Boolean) -> Unit,
+    onFootnotes: (Boolean) -> Unit,
     onQuote: (() -> Unit)?,
     onQuotes: (() -> Unit)?,
     onToc: (() -> Unit)?,
@@ -147,6 +148,18 @@ internal fun ReadingSheet(
                     onDismiss(); onToggleList()
                 }
             }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+            val notesOn = remember { com.brahmadeo.supertonic.tts.utils.ReadingTools.footnotes(context) }
+            Text(stringResource(AppR.string.footnotes), style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (on in listOf(false, true)) {
+                    FilterChip(selected = notesOn == on, onClick = {
+                        if (on != notesOn) { onDismiss(); onFootnotes(on) }
+                    }, label = { Text(stringResource(if (on) AppR.string.footnotes_read else AppR.string.footnotes_skip)) })
+                }
+            }
+            Text(stringResource(AppR.string.footnotes_hint), style = MaterialTheme.typography.bodySmall)
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
             if (!speaking) LookControls(
