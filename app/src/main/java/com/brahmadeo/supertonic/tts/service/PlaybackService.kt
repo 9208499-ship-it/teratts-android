@@ -236,6 +236,9 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     companion object {
         /** startIndex meaning "continue where this text was left off". */
         const val RESUME_INDEX = -1
+        /** AudioDeviceInfo types of what is worn on the ears (BLE headset: 26, its constant is from Android 12). */
+        private val HEADPHONES = setOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 22 /* USB headset */, 23 /* hearing aid */, 26)
         /** Say a phrase in a voice (the Characters window): extras "text", "voice" (style path), "speed". */
         const val ACTION_PREVIEW = "PREVIEW_VOICE"
         /** Going back this much when reading is resumed later (a minute, as audiobook players do). */
@@ -406,6 +409,9 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         QueueManager.initialize(this)
 
         audioManager = attributionContext.getSystemService(AUDIO_SERVICE) as AudioManager
+        androidx.core.content.ContextCompat.registerReceiver(this, noisyReceiver,
+            android.content.IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        audioManager.registerAudioDeviceCallback(headphonesWatch, android.os.Handler(android.os.Looper.getMainLooper()))
         val powerManager = attributionContext.getSystemService(POWER_SERVICE) as android.os.PowerManager
         wakeLock = powerManager.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, SupertonicTextToSpeechService.WAKELOCK_TAG).apply {
             // Idempotent acquire/release. Without this, a rapid sequence of
@@ -2986,6 +2992,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     private fun saveReading() {
         com.brahmadeo.supertonic.tts.utils.ReadingTools.listen(this, 0, true)
         com.brahmadeo.supertonic.tts.utils.PlaceSync.publish(this)
+        com.brahmadeo.supertonic.tts.utils.AutoBackup.maybe(this)
     }
 
     fun pause() {
@@ -3097,6 +3104,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
 
     /** [keepCard]: a long pause — the reading ends, but the player card stays, paused. */
     fun stopServicePlayback(keepCard: Boolean = false): Job {
+        // (3.5: here, before the flags are cleared — stopPlayback below no longer saw that something was read)
+        if (isPlaying || isSynthesizing) saveReading()
         playGen.incrementAndGet()
         roleAheadMark = null      // the role model's background work stops with the reading (1.56)
         starting = false
@@ -3276,6 +3285,36 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 }
                 if (!isPlaying && !isSynthesizing && !preparing && !starting) break
             }
+        }
+    }
+
+    // ---- headphones ----
+    // 3.5: the headphones pulled out (or the Bluetooth ones gone) — the reading pauses instead of going on
+    // aloud from the phone's speaker, and does not go on by itself after a call either.
+    private val noisyReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
+            Log.i(TAG, "headphones gone: pause")
+            previewJob?.cancel()
+            if (isPlaying || starting) pause() else noReadingOn()
+            com.brahmadeo.supertonic.tts.utils.BackgroundMusic.follow(this@PlaybackService, false)
+        }
+    }
+
+    /** Waiting for a call or another app's sound to end: not any more — paused as by hand, the engine let go. */
+    private fun noReadingOn() {
+        if (isPlaying || !resumeOnFocusGain) return
+        Log.i(TAG, "headphones gone while waiting: no reading on by itself")
+        resumeOnFocusGain = false
+        if (isSynthesizing) stopServicePlayback(keepCard = true)
+    }
+
+    /** During a call the system does not say "noisy": the headphones gone then must not end in reading aloud after it. */
+    private val headphonesWatch = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>?) {
+            if (removed?.any { it.isSink && it.type in HEADPHONES } != true) return
+            // (others still on the ears: the reading is heard there)
+            if (audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none { it.type in HEADPHONES }) noReadingOn()
         }
     }
 
@@ -3474,10 +3513,6 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         if (ownFolder()) com.brahmadeo.supertonic.tts.utils.AudioFolder.exists(this, relDir.substringAfterLast('/'), name)
         else com.brahmadeo.supertonic.tts.utils.AudioPublisher.exists(this, relDir, name)
 
-    private fun deleteSaved(relDir: String, name: String) =
-        if (ownFolder()) com.brahmadeo.supertonic.tts.utils.AudioFolder.delete(this, relDir.substringAfterLast('/'), name)
-        else com.brahmadeo.supertonic.tts.utils.AudioPublisher.delete(this, relDir, name)
-
     /** Stops whatever is going on and takes the engine for saving; [body] runs in the background. */
     private fun runExport(body: suspend kotlinx.coroutines.CoroutineScope.() -> Pair<Boolean, String>) {
         serviceScope.launch {
@@ -3606,8 +3641,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 val k = chapters.indexOfFirst { it.index == onlyChapter }
                 if (k < 0) return@runExport false to shownDir
                 val name = fileName(k)
-                deleteSaved(relDir, "$name.m4a")
-                deleteSaved(relDir, "$name.wav")
+                // (saved before: replaced by the new file once it is whole — AudioPublisher, AudioFolder)
                 wakeLock?.acquire(3 * 60 * 60 * 1000L)
                 val shown = exportChapter(chapters[k].text, lang, stylePath, speed, steps, relDir, name, tagsFor(k)) { s, n ->
                     withContext(Dispatchers.Main) { notifyListenerProgress(s, n) }
@@ -3633,8 +3667,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             }
             // the whole book is there: its hidden folder becomes the book's own — players see it complete
             if (all && saved > 0 && ownFolder() &&
-                !com.brahmadeo.supertonic.tts.utils.AudioFolder.finish(this@PlaybackService, relDir.substringAfterLast('/')))
+                !com.brahmadeo.supertonic.tts.utils.AudioFolder.finish(this@PlaybackService, relDir.substringAfterLast('/'))) {
+                // the chapters are whole but still in the hidden folder: not "done" — saving again finishes it
                 Log.w(TAG, "Export: the book's folder could not be renamed")
+                all = false
+            }
             if (resumed && all && saved > 0) job.notifyDone(this@PlaybackService, shownDir)
             (all && saved > 0) to shownDir
         }
@@ -3675,7 +3712,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             } catch (e: Exception) { }
         }
         try {
-            java.io.File(filesDir, "rtf.log").appendText(String.format(java.util.Locale.US,
+            com.brahmadeo.supertonic.tts.utils.SmallLog.append(java.io.File(filesDir, "rtf.log"), String.format(java.util.Locale.US,
                 "%tT  reader RTF %.2f (%.1f s)  screen %s  %s%n", java.util.Date(), rtf, audio, if (screenOn) "on" else "off",
                 SupertonicTTS.phoneState() ?: ""))
         } catch (e: Exception) { }
@@ -3788,6 +3825,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     override fun onDestroy() {
         super.onDestroy()
         if (self?.get() === this) self = null
+        try { unregisterReceiver(noisyReceiver) } catch (_: Exception) { }
+        try { audioManager.unregisterAudioDeviceCallback(headphonesWatch) } catch (_: Exception) { }
         musicHandler.removeCallbacks(musicFollower)
         com.brahmadeo.supertonic.tts.utils.BackgroundMusic.release()
         mediaSession.release()

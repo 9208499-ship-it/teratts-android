@@ -382,7 +382,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
             } catch (e: Exception) { }
         }
         try {
-            java.io.File(filesDir, "rtf.log").appendText(String.format(java.util.Locale.US,
+            com.brahmadeo.supertonic.tts.utils.SmallLog.append(java.io.File(filesDir, "rtf.log"), String.format(java.util.Locale.US,
                 "%tT  RTF %.2f  speed %.2f  screen %s  cores %s  %s%n", java.util.Date(), rtf, speed, if (screenOn) "on" else "off",
                 if (com.brahmadeo.supertonic.tts.SupertonicTTS.fastCoresOnly) "fast" else "all",
                 com.brahmadeo.supertonic.tts.SupertonicTTS.phoneState() ?: ""))
@@ -495,6 +495,9 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
         // speed measurement for the log: audio produced vs time spent
         var audioBytes = 0L
         val synthStarted = System.nanoTime()
+        // 3.5: audio that reached Android, and whether there was anything to say at all
+        val delivered = java.util.concurrent.atomic.AtomicLong(0)
+        var toSay = false
         val streamingListener = object : SupertonicTTS.ProgressListener {
             override fun onProgress(sessionId: Long, current: Int, total: Int) {}
             override fun onAudioChunk(sessionId: Long, data: ByteArray) {
@@ -540,6 +543,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
                         SupertonicTTS.setCancelled(true)
                         break
                     }
+                    delivered.addAndGet(length.toLong())
                     offset += length
                 }
             }
@@ -582,11 +586,19 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
                 // a reading paused in the app holds the engine: it lets it go now
                 SupertonicTTS.requestEngine()
                 // a slow voice (made from a recording) as fast as the others — as in the app's player
-                SupertonicTTS.generateAudio(
+                fun voice() = SupertonicTTS.generateAudio(
                     toSynthesize, requestedLang, stylePath,
                     (effectiveSpeed * com.brahmadeo.supertonic.tts.utils.VoiceTempo.factor(this, stylePath, stylePath)).coerceAtMost(2.5f), 0.0f,
                     steps, VOLUME_BOOST_FACTOR, streamingListener
                 )
+                val speakable = com.brahmadeo.supertonic.tts.utils.SpokenProgress.speakable(normalizedText)
+                if (speakable) toSay = true
+                val before = audioBytes
+                // a phrase with words that gave no sound: once more (as when a book is prepared)
+                if (voice() == null && speakable && audioBytes == before && !SupertonicTTS.isCancelled()) {
+                    android.util.Log.w("TeraTTS", "reader request: a phrase gave no sound, once more")
+                    voice()
+                }
 
                 if (SupertonicTTS.isCancelled()) { success = false; break }
             }
@@ -605,6 +617,14 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
             }
             ttsChannel.close()
             runBlocking { consumerJob.join() }
+        }
+        // 3.5: words, but not a sound (the engine did not load, the voice is missing): it used to answer "done",
+        // and the reader app turned the book's pages in silence
+        if (success && !refused.get() && toSay && delivered.get() == 0L && !SupertonicTTS.isCancelled()) {
+            android.util.Log.e("TeraTTS", "reader request: no sound was made (engine loaded: ${SupertonicTTS.loaded()})")
+            callback.error(android.speech.tts.TextToSpeech.ERROR_SYNTHESIS)
+            callback.done()
+            return
         }
         if (success && !refused.get() && callback.done() == android.speech.tts.TextToSpeech.SUCCESS) return
         if (!success || refused.get()) callback.error()

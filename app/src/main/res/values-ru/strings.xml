@@ -851,7 +851,15 @@
     <string name="look_title">Оформление</string>
     <string name="footnotes">Сноски</string>
     <string name="footnotes_skip">Не читать</string>
-    <string name="footnotes_read">Читать сразу после слова</string>
+    <string name="footnotes_read">Читать сразу после предложения</string>
     <string name="footnotes_hint">В FB2 и EPUB примечание прозвучит после предложения со сноской.</string>
     <string name="footnotes_inline">Эти примечания читаются в основном тексте после предложений со сносками.</string>
+    <string name="auto_copy_title">Автоматическая копия</string>
+    <string name="auto_copy_ask">Раз в день сохранять места в книгах, цитаты, заметки, голоса книг, ударения и словарь в «Загрузки/TeraTTS»? Копия останется, если удалить программу. Хранятся три последние.\n\nЭто обычный файл: в нём есть отрывки из книг и ваши заметки, его могут открыть другие программы с доступом к файлам. На случай потери телефона переносите копию на компьютер или в облако.</string>
+    <string name="auto_copy_yes">Включить</string>
+    <string name="auto_copy_no">Не нужно</string>
+    <string name="auto_copy_off">Выключена</string>
+    <string name="auto_copy_where">Раз в день, в «Загрузки/TeraTTS»</string>
+    <string name="auto_copy_failed">Последняя не записалась, будет новая попытка</string>
+    <string name="auto_copy_last">Последняя: %1$s, «Загрузки/TeraTTS»</string>
 </resources>

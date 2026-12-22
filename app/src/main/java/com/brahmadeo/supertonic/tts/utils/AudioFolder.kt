@@ -90,17 +90,28 @@ object AudioFolder {
         } catch (e: Exception) { false }
     }
 
-    /** Removes [name] of [book] (a chapter saved again replaces it). */
-    fun delete(c: Context, book: String, name: String) {
-        val t = tree(c) ?: return
-        for (d in listOf(book, ".$book")) try {
-            dir(c, t, d, false)?.let { child(c, t, it, name) }?.let { DocumentsContract.deleteDocument(c.contentResolver, it) }
-        } catch (_: Exception) { }
+    private fun delete(c: Context, doc: Uri) = try { DocumentsContract.deleteDocument(c.contentResolver, doc) } catch (e: Exception) { false }
+
+    /** [from] as a new file [name] in [dir]; null — not written whole (nothing is left behind). */
+    private fun put(c: Context, dir: Uri, name: String, size: Long, from: () -> java.io.InputStream?): Uri? {
+        val f = DocumentsContract.createDocument(c.contentResolver, dir, mimeOf(name), name) ?: return null
+        try {
+            val out = c.contentResolver.openOutputStream(f, "w") ?: throw java.io.IOException("no output stream")
+            val n = out.use { o -> (from() ?: throw java.io.IOException("no input stream")).use { it.copyTo(o, 1 shl 16) } }
+            if (size >= 0 && n != size) throw java.io.IOException("$n bytes of $size")
+            return f
+        } catch (e: Exception) {
+            Log.w(TAG, "$name not written: ${e.message}")
+            delete(c, f)
+            return null
+        }
     }
 
     /**
      * [tmp] saved as [name] in the folder of [book]: the hidden one while the whole book is being
      * saved ([hidden]), else the book's own. Returns what to show, or null (the reason in the log).
+     * 3.5: written under a temporary name (a copy cut short is never taken for a chapter); the file saved
+     * before — here, as .wav, in the other folder — goes only when the new one is whole.
      */
     fun publish(c: Context, tmp: File, book: String, name: String, hidden: Boolean): String? {
         val t = tree(c) ?: return null
@@ -108,10 +119,21 @@ object AudioFolder {
             val d = dir(c, t, if (hidden) ".$book" else book, true) ?: throw IllegalStateException("no folder")
             if (hidden && child(c, t, d, NOMEDIA) == null)
                 try { DocumentsContract.createDocument(c.contentResolver, d, "application/octet-stream", NOMEDIA) } catch (_: Exception) { }
-            child(c, t, d, name)?.let { DocumentsContract.deleteDocument(c.contentResolver, it) }
-            val f = DocumentsContract.createDocument(c.contentResolver, d, mimeOf(name), name) ?: throw IllegalStateException("no file")
-            c.contentResolver.openOutputStream(f, "w")?.use { out -> tmp.inputStream().use { it.copyTo(out, 1 shl 16) } }
-                ?: throw IllegalStateException("no output stream")
+            val temp = AudioPublisher.tempName(name)
+            val stale = child(c, t, d, temp)     // left by a copying cut short
+            val f = put(c, d, temp, tmp.length()) { tmp.inputStream() } ?: throw IllegalStateException("no file")
+            if (stale != null && stale != f) delete(c, stale)
+            val variants = AudioPublisher.variants(name)
+            for (n in variants) child(c, t, d, n)?.let { delete(c, it) }
+            // the new one is whole: the same chapter in the book's other folder is out of date
+            if (!hidden) dir(c, t, ".$book", false)?.let { o -> for (n in variants) child(c, t, o, n)?.let { delete(c, it) } }
+            val renamed = try { DocumentsContract.renameDocument(c.contentResolver, f, name) } catch (e: Exception) { null }
+            // a storage that cannot rename: copied once more under its own name (the first copy goes only then)
+            if (renamed == null) {
+                if (child(c, t, d, name) != null || put(c, d, name, tmp.length()) { tmp.inputStream() } == null)
+                    throw IllegalStateException("the new file keeps its temporary name $temp")
+                delete(c, f)
+            }
             shown(c, book, name)
         } catch (e: Throwable) {
             Log.e(TAG, "cannot save $book/$name", e)
@@ -132,17 +154,17 @@ object AudioFolder {
             if (final == null) {
                 DocumentsContract.renameDocument(c.contentResolver, hidden, book) != null
             } else {
+                var left = false
                 for ((u, n) in children(c, t, hidden)) {
                     child(c, t, final, n)?.let { DocumentsContract.deleteDocument(c.contentResolver, it) }
                     val moved = try { DocumentsContract.moveDocument(c.contentResolver, u, hidden, final) != null } catch (e: Exception) { false }
                     if (!moved) {
                         // a storage that cannot move: copied, then removed
-                        val f = DocumentsContract.createDocument(c.contentResolver, final, mimeOf(n), n) ?: continue
-                        c.contentResolver.openInputStream(u)?.use { i -> c.contentResolver.openOutputStream(f, "w")?.use { o -> i.copyTo(o, 1 shl 16) } }
-                        DocumentsContract.deleteDocument(c.contentResolver, u)
+                        // (3.5: only what was copied whole is removed; the hidden folder stays while anything is in it)
+                        if (put(c, final, n, -1L) { c.contentResolver.openInputStream(u) } != null) delete(c, u) else left = true
                     }
                 }
-                DocumentsContract.deleteDocument(c.contentResolver, hidden)
+                !left && DocumentsContract.deleteDocument(c.contentResolver, hidden)
             }
         } catch (e: Exception) {
             Log.e(TAG, "cannot finish $book", e); false

@@ -93,10 +93,13 @@ class EbookLibraryActivity : ComponentActivity() {
         super.onResume()
         resumeTick.intValue++
         val sync = com.brahmadeo.supertonic.tts.utils.PlaceSync
+        val auto = com.brahmadeo.supertonic.tts.utils.AutoBackup
+        // the automatic copy — after the places of the other devices have come
         if (sync.folder(this) != null) uiScope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sync.exchange(this@EbookLibraryActivity) }
             resumeTick.intValue++
-        }
+            auto.maybe(this@EbookLibraryActivity)
+        } else auto.maybe(this)
     }
 
     override fun onDestroy() {
@@ -304,6 +307,23 @@ class EbookLibraryActivity : ComponentActivity() {
             )
         }
 
+        // 3.5: the automatic copy is offered once, when there is something to keep
+        var askCopy by remember(tick) { mutableStateOf(com.brahmadeo.supertonic.tts.utils.AutoBackup.ask(ctx)) }
+        if (askCopy && found.isEmpty() && failed.isEmpty()) {
+            fun answer(on: Boolean) {
+                com.brahmadeo.supertonic.tts.utils.AutoBackup.setOn(ctx, on)
+                askCopy = false
+                if (on) com.brahmadeo.supertonic.tts.utils.AutoBackup.maybe(ctx)
+            }
+            AlertDialog(
+                onDismissRequest = { },
+                title = { Text(getString(R.string.auto_copy_title)) },
+                text = { Text(getString(R.string.auto_copy_ask)) },
+                confirmButton = { TextButton(onClick = { answer(true) }) { Text(getString(R.string.auto_copy_yes)) } },
+                dismissButton = { TextButton(onClick = { answer(false) }) { Text(getString(R.string.auto_copy_no)) } }
+            )
+        }
+
         renaming?.let { book ->
             var name by remember(book.path) { mutableStateOf(EbookManager.displayTitle(ctx, book) ?: "") }
             AlertDialog(
@@ -393,6 +413,33 @@ class EbookLibraryActivity : ComponentActivity() {
                                     backupMenu = false
                                     backupOpen.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*"))
                                 })
+                                // 3.5: by itself, once a day, into Download/TeraTTS
+                                val auto = com.brahmadeo.supertonic.tts.utils.AutoBackup
+                                if (auto.available()) {
+                                    var autoOn by remember { mutableStateOf(auto.on(ctx)) }
+                                    fun toggle() {
+                                        autoOn = !autoOn
+                                        auto.setOn(ctx, autoOn)
+                                        askCopy = false
+                                        if (autoOn) auto.maybe(ctx)
+                                    }
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(getString(R.string.auto_copy_title))
+                                                val at = auto.lastAt(ctx)
+                                                Text(when {
+                                                    !autoOn -> getString(R.string.auto_copy_off)
+                                                    auto.failed(ctx) -> getString(R.string.auto_copy_failed)
+                                                    at == 0L -> getString(R.string.auto_copy_where)
+                                                    else -> getString(R.string.auto_copy_last, java.text.DateFormat.getDateTimeInstance(
+                                                        java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(at)))
+                                                }, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        },
+                                        trailingIcon = { androidx.compose.material3.Checkbox(checked = autoOn, onCheckedChange = { toggle() }) },
+                                        onClick = { toggle() })
+                                }
                             }
                         }
                         // the folder looked through for new books (Download, the card…)

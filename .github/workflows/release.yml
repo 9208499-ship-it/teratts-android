@@ -80,6 +80,9 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
+      - name: Unit tests
+        run: ./gradlew testReleaseUnitTest --stacktrace
+
       - name: Build unsigned release APK
         run: ./gradlew assembleRelease --stacktrace
 

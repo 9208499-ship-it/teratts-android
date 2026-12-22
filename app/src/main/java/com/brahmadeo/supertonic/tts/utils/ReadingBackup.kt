@@ -25,7 +25,7 @@ object ReadingBackup {
     private fun stores(c: Context): List<String> {
         val dir = java.io.File(c.applicationInfo.dataDir, "shared_prefs")
         val names = (dir.list() ?: emptyArray()).filter { it.endsWith(".xml") }.map { it.removeSuffix(".xml") }
-        return FIXED + names.filter { n -> PER_BOOK.any { n == it || n.startsWith("$it@") } }
+        return FIXED + names.filter { n -> PER_BOOK.any { n == it || n.startsWith("$it@") } }.sorted()
     }
 
     private fun known(name: String) = name in FIXED || PER_BOOK.any { name == it || name.startsWith("$it@") }
@@ -38,7 +38,8 @@ object ReadingBackup {
         val prefs = JSONObject()
         for (name in stores(c)) {
             val o = JSONObject()
-            for ((k, v) in c.getSharedPreferences(name, Context.MODE_PRIVATE).all) {
+            // (in one order always: the automatic copy tells by the content whether anything changed)
+            for ((k, v) in c.getSharedPreferences(name, Context.MODE_PRIVATE).all.toSortedMap()) {
                 if (k in SKIP || v == null) continue
                 o.put(k, when (v) {
                     is String -> JSONObject().put("t", "s").put("v", v)
@@ -46,7 +47,7 @@ object ReadingBackup {
                     is Long -> JSONObject().put("t", "l").put("v", v)
                     is Float -> JSONObject().put("t", "f").put("v", v.toDouble())
                     is Boolean -> JSONObject().put("t", "b").put("v", v)
-                    is Set<*> -> JSONObject().put("t", "set").put("v", JSONArray(v.map { it.toString() }))
+                    is Set<*> -> JSONObject().put("t", "set").put("v", JSONArray(v.map { it.toString() }.sorted()))
                     else -> continue
                 })
             }
@@ -57,6 +58,13 @@ object ReadingBackup {
             .put("ic", it.ignoreCase).put("re", it.isRegex))
         return JSONObject().put("format", FORMAT).put("version", 1).put("made", System.currentTimeMillis())
             .put("prefs", prefs).put("quotes", Quotes.toJson(c)).put("lexicon", lex).toString(1)
+    }
+
+    /** Nothing of the reader's in the copy: no places, quotes, voices or rules (a fresh app). */
+    fun isEmpty(copy: JSONObject): Boolean {
+        val prefs = copy.optJSONObject("prefs")
+        return (prefs == null || prefs.keys().asSequence().all { (prefs.optJSONObject(it)?.length() ?: 0) == 0 }) &&
+            (copy.optJSONArray("quotes")?.length() ?: 0) == 0 && (copy.optJSONArray("lexicon")?.length() ?: 0) == 0
     }
 
     fun save(c: Context, uri: Uri): Boolean = try {

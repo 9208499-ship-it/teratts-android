@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated:** December 14, 2026
+**Last updated:** December 22, 2026
 
 Supertonic TTS is an open-source, on-device text-to-speech application. This service is provided by the developer at no cost and is intended for use as is.
 
@@ -11,6 +11,8 @@ This page is used to inform users regarding the policies with the collection, us
 TeraTTS keeps reading positions, saved quotes and notes, listening statistics and up to 30 recent jumps per book in the app's local storage.
 
 Reading position sync is off by default. If you select a shared folder for sync, the app writes a JSON file containing book identifiers, chapter numbers, positions, timestamps and excerpts of up to 80 characters from the text. The file name includes a random identifier for this installation. Anyone with access to that folder may read the files. Use a private folder. Disabling sync stops future exchanges and leaves existing files in the folder.
+
+Automatic copy (Android 10 and later) is off until you turn it on. When on, the app writes a JSON file to Download/TeraTTS at most once a day and keeps the last three. The file contains reading positions with short excerpts, quotes, notes, voice settings of books, stresses and your dictionary as plain text. Other apps with access to files may read it. The files stay when the app is removed.
 
 *   **Offline Processing:** Local speech synthesis uses ONNX Runtime and a native Rust core. Optional export, backup and sync can transfer data off the device when you use them.
 *   **Permissions:** The app requests certain permissions strictly for core functionality:

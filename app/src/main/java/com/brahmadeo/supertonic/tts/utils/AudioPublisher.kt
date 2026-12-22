@@ -48,17 +48,28 @@ object AudioPublisher {
         } catch (e: Exception) { false }
     }
 
-    /** Removes Music/[relDir]/[name] saved before by this app (a chapter saved again replaces it). */
-    fun delete(context: Context, relDir: String, name: String) {
-        try { File(File(musicDir(), relDir), name).delete() } catch (_: Exception) { }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        try {
-            context.contentResolver.delete(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?",
-                arrayOf("${Environment.DIRECTORY_MUSIC}/$relDir/", name)
-            )
-        } catch (_: Exception) { }
+    /** The same chapter saved before: under this name or as the other kind of file (.m4a / .wav). */
+    internal fun variants(name: String): List<String> {
+        val stem = name.substringBeforeLast('.', "")
+        return if (stem.isEmpty() || !(name.endsWith(".m4a") || name.endsWith(".wav"))) listOf(name) else listOf("$stem.m4a", "$stem.wav")
+    }
+
+    /** The name of a file while the one it replaces is still there: "05 - Глава~new.m4a". */
+    internal fun tempName(name: String): String {
+        val dot = name.lastIndexOf('.')
+        return if (dot <= 0) "$name~new" else name.substring(0, dot) + "~new" + name.substring(dot)
+    }
+
+    /** What [publish] of [name] replaces in the phone's Music (the entries, not the names: a new file is never among them). */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private fun saved(context: Context, base: android.net.Uri, relDir: String, name: String): List<android.net.Uri> {
+        val out = ArrayList<android.net.Uri>()
+        for (n in variants(name)) context.contentResolver.query(base, arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?",
+            arrayOf("${Environment.DIRECTORY_MUSIC}/$relDir/", n), null)?.use { q ->
+            while (q.moveToNext()) out.add(android.content.ContentUris.withAppendedId(base, q.getLong(0)))
+        }
+        return out
     }
 
     /** [s] fit for a file or folder name: no slashes, colons, quotes and the like, no control characters, not too long. */
@@ -69,34 +80,56 @@ object AudioPublisher {
     /**
      * Copies [tmp] to Music/[relDir]/[name]; returns the path to show ("Music/Supertonic Audio/x.m4a"),
      * or null if it could not be saved (the reason goes to the log).
+     * 3.5: a chapter saved again replaces the old file only once the new one is whole and in its place —
+     * the old one used to be deleted before the new was made, and a failure left neither.
      */
     fun publish(context: Context, tmp: File, relDir: String, name: String): String? {
         val shown = "${Environment.DIRECTORY_MUSIC}/$relDir/$name"
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = context.contentResolver
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(name))
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/$relDir")
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                val base = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val old = try { saved(context, base, relDir, name) } catch (_: Exception) { emptyList() }
+                /** [tmp] whole in Music under the name [n], or an exception and nothing left behind. */
+                fun put(n: String): android.net.Uri {
+                    val uri = resolver.insert(base, ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, n)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(n))
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/$relDir")
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }) ?: throw IllegalStateException("MediaStore insert returned null")
+                    try {
+                        resolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out, 1 shl 16) } }
+                            ?: throw IllegalStateException("no output stream")
+                        val done = resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                        if (done < 1) throw IllegalStateException("the file was not finished")
+                    } catch (e: Exception) {
+                        try { resolver.delete(uri, null, null) } catch (_: Exception) { }
+                        throw e
+                    }
+                    return uri
                 }
-                val uri = resolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
-                    ?: throw IllegalStateException("MediaStore insert returned null")
-                try {
-                    resolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out, 1 shl 16) } }
-                        ?: throw IllegalStateException("no output stream")
-                    resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-                } catch (e: Exception) {
-                    try { resolver.delete(uri, null, null) } catch (_: Exception) { }
-                    throw e
+                if (old.isEmpty()) put(name) else {
+                    val uri = put(tempName(name))
+                    // the new file is there, whole: the old one goes, the new one takes its name
+                    for (u in old) try { resolver.delete(u, null, null) } catch (e: Exception) { Log.w(TAG, "the old file stays: ${e.message}") }
+                    val renamed = try {
+                        resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name) }, null, null) > 0
+                    } catch (e: Exception) { Log.w(TAG, "not renamed: ${e.message}"); false }
+                    // a phone that will not rename: once more under its own name (the first copy goes only then)
+                    if (!renamed) { put(name); try { resolver.delete(uri, null, null) } catch (_: Exception) { } }
                 }
             } else {
                 val dir = File(musicDir(), relDir)
                 if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("cannot create $dir")
                 val out = File(dir, name)
-                tmp.copyTo(out, overwrite = true)
-                MediaScannerConnection.scanFile(context, arrayOf(out.absolutePath), null, null)
+                val part = File(dir, ".$name.part")
+                try {
+                    tmp.copyTo(part, overwrite = true)
+                    if (!part.renameTo(out)) throw IllegalStateException("cannot rename to $out")
+                } finally { part.delete() }
+                val other = variants(name).filter { it != name }.map { File(dir, it) }.filter { it.exists() && it.delete() }
+                MediaScannerConnection.scanFile(context, (listOf(out) + other).map { it.absolutePath }.toTypedArray(), null, null)
             }
             shown
         } catch (e: Throwable) {

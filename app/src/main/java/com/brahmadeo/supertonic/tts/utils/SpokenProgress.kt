@@ -10,6 +10,10 @@ object SpokenProgress {
     private val WORD = Regex("""[\p{L}\p{N}][\p{L}\p{N}\-‑'’+]*""")
     private const val VOWELS = "аеёиоуыэюяaeiouy"
 
+    /** Is there anything to say in [text] (as the engine gets it): a Russian or Latin letter, a digit? */
+    fun speakable(text: String) = text.any { it in 'а'..'я' || it in 'А'..'Я' || it == 'ё' || it == 'Ё' ||
+        it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }
+
     private fun weightOf(word: String): Float {
         val digits = word.count { it.isDigit() }
         if (digits > 0) return 2.5f * digits                      // "1812" → тысяча восемьсот двенадцать
