@@ -855,7 +855,7 @@
     <string name="footnotes_hint">In FB2 and EPUB books, notes are read after the sentence containing the reference.</string>
     <string name="footnotes_inline">These notes are read at their references in the text.</string>
     <string name="auto_copy_title">Automatic copy</string>
-    <string name="auto_copy_ask">Save places in books, quotes, notes, book voices, stresses and the dictionary to Download/TeraTTS once a day? The copy stays if the app is removed. The last three are kept.\n\nIt is a plain file: it contains excerpts from books and your notes, and other apps with access to files can open it. In case the phone is lost, move a copy to a computer or the cloud.</string>
+    <string name="auto_copy_ask">Save places in books, quotes, notes, book voices, stresses, the dictionary and reading statistics to Download/TeraTTS once a day? The copy stays if the app is removed. The last three are kept.\n\nIt is a plain file: it contains excerpts from books and your notes, and other apps with access to files can open it. In case the phone is lost, move a copy to a computer or the cloud.</string>
     <string name="auto_copy_yes">Turn on</string>
     <string name="auto_copy_no">No, thanks</string>
     <string name="auto_copy_off">Off</string>

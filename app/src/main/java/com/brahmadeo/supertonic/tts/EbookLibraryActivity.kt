@@ -403,7 +403,7 @@ class EbookLibraryActivity : ComponentActivity() {
                                     DropdownMenuItem(text = { Text(page) }, onClick = { backupMenu = false; extra = page })
                                 }
                                 androidx.compose.material3.HorizontalDivider()
-                                Text("Места в книгах, цитаты и заметки, голоса книг, ударения, словарь", style = MaterialTheme.typography.labelMedium,
+                                Text("Места в книгах, цитаты и заметки, голоса книг, ударения, словарь, статистика", style = MaterialTheme.typography.labelMedium,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                                 DropdownMenuItem(text = { Text("Сохранить копию…") }, onClick = {
                                     backupMenu = false

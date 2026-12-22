@@ -8,7 +8,8 @@ import org.json.JSONObject
 /**
  * 2.41 (as calibre keeps the places in books): one file with what the reader made — to move it to another
  * phone or keep it. In it: the places reached in the books, the quotes (bookmarks) with their notes, each
- * book's voice and pace, its characters' voices, the stresses chosen in phrases, the user's own dictionary.
+ * book's voice and pace, its characters' voices, the stresses chosen in phrases, the user's own dictionary,
+ * the listening statistics and what to skip in reading (3.6).
  * Not the books themselves: they are known by their content (book_<hash>), so the same file added on the
  * other phone gets its place back.
  *
@@ -17,8 +18,10 @@ import org.json.JSONObject
  */
 object ReadingBackup {
     private const val FORMAT = "teratts-reading"
+    /** 3.6: the listening statistics and «Что пропускать» — some of the store's entries ([ReadingTools.copied]). */
+    private const val TOOLS = "ReadingTools"
     /** Kept whole (added where the phone has no such entry). */
-    private val FIXED = listOf("TeraBookPositions", "TeraReadingPositions", "BookVoice", "StressHere")
+    private val FIXED = listOf("TeraBookPositions", "TeraReadingPositions", "BookVoice", "StressHere", TOOLS)
     /** The characters' voices, names, paces: one store per book («…@<hash of the book>») and a common one. */
     private val PER_BOOK = listOf("TeraCharacterVoices", "TeraCharacterAliases", "TeraCharacterSpeeds", "TeraCharacterManual")
 
@@ -35,12 +38,14 @@ object ReadingBackup {
     class Result(val places: Int, val quotes: Int, val other: Int, val words: Int)
 
     fun make(c: Context): String {
+        ReadingTools.listen(c, 0, true)      // the last seconds heard are written down first
         val prefs = JSONObject()
         for (name in stores(c)) {
             val o = JSONObject()
             // (in one order always: the automatic copy tells by the content whether anything changed)
             for ((k, v) in c.getSharedPreferences(name, Context.MODE_PRIVATE).all.toSortedMap()) {
                 if (k in SKIP || v == null) continue
+                if (name == TOOLS && ReadingTools.copied(k) == null) continue
                 o.put(k, when (v) {
                     is String -> JSONObject().put("t", "s").put("v", v)
                     is Int -> JSONObject().put("t", "i").put("v", v)
@@ -77,6 +82,7 @@ object ReadingBackup {
         val root = try { JSONObject(text) } catch (e: Exception) { return null }
         if (root.optString("format") != FORMAT) return null
         var places = 0; var other = 0
+        ReadingTools.listen(c, 0, true)      // the seconds still in memory are not added on top of the copy's
         val prefs = root.optJSONObject("prefs") ?: JSONObject()
         for (name in prefs.keys()) {
             if (!known(name)) continue
@@ -88,6 +94,22 @@ object ReadingBackup {
                 if (k in SKIP) continue
                 val item = o.optJSONObject(k) ?: continue
                 val mine = have[k]
+                if (name == TOOLS) {
+                    if (ReadingTools.copied(k) != item.optString("t")) continue
+                    val copy: Any = when (item.optString("t")) {
+                        "l" -> item.optLong("v").takeIf { it in 1..86_400_000L } ?: continue
+                        "set" -> item.optJSONArray("v")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: continue
+                        else -> item.optBoolean("v")
+                    }
+                    when (val v = if (mine == null) copy else ReadingTools.merged(k, mine, copy)) {
+                        is Long -> e.putLong(k, v)
+                        is Set<*> -> e.putStringSet(k, v.map { it.toString() }.toSet())
+                        is Boolean -> e.putBoolean(k, v)
+                        else -> continue
+                    }
+                    other++
+                    continue
+                }
                 if (mine != null) {
                     // a book's place: the later one wins
                     val newer = name == "TeraBookPositions" && (mine as? String)?.let { m ->
@@ -110,6 +132,7 @@ object ReadingBackup {
             }
             e.apply()
         }
+        ReadingTools.load(c)      // «Что пропускать» from the copy works at once
         val quotes = Quotes.merge(c, root.optJSONArray("quotes") ?: JSONArray())
         var words = 0
         root.optJSONArray("lexicon")?.let { a ->

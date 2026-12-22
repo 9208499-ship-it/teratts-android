@@ -152,6 +152,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
      */
     private val playGen = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var starting = false
+    /** 3.6: the reading has ended, but its card stays, paused: preparing the book neither covers nor removes it. */
+    @Volatile private var cardKept = false
     private val textNormalizer = TextNormalizer()
     private var resumeOnFocusGain = false
     
@@ -831,6 +833,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         preparedPlayback = null
         PhraseTimes.remaining.value = null
         starting = true
+        cardKept = false
         liveSpeed = speed
         lastPlay = PlayArgs(text, lang, stylePath, steps)
         nowBook = bookTitleFor(text)
@@ -1460,6 +1463,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             // chapter, no queue (shaking soon after goes on with the next chapter)
                             val keep = sleepStopped(com.brahmadeo.supertonic.tts.utils.BookSession.matches(this@PlaybackService, text))
                             stopPlayback(removeNotification = !keep)
+                            cardKept = keep
                             if (keep) try {
                                 updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
                                 updateNotification(getString(R.string.notif_paused))
@@ -2013,7 +2017,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         // started with startForegroundService: in the foreground within 5 seconds, whatever follows
         // (a reading service is in the foreground already: its card stays as it is)
         if (!busy) {
-            try { ServiceCompat.startForeground(this, NOTIFICATION_ID, prepNotification(getString(R.string.prep_starting), -1),
+            try { ServiceCompat.startForeground(this, NOTIFICATION_ID,
+                    if (cardKept) buildNotification(getString(R.string.notif_paused), true) else prepNotification(getString(R.string.prep_starting), -1),
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
             } catch (e: Exception) {
                 Log.w(TAG, "prepare fg: ${e.message}"); prep.now.value = null; return
@@ -2021,7 +2026,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         }
         if (!prep.conditionsOk(this)) {
             prep.wanted = false; prep.now.value = null
-            if (!busy) stopForeground(STOP_FOREGROUND_REMOVE)
+            if (!busy && !cardKept) stopForeground(STOP_FOREGROUND_REMOVE)
             return
         }
         if ((isPlaying || starting) && !alongside) { prepareAfterReading(); return }
@@ -2075,9 +2080,10 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 com.brahmadeo.supertonic.tts.utils.BookPrep.making = false
                 com.brahmadeo.supertonic.tts.utils.BookPrep.now.value = null
                 SupertonicTTS.onEngineWanted = null
+                com.brahmadeo.supertonic.tts.utils.EngineIdle.schedule(this@PlaybackService)
                 try { if (wakeLock?.isHeld == true && !isServiceActive()) wakeLock?.release() } catch (_: Exception) { }
                 withContext(Dispatchers.Main + kotlinx.coroutines.NonCancellable) {
-                    if (!isServiceActive()) stopForeground(STOP_FOREGROUND_REMOVE)
+                    if (!isServiceActive() && !cardKept) stopForeground(STOP_FOREGROUND_REMOVE)
                 }
             }
         }
@@ -2167,7 +2173,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     private fun showPrepProgress(text: String, percent: Int) {
         com.brahmadeo.supertonic.tts.utils.BookPrep.now.value = text
         // alongside a reading: its card (book, phrase, ⏮ ⏯ ⏭) stays; the progress is in the settings
-        if (isServiceActive()) return
+        if (isServiceActive() || cardKept) return
         try {
             (attributionContext.getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
                 .notify(NOTIFICATION_ID, prepNotification(text, percent))
@@ -2428,7 +2434,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         // started with startForegroundService: in the foreground within 5 seconds, also when only queued
         // (a reading service is in the foreground already: its card stays as it is)
         if (!isServiceActive()) {
-            try { ServiceCompat.startForeground(this, NOTIFICATION_ID, prepNotification(rp.now.value ?: "Озвучка на сервере…", -1),
+            try { ServiceCompat.startForeground(this, NOTIFICATION_ID,
+                    if (cardKept) buildNotification(getString(R.string.notif_paused), true) else prepNotification(rp.now.value ?: "Озвучка на сервере…", -1),
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
             } catch (e: Exception) {
                 Log.w(TAG, "remote fg: ${e.message}")
@@ -2472,7 +2479,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 rp.nowBook.value = null
                 rp.now.value = null
                 withContext(Dispatchers.Main + kotlinx.coroutines.NonCancellable) {
-                    if (!isServiceActive() && !preparing) stopForeground(STOP_FOREGROUND_REMOVE)
+                    if (!isServiceActive() && !preparing && !cardKept) stopForeground(STOP_FOREGROUND_REMOVE)
                 }
             }
         }
@@ -2509,7 +2516,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
 
     private fun remoteShow(text: String, percent: Int) {
         com.brahmadeo.supertonic.tts.utils.RemotePrep.now.value = text
-        if (isServiceActive()) return
+        if (isServiceActive() || cardKept) return
         try {
             (attributionContext.getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
                 .notify(NOTIFICATION_ID, prepNotification(text, percent))
@@ -3089,6 +3096,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             // only in onDestroy().
         }
         resumeOnFocusGain = false
+        cardKept = false
         notifyListenerState(false)
         abandonAudioFocus()
         // (the book being prepared keeps the CPU awake: its chapter would stand still with the screen off)
@@ -3124,6 +3132,9 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             synthesisJob?.cancelAndJoin()
             stopPlayback(removeNotification = !keepCard)
             if (keepCard) {
+                // the models are let go a few minutes later, as after a stop ("play" loads them again)
+                com.brahmadeo.supertonic.tts.utils.EngineIdle.schedule(this@PlaybackService)
+                cardKept = true
                 try {
                     updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
                     updateNotification(getString(R.string.notif_paused))
@@ -3154,13 +3165,16 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
 
     private fun continueWithNextChapter(lang: String, stylePath: String, steps: Int, startAtSeconds: Double? = null, completed: Boolean = false) {
         val gen = playGen.get()
+        val was = lastPlay
         serviceScope.launch {
             val next = try {
                 withContext(Dispatchers.IO) { com.brahmadeo.supertonic.tts.utils.BookSession.nextChapter(this@PlaybackService, completed) }
             } catch (e: Exception) {
                 Log.e(TAG, "Next chapter failed", e); null
             }
-            if (gen != playGen.get()) return@launch      // paused while the chapter was loading
+            // paused while the chapter was loading (3.6: also by another app's sound) and nothing else started
+            val held = gen != playGen.get()
+            if (held && (next == null || lastPlay !== was || starting || isServiceActive())) return@launch
             if (next == null) { stopPlayback(); return@launch }
             // same preparation as for a chapter opened by hand (MainActivity.prepareTextForTts)
             val prepared = if (lang.lowercase().startsWith("ko") || next.endsWith(" .")) next else "$next ."
@@ -3174,6 +3188,12 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             // at the end of chapter 4 the reading jumped to the middle of chapter 5 (tolyos, 4PDA)
             getSharedPreferences(POSITIONS_PREFS, MODE_PRIVATE).edit()
                 .remove(positionKey(prepared)).remove(positionKey(prepared) + "_t").apply()
+            if (held) {
+                // the book has moved on to this chapter: "play" begins it, not the finished one again
+                lastPlay = PlayArgs(prepared, lang, stylePath, steps)
+                currentSentenceIndex = 0
+                return@launch
+            }
             synthesizeAndPlay(prepared, lang, stylePath, liveSpeed, steps, 0, startAtSeconds)
         }
     }
@@ -3320,7 +3340,14 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
 
     override fun onAudioFocusChange(focusChange: Int) {
         when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS -> stopServicePlayback()
+            // 3.6: music or a video in another app: the reading ends, but its card stays, paused — "play" on it
+            // goes on from the phrase that was heard (the card used to vanish, and the book had to be opened again)
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                val reading = isPlaying || isSynthesizing || starting
+                stopServicePlayback(keepCard = reading)
+                // (the book is prepared further meanwhile, as after any end of the reading)
+                if (reading) prepareLater()
+            }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 if (isPlaying) {
                     resumeOnFocusGain = true
@@ -3727,6 +3754,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val activityIntent = Intent(this, com.brahmadeo.supertonic.tts.PlaybackActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("is_resume", true)
+            // 3.6: a tap on a paused card opens the book and waits for "play" (it began reading over the music)
+            putExtra("no_autoplay", !isPlaying)
         }
         val pendingIntent = PendingIntent.getActivity(this, 0, activityIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // the phrase being heard on top, the book under it (as Moon+ Reader shows it); the
