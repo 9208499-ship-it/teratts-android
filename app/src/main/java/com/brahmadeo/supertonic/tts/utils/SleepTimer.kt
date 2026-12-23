@@ -52,6 +52,9 @@ object SleepTimer {
     @Volatile private var lastHeard = 0L        // when the voice was last heard (elapsed ms)
     /** A timer was just set: the reading service marks the place being heard (see [takeMarkRequest]). */
     @Volatile private var markWanted = false
+    /** 3.8: when the timer last stopped the reading (elapsed ms; 0 — not since the app was started). */
+    @Volatile var stoppedMs = 0L
+        private set
     /** Changes whenever the timer changes: the player and the notification refresh. */
     @Volatile var version = 0
         private set
@@ -165,6 +168,7 @@ object SleepTimer {
     /** The timer stopped the reading now: shaking may go on with it for a while. */
     fun stoppedReading(context: Context) {
         ensure(context)
+        stoppedMs = SystemClock.elapsedRealtime()
         remain = -1L
         p(context).edit().remove(KEY_CHAPTER).putLong(KEY_STOPPED, System.currentTimeMillis()).apply()
         persist(context)

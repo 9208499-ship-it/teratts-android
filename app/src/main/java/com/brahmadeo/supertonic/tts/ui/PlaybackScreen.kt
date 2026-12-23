@@ -327,7 +327,9 @@ fun PlaybackScreen(
     // the place being read was lost. A place looked up (search, contents, a bookmark) is left longer.
     var awayTouch by remember { mutableIntStateOf(0) }
     var awayLong by remember { mutableStateOf(false) }
+    var awaySince by remember { mutableLongStateOf(0L) }      // 3.8: when the text was last moved by hand
     LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) awayTouch++ }
+    LaunchedEffect(awayTouch, followVoice) { if (!followVoice) awaySince = android.os.SystemClock.elapsedRealtime() }
     // looking at another chapter: the screen does not follow the voice (it is elsewhere)
     LaunchedEffect(peeking, text) { if (peeking) followVoice = false }
     // the phrase shaded as heard: none in a chapter only looked at
@@ -507,6 +509,9 @@ fun PlaybackScreen(
     // opening of the book comes back to it, as after listening)
     LaunchedEffect(listState, speaking, book, peeking) {
         if (speaking && !peeking) return@LaunchedEffect
+        // 3.8: the sleep timer stopped the voice long after the text was moved by hand: the place is the voice's,
+        // not the page left on the screen in the evening («Возврат к голосу» by the button only)
+        if (!peeking && !followVoice && com.brahmadeo.supertonic.tts.utils.SleepTimer.stoppedMs - awaySince > 5 * 60_000L) followVoice = true
         snapshotFlow { listState.isScrollInProgress }.collect { moving ->
             if (!moving && !followVoice && !(pageMode && book != null)) eyePlace(topVisibleChunk())
         }

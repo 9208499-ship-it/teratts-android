@@ -7,19 +7,17 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Handler
 import android.os.Looper
-import kotlin.math.abs
-import kotlin.math.sqrt
 
 /**
- * 2.00: shaking the phone for the sleep timer — 2–3 sharp movements within a second (a jolt of the bed is
- * one peak and does not count). The accelerometer listens only while it is wanted ([enable]).
+ * 2.00: shaking the phone for the sleep timer — 2–3 movements within a second (a jolt of the bed is
+ * one peak and does not count; see [ShakeMeter]). The accelerometer listens only while it is wanted ([enable]).
  * [onShake] runs on the main thread.
  */
 class ShakeDetector(private val context: Context, private val onShake: () -> Unit) : SensorEventListener {
     private val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val main = Handler(Looper.getMainLooper())
     private var on = false
-    private val peaks = ArrayDeque<Long>()
+    private var meter = ShakeMeter(ShakeMeter.MEDIUM)
     private var lastShake = 0L
 
     fun enable(want: Boolean) {
@@ -27,28 +25,20 @@ class ShakeDetector(private val context: Context, private val onShake: () -> Uni
         val m = sm ?: return
         val s = m.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         on = want
-        peaks.clear()
+        if (want) meter = ShakeMeter(ShakeMeter.level(SleepTimer.shakeSens(context)))
         try {
             if (want) m.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME) else m.unregisterListener(this)
         } catch (_: Exception) { on = false }
     }
 
-    /** m/s² above gravity that counts as a sharp movement: light, medium, strong shaking. */
-    private fun threshold() = when (SleepTimer.shakeSens(context)) { 0 -> 9f; 2 -> 19f; else -> 13f }
-
     override fun onSensorChanged(e: SensorEvent) {
-        val x = e.values[0]; val y = e.values[1]; val z = e.values[2]
-        val a = abs(sqrt(x * x + y * y + z * z) - SensorManager.GRAVITY_EARTH)
-        if (a < threshold()) return
         val t = e.timestamp / 1_000_000L
-        if (peaks.isEmpty() || t - peaks.last() > 120L) peaks.addLast(t)
-        while (peaks.isNotEmpty() && peaks.first() < t - 1_000L) peaks.removeFirst()
-        if (peaks.size >= 3) {
-            peaks.clear()
-            if (t - lastShake > 1_500L) {
-                lastShake = t
-                main.post(onShake)
-            }
+        // (the choice may be changed while listening)
+        meter.threshold = ShakeMeter.level(SleepTimer.shakeSens(context))
+        if (!meter.feed(t, e.values[0], e.values[1], e.values[2])) return
+        if (t - lastShake > 1_500L) {
+            lastShake = t
+            main.post(onShake)
         }
     }
 

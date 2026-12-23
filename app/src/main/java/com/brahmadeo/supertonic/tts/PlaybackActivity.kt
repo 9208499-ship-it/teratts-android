@@ -469,6 +469,15 @@ class PlaybackActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.brahmadeo.supertonic.tts.utils.NoAutofill.apply(this)
         recreated = savedInstanceState != null
+        // 3.8: made anew (the phone closed the app overnight): the Intent still held the chapter the book was
+        // OPENED at. The voice had gone on to later chapters since — and the book went back to that old chapter,
+        // from its start, and the place reached was written over. The text read last is taken instead, at its
+        // place, and waits for "Play".
+        if (recreated && !getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("last_text", "").isNullOrEmpty()) {
+            intent.removeExtra(EXTRA_TEXT)
+            intent.removeExtra("fresh")
+            intent.putExtra("is_resume", true).putExtra("no_autoplay", true)
+        }
         notesMode.value = com.brahmadeo.supertonic.tts.utils.ReadingTools.footnotes(this)
 
         currentText = com.brahmadeo.supertonic.tts.utils.TextHandoff.unwrap(this, intent.getStringExtra(EXTRA_TEXT)) ?: ""
@@ -505,9 +514,9 @@ class PlaybackActivity : ComponentActivity() {
             com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "reader opened to resume" +
                 if (savedInstanceState != null) " (recreated after the app was closed by the system)" else "")
             com.brahmadeo.supertonic.tts.utils.BookSession.adopt(this, currentText)
-            PlaybackService.resumeIndex(this, currentText, sentencesState.value, currentSpeed)?.let {
-                currentIndexState.intValue = it
-            }
+            val at = PlaybackService.resumeIndex(this, currentText, sentencesState.value, currentSpeed)
+            // (3.8: made anew with no place kept for this text: its start, not the phrase number of another book)
+            if (at != null) currentIndexState.intValue = at else if (recreated) currentIndexState.intValue = 0
         }
 
         setContent {
