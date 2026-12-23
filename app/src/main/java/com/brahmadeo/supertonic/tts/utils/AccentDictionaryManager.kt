@@ -228,6 +228,15 @@ object AccentDictionaryManager {
      * («сёстры», «всё») is not in this list and keeps the dictionary's stress.
      */
     @Volatile private var homographs: Set<String> = emptySet()
+
+    /**
+     * 3.10: homographs that homodict.json does not have; the engine knows them (rust homo::ASK_AS). «Послушал
+     * учителя» was read «учителя́»: the dictionary has one of the two readings.
+     */
+    private val MORE_HOMOGRAPHS = listOf("учителя")
+
+    /** 3.10: wrong in the built-in dictionary: «договора́», «об учи́телях». */
+    private val DICT_FIXES = mapOf("договора" to "догово\u0301ра", "учителях" to "учителя\u0301х")
     @Volatile private var homographsAsked = false
 
     private fun loadHomographs(context: Context) {
@@ -237,7 +246,7 @@ object AccentDictionaryManager {
         Thread({
             try {
                 val json = app.assets.open("homosolver/homodict.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val keys = HashSet<String>()
+                val keys = HashSet<String>(MORE_HOMOGRAPHS)
                 for (k in org.json.JSONObject(json).keys()) keys.add(k)
                 homographs = keys
                 Log.i(TAG, "homographs left to the resolver: ${keys.size}")
@@ -440,6 +449,7 @@ object AccentDictionaryManager {
             // UTF-8 bytes; the JSON HashMap is keyed by the lowercased String.
             // (1.78) народный словарь — после личного (тот уже поставил свои «+»), перед встроенным
             val dictHit = (if (ru) CommonDictionary.lookup(lower) else null)
+                ?: (if (ru) DICT_FIXES[lower] else null)
                 ?: (if (bin != null) bin.lookup(lower.toByteArray(Charsets.UTF_8)) else map[lower])
                 // one-syllable words are not in the dictionary — and with them the ё («рев» → «рёв»)
                 ?: (if (lang.isEmpty() || lang.startsWith("ru")) YoMono.lookup(lower) else null)

@@ -24,6 +24,32 @@ fn lower(s: &str) -> String {
     s.chars().flat_map(char::to_lowercase).collect()
 }
 
+/// 3.10: a homograph that neither list had («послушал учителя» was read «учителя́»: the dictionary knows
+/// only one of the two). The networks do not know the word itself (silero 15 wrong of 53 phrases, RUAccent
+/// always the singular), but a word of the same kind in its place they decide right in all 53: they are
+/// asked about [like], the answer goes to the word. Both pairs: the singular's genitive first.
+pub struct AskAs {
+    pub word: &'static str,
+    pub own: [&'static str; 2],
+    pub like: &'static str,
+    pub theirs: [&'static str; 2],
+}
+
+pub const ASK_AS: &[AskAs] = &[AskAs {
+    word: "учителя", own: ["уч+ителя", "учител+я"], like: "директора", theirs: ["дир+ектора", "директор+а"],
+}];
+
+pub fn ask_as(word_lower: &str) -> Option<&'static AskAs> { ASK_AS.iter().find(|a| a.word == word_lower) }
+
+impl AskAs {
+    pub fn own_vec(&self) -> Vec<String> { self.own.iter().map(|s| s.to_string()).collect() }
+    pub fn theirs_vec(&self) -> Vec<String> { self.theirs.iter().map(|s| s.to_string()).collect() }
+    /// The word's variant for the one chosen for [like].
+    fn own_for(&self, theirs: &str) -> Option<String> {
+        self.theirs.iter().position(|t| *t == theirs).map(|i| self.own[i].to_string())
+    }
+}
+
 /// One homograph occurrence.
 #[derive(Debug, Clone)]
 pub struct Candidate {
@@ -70,6 +96,7 @@ impl HomoData {
             v.sort(); // codepoint order == Python sorted()
             homodict.insert(w.clone(), v);
         }
+        for a in ASK_AS { homodict.entry(a.word.to_string()).or_insert_with(|| a.own_vec()); }
 
         // phrases.json keeps the original variant order (serde_json preserve_order)
         let mut phrases = HashMap::new();
@@ -175,7 +202,10 @@ impl HomoData {
             }
             let word_lower = lower(&word);
             let in_dict = self.homodict.contains_key(&word_lower);
-            let in_phr = self.phrases.contains_key(&word_lower);
+            // 3.10: the word the networks and the phrases are asked about (see ASK_AS)
+            let alias = ask_as(&word_lower);
+            let asked = alias.map_or(word_lower.as_str(), |a| a.like);
+            let in_phr = self.phrases.contains_key(asked);
             if !(in_dict || in_phr) {
                 continue;
             }
@@ -186,8 +216,9 @@ impl HomoData {
             let lc: Vec<char> = left.chars().collect();
             let left: String = lc[lc.len().saturating_sub(half)..].iter().collect();
             let right: String = right.chars().take(half).collect();
-            let raw_mark = format!("{left} [HOMO] {word_lower} [/HOMO] {right}").trim().to_string();
-            let phrase_choice = if in_phr { self.match_phrase(&word_lower, &raw_mark) } else { None };
+            let raw_mark = format!("{left} [HOMO] {asked} [/HOMO] {right}").trim().to_string();
+            let phrase_choice = if in_phr { self.match_phrase(asked, &raw_mark) } else { None };
+            let phrase_choice = match alias { Some(a) => phrase_choice.and_then(|v| a.own_for(&v)), None => phrase_choice };
             if phrase_choice.is_none() && !in_dict {
                 continue;
             }
@@ -620,7 +651,7 @@ const GEN_OR_PLURAL_A: &[&str] = &[
     "права", "слова", "дела", "места", "моря", "поля", "леса", "голоса", "города", "берега", "мастера",
     "края", "тела", "сердца", "зеркала", "облака", "острова", "паруса", "колокола", "номера", "вечера",
     "доктора", "профессора", "директора", "адреса", "поезда", "снега", "луга", "бока", "рога", "сорта",
-    "провода", "паспорта", "цвета",
+    "провода", "паспорта", "цвета", "учителя",
 ];
 /// Prepositions that may stand between a plural adjective and its noun: «сказанные в гневе слова».
 const INNER_PREPS: &[&str] = &["в", "во", "на", "по", "с", "со", "от", "за", "до", "из", "у", "при", "для", "без", "к", "ко", "под", "над"];
@@ -776,6 +807,10 @@ mod vse_tests {
         assert_eq!(pick("Он не сказал ни слова.", "слова", &["сл+ова", "слов+а"], neut_rule), Some("сл+ова".into()));
         assert_eq!(pick("Мы жили у моря.", "моря", &["м+оря", "мор+я"], neut_rule), Some("м+оря".into()));
         assert_eq!(pick("Жители города и деревни", "города", &["город+а", "г+орода"], neut_rule), None);
+        let t = ["уч+ителя", "учител+я"];
+        assert_eq!(pick("Дети любили своего учителя.", "учителя", &t, neut_rule), None);
+        assert_eq!(pick("Вместо учителя пришёл директор.", "учителя", &t, neut_rule), Some("уч+ителя".into()));
+        assert_eq!(pick("Старые учителя помнили его.", "учителя", &t, neut_rule), Some("учител+я".into()));
         assert_eq!(pick("Он был дома.", "дома", &["дом+а", "д+ома"], neut_rule), None);
     }
 
@@ -809,5 +844,49 @@ mod vse_tests {
         assert_eq!(pick("люблю горы", "горы", &["г+оры", "гор+ы"], case_rule), None);
         assert_eq!(pick("Красота сестры поражала", "сестры", &["сестр+ы", "с+ёстры"], case_rule), Some("сестр+ы".into()));
         assert_eq!(pick("руки сестры дрожали", "сестры", &["сестр+ы", "с+ёстры"], case_rule), Some("сестр+ы".into()));
+    }
+}
+
+#[cfg(test)]
+mod ask_as_tests {
+    use super::*;
+
+    #[test]
+    fn asked_about_a_word_the_networks_know() {
+        let data = HomoData::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../app/src/main/assets/homosolver"))).unwrap();
+        for a in ASK_AS {
+            // the head's answer is a number in the sorted variants: both pairs in the same order
+            assert_eq!(data.variants(a.word).unwrap(), &a.own_vec());
+            assert_eq!(data.variants(a.like).unwrap(), &a.theirs_vec());
+        }
+        let c = data.find("Он послушал «Учителя».").pop().unwrap();
+        assert_eq!((c.word.as_str(), c.word_lower.as_str()), ("Учителя", "учителя"));
+        assert!(c.raw_mark.contains("[HOMO] директора [/HOMO]"));
+        assert_eq!(HomoData::render(&c.word, "уч+ителя"), "Уч+ителя");
+    }
+
+    /// The real networks: HOMO_DIR=… RUA_DIR=… ORT_DYLIB_PATH=… cargo test --lib teachers -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn teachers() {
+        let dir = |k: &str| std::path::PathBuf::from(std::env::var(k).unwrap());
+        let mut homo = crate::helper::HomoRuntime::load(&dir("HOMO_DIR"), 2).unwrap();
+        let mut rua = crate::ruaccent::RuaRuntime::load(&dir("RUA_DIR"), 2).unwrap();
+        let one = ["Он сегодня впервые послушал «учителя».", "Мальчик боялся учителя.", "Дом учителя стоял на краю деревни.",
+            "Мы встретили старого учителя у школы.", "Голос учителя звучал тихо.", "Он ударил учителя и убежал.",
+            "Ученики любили своего учителя.", "Из учителя получился хороший писатель.", "Позовите учителя!"];
+        let many = ["Учителя собрались в зале.", "Пришли учителя из соседней школы.", "Мои родители – учителя.",
+            "Нужны учителя, а не чиновники.", "Туда поехали врачи и учителя.", "Почему учителя молчат?",
+            "Учителя в этой школе хорошие.", "К вечеру учителя разошлись."];
+        let mut bad = 0;
+        for (texts, want) in [(&one[..], "ч+ителя"), (&many[..], "чител+я")] {
+            for t in texts {
+                let by_rules = homo.resolve_rules(t).unwrap();
+                let a = homo.resolve(t).unwrap();
+                let b = rua.resolve(&by_rules, |_| false).unwrap();
+                if !a.contains(want) || !b.contains(want) { bad += 1; println!("❌ {a} | {b}"); }
+            }
+        }
+        assert_eq!(bad, 0);
     }
 }

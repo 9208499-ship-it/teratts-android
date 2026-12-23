@@ -88,6 +88,8 @@ pub struct RuaCand {
     pub word: String,
     pub context: String,
     pub variants: Vec<String>,
+    /// what the network is asked about, in the order of [variants] (3.10: another word's — homo::ASK_AS)
+    pub asked: Vec<String>,
 }
 
 impl RuaData {
@@ -115,6 +117,7 @@ impl RuaData {
         let added_max = added.keys().map(|k| k.chars().count()).max().unwrap_or(0);
         let mut omo: HashMap<String, Vec<String>> = serde_json::from_value(read("omographs.json")?).context("omographs")?;
         omo.insert("коса".into(), vec!["к+оса".into(), "кос+а".into()]);
+        for a in crate::homo::ASK_AS { omo.entry(a.word.into()).or_insert_with(|| a.own_vec()); }
         Ok(RuaData { omo, vocab, ranks, added, added_max, b2u: bytes_to_unicode(), token_re: Regex::new(r"\w+|[^\w\s]+").unwrap() })
     }
 
@@ -264,6 +267,9 @@ impl RuaData {
         // the model's text: only the characters it was trained on; where each came from
         let mut keep: Vec<(usize, char)> = Vec::new();
         for (b, c) in text.char_indices() {
+            // 3.10: books print «–»; the network knows «—», and without the dash «мои родители – учителя»
+            // became «мои родители учителя»
+            let c = if c == '–' { '—' } else { c };
             if Self::model_char(c) { keep.push((b, c)); }
         }
         let mt: String = keep.iter().map(|&(_, c)| c).collect();
@@ -289,8 +295,11 @@ impl RuaData {
             let from = i.saturating_sub(SIDE);
             let to = (i + SIDE + 1).min(ctx.len());
             let mut marked: Vec<String> = ctx[from..to].to_vec();
-            marked[i - from] = format!(" <w>{lw}</w> ");
-            out.push(RuaCand { start: *s, end: *e, word: t.clone(), context: Self::tidy(&Self::join_for_model(&marked)), variants: vars.clone() });
+            let alias = crate::homo::ask_as(&lw);
+            let asked = alias.map_or_else(|| vars.clone(), |a| a.theirs_vec());
+            let vars = alias.map_or_else(|| vars.clone(), |a| a.own_vec());
+            marked[i - from] = format!(" <w>{}</w> ", alias.map_or(lw.as_str(), |a| a.like));
+            out.push(RuaCand { start: *s, end: *e, word: t.clone(), context: Self::tidy(&Self::join_for_model(&marked)), variants: vars, asked });
         }
         out
     }
@@ -312,7 +321,7 @@ impl RuaRuntime {
 
     /// The variant for each candidate (same order).
     fn decide(&mut self, cands: &[RuaCand]) -> Result<Vec<String>> {
-        let seqs: Vec<Vec<i64>> = cands.iter().flat_map(|c| c.variants.iter().map(|v| self.data.encode_pair(&c.context, v))).collect();
+        let seqs: Vec<Vec<i64>> = cands.iter().flat_map(|c| c.asked.iter().map(|v| self.data.encode_pair(&c.context, v))).collect();
         if seqs.is_empty() { return Ok(Vec::new()) }
         let l = seqs.iter().map(Vec::len).max().unwrap_or(0);
         let mut ids = Array2::<i64>::from_elem((seqs.len(), l), PAD);
