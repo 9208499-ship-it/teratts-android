@@ -21,6 +21,7 @@ class ForeignNamesTest {
         assertEquals("ст+ивом", at("Мы со Стивом друзья.", "Стивом"))
         assertEquals("к+евин", at("Кевин молчал.", "Кевин"))
         assertEquals("+оливера", at("У Оливера есть собака.", "Оливера"))
+        assertEquals("б+ёртона", at("Фильмы Бертона.", "Бертона"))
         // a text in small letters
         assertEquals("см+итом", at("со смитом", "смитом"))
     }
@@ -31,6 +32,8 @@ class ForeignNamesTest {
         assertEquals("т+ому", at("Отдай это Тому, он ждёт.", "Тому"))
         assertEquals("к+ита", at("Она позвала Кита и ушла.", "Кита"))
         assertEquals("б+обом", at("Мы с Бобом уехали.", "Бобом"))
+        assertEquals("т+ому", at("Я позвонил двоим: Тому и Киту.", "Тому"))
+        assertEquals("+аллена", at("Мы видели Аллена вчера.", "Аллена"))
         // the word itself: small letters or the beginning of a sentence, of a quoted phrase, of a line
         assertNull(at("Мы подошли к тому дому.", "тому"))
         assertNull(at("Тому, кто пришёл, дали чаю.", "Тому"))
@@ -40,6 +43,8 @@ class ForeignNamesTest {
         // many of them are not one man
         assertNull(at("Там были Киты и люди.", "Киты"))
         assertNull(at("ТОМУ", "ТОМУ"))
+        assertNull(at("Он сказал: – Кита видно!", "Кита"))
+        assertNull(at("Они шли по стерне.", "стерне"))
     }
 
     @Test fun otherWordsAreLeftAlone() {
