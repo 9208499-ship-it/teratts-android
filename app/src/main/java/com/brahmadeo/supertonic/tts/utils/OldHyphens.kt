@@ -8,7 +8,7 @@ import java.io.File
  * comes out a little different. The audio made beforehand, the lines given to a character, the stresses chosen by
  * the reader and the quotes are found by the chapter's text — so the books that already had any of these when 3.9
  * came keep the text as it was; all others are put right at once. A book kept only for its audio is put right
- * when that audio is gone.
+ * when that audio is gone (once and for good: audio made after that is for the new text).
  */
 object OldHyphens {
     private const val PREFS = "OldHyphens"
@@ -28,23 +28,36 @@ object OldHyphens {
         if (p.getBoolean(DONE, false)) return
         try {
             val books = File(c.filesDir, "ebooks").list()?.filter { it.startsWith("book_") } ?: emptyList()
-            val quoted = if (books.isEmpty()) emptySet() else Quotes.archive(c).map { it.book }.toSet()
             val queued = if (books.isEmpty()) emptySet() else RemotePrep.savedQueue(c).map { File(it.first).name }.toSet()
-            // (a stress «only here» does not say which book it is of: any book begun may be it)
-            val stresses = books.isNotEmpty() && StressHere.has(c)
-            val own = books.filter { b ->
-                b in quoted || SpeakerOverrides.all(c, b).isNotEmpty() || stresses && BookPositions.get(c, b) != null
-            }
+            val own = if (books.isEmpty()) emptyList() else readersOwn(c).let { mine -> books.filter(mine) }
             val audio = books.filter { it !in own && (it in queued || hasAudio(c, it)) }
             p.edit().putStringSet(OWN, own.toSet()).putStringSet(AUDIO, audio.toSet()).putBoolean(DONE, true).commit()
         } catch (e: Exception) { android.util.Log.w("OldHyphens", "mark: ${e.message}") }
     }
 
+    /** Has the reader put something of their own into a book (found by its text)? */
+    private fun readersOwn(c: Context): (String) -> Boolean {
+        val quoted = Quotes.archive(c).map { it.book }.toSet()
+        // (a stress «only here» does not say which book it is of: any book begun may be it)
+        val stresses = StressHere.has(c)
+        return { b -> b in quoted || SpeakerOverrides.all(c, b).isNotEmpty() || stresses && BookPositions.get(c, b) != null }
+    }
+
     /** Does [book] (its file's name) keep its text as it was before 3.9? */
-    fun has(c: Context, book: String): Boolean {
+    @Synchronized fun has(c: Context, book: String): Boolean {
         val p = p(c)
-        if (p.getStringSet(OWN, null)?.contains(book) == true) return true
-        if (p.getStringSet(AUDIO, null)?.contains(book) != true) return false
-        return hasAudio(c, book) || RemotePrep.savedQueue(c).any { File(it.first).name == book }
+        val own = p.getStringSet(OWN, null) ?: emptySet()
+        if (book in own) return true
+        val audio = p.getStringSet(AUDIO, null) ?: emptySet()
+        if (book !in audio) return false
+        if (hasAudio(c, book) || RemotePrep.savedQueue(c).any { File(it.first).name == book }) return true
+        // (the memory with the audio is not there just now: nothing is decided)
+        if (c.getExternalFilesDir(null) == null) return true
+        // the audio is gone: put right from now on — unless the reader's own things came into it meanwhile
+        val keep = readersOwn(c)(book)
+        val e = p.edit().putStringSet(AUDIO, audio - book)
+        if (keep) e.putStringSet(OWN, own + book)
+        e.commit()
+        return keep
     }
 }
