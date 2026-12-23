@@ -109,6 +109,9 @@ impl HomoData {
         self.homodict.get(word_lower)
     }
 
+    /// 3.7: a homograph with «ё» in one of its readings («стекла»: ст+ёкла / стекл+а).
+    pub fn yo_differs(&self, word_lower: &str) -> bool { self.variants(word_lower).map_or(false, |v| has_yo(v)) }
+
     // ---- silero `_clean_text` ---------------------------------------------
 
     pub fn clean_text(text: &str, is_start: bool) -> String {
@@ -325,6 +328,11 @@ impl HomoData {
         out
     }
 }
+
+fn has_yo(variants: &[String]) -> bool { variants.iter().any(|v| v.contains('ё')) }
+
+/// 3.7: two spellings of one reading: «ст+екла» (RUAccent writes no «ё») and «ст+ёкла».
+pub fn same_reading(a: &str, b: &str) -> bool { lower(a).replace('ё', "е") == lower(b).replace('ё', "е") }
 
 fn collapse_ws(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -699,6 +707,32 @@ pub fn vse_rule(text: &str, c: &Candidate, vars: &[String]) -> Option<String> {
     None
 }
 
+
+#[cfg(test)]
+mod yo_tests {
+    use super::*;
+
+    #[test]
+    fn readings_that_differ_in_yo() {
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(has_yo(&v(&["ст+ёкла", "стекл+а"])));
+        assert!(!has_yo(&v(&["з+амок", "зам+ок"])));
+        assert!(same_reading("ст+ёкла", "ст+екла"));
+        assert!(!same_reading("ст+ёкла", "стекл+а"));
+    }
+
+    /// The bundled dictionary itself (app/src/main/assets/homosolver).
+    #[test]
+    fn bundled_words_with_yo_are_left_to_the_built_in_network() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/src/main/assets/homosolver");
+        let d = HomoData::load(&dir).unwrap();
+        for w in ["стекла", "звезды", "слезы", "щеки", "колеса", "пчелы", "гнезда", "козел", "моем"] {
+            assert!(d.yo_differs(w), "{w}");
+        }
+        for w in ["замок", "мука", "атлас", "дом"] { assert!(!d.yo_differs(w), "{w}"); }
+        assert_eq!(HomoData::render("Стекла", "ст+ёкла"), "Ст+ёкла");
+    }
+}
 
 #[cfg(test)]
 mod vse_tests {

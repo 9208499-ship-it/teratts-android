@@ -342,10 +342,15 @@ impl RuaRuntime {
     }
 
     /// Put context-dependent stress on homographs — the same contract as HomoRuntime::resolve.
-    pub fn resolve(&mut self, text: &str) -> Result<String> {
+    ///
+    /// [leave]: words (lowercase) not to decide here. 3.7: those whose readings differ in «ё» («стекла» —
+    /// стёкла or стекла́): omographs.json writes every variant with «е», so «звенели стёкла» was read
+    /// «сте́кла», and RUAccent itself expects «ё» to be put in before it (57 right of 73 phrases with such
+    /// words, the built-in network 67). The built-in one decides them, with «ё» written.
+    pub fn resolve(&mut self, text: &str, leave: impl Fn(&str) -> bool) -> Result<String> {
         // stress already written (a marked word is not "clean" and is not found) and pinned words stay
         let cands: Vec<RuaCand> = self.data.find(text).into_iter()
-            .filter(|c| !crate::tera::is_pinned(&c.word.to_lowercase())).collect();
+            .filter(|c| { let w = c.word.to_lowercase(); !crate::tera::is_pinned(&w) && !leave(&w) }).collect();
         if cands.is_empty() { return Ok(text.to_string()) }
         let chosen = self.decide(&cands)?;
         let mut out = String::with_capacity(text.len() + cands.len());

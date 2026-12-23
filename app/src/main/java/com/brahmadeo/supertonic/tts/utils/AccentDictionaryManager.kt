@@ -428,6 +428,12 @@ object AccentDictionaryManager {
             // already stressed by the user (lexicon, a stress-marked book): keep as is
             if (original.indexOf('+') >= 0 || original.indexOf('\u0301') >= 0 || original.indexOf('\u0300') >= 0) continue
             val lower = original.lowercase()
+            // 3.7: «со Смитом», «у Тома»: foreign names keep their stress in every case
+            val name = if (ru && CommonDictionary.lookup(lower) == null) ForeignNames.lookup(text, matcher.start(), original) else null
+            if (name != null) {
+                matcher.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(applyCasing(original, name)))
+                continue
+            }
             // a homograph: its stress is chosen by the resolver from the sentence
             if ((lang.isEmpty() || lang.startsWith("ru")) && lower in homo) continue
             // Look up in whichever backend is live. The .sacc reader takes

@@ -615,6 +615,9 @@ impl HomoRuntime {
     /// 2.07: the stress variants of a homograph (lowercase word), none if it is not one.
     pub fn variants(&self, word_lower: &str) -> Vec<String> { self.data.variants(word_lower).cloned().unwrap_or_default() }
 
+    /// 3.7: one of the word's readings is written with «ё».
+    pub fn yo_differs(&self, word_lower: &str) -> bool { self.data.yo_differs(word_lower) }
+
     /// 2.07: only what the rules decide (a phrase, the neighbours: "у сестры́" / "мои сёстры"), the
     /// rest left as it is — for RUAccent, which goes after them.
     pub fn resolve_rules(&mut self, text: &str) -> Result<String> { self.resolve_with(text, false) }
@@ -743,7 +746,9 @@ impl TextToSpeech {
             if let Some(h) = self.homo.as_mut() {
                 match h.resolve_rules(&source) { Ok(t) => source = t, Err(e) => log::warn!("homograph rules failed: {e:?}") }
             }
-            match ra.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("RUAccent pass failed: {e:?}") }
+            // (3.7: words whose readings differ in «ё» are not RUAccent's — see RuaRuntime::resolve)
+            let homo = self.homo.as_ref();
+            match ra.resolve(&source, |w| homo.map_or(false, |h| h.yo_differs(w))) { Ok(t) => source = t, Err(e) => log::warn!("RUAccent pass failed: {e:?}") }
             if let Some(h) = self.homo.as_mut() {
                 match h.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("homograph pass failed: {e:?}") }
             }
@@ -758,9 +763,15 @@ impl TextToSpeech {
     pub fn homograph_variants(&mut self, word_lower: &str) -> Vec<String> {
         self.sync_rua();
         let mut out: Vec<String> = Vec::new();
-        let mut add = |v: &String| { if !out.iter().any(|o| o.to_lowercase() == v.to_lowercase()) { out.push(v.clone()) } };
-        if let Some(h) = self.homo.as_ref() { for v in h.variants(word_lower) { add(&v) } }
-        if let Some(r) = self.rua.as_ref() { if let Some(vs) = r.data().variants(word_lower) { for v in vs { add(v) } } }
+        let known = |out: &[String], v: &String| out.iter().any(|o| o.to_lowercase() == v.to_lowercase());
+        if let Some(h) = self.homo.as_ref() { for v in h.variants(word_lower) { if !known(&out, &v) { out.push(v) } } }
+        // (3.7: RUAccent's «ст+екла» is the built-in «ст+ёкла», not a third reading)
+        let built_in = out.clone();
+        if let Some(vs) = self.rua.as_ref().and_then(|r| r.data().variants(word_lower)) {
+            for v in vs {
+                if !known(&out, v) && !built_in.iter().any(|o| crate::homo::same_reading(o, v)) { out.push(v.clone()) }
+            }
+        }
         out
     }
 
