@@ -83,4 +83,27 @@ class WordFixerTest {
         val homo = setOf("самого")
         assertEquals("с самого нашего знакомства", WordFixer.fix("с самого нашего знакомства", { it in dict || it in homo }, true))
     }
+
+    // 3.9: the Silero dictionary has «изза», «мыто» and no words of one syllable: real hyphens were taken out
+    private val silero = setOf("изза", "попрежнему", "прежнему", "мыто", "вовторых", "вторых", "чутьчуть", "чемто",
+        "помоему", "моему", "потому", "тому", "хлестнут", "газожидкостный", "жидкостный", "часто", "командир")
+    private val short = setOf("из", "за", "по", "мы", "то", "во", "чуть", "чем", "час", "газо-жидкостный")
+    private fun fix39(t: String, legacy: Boolean = false) = WordFixer.fix(t, { it in silero }, false, emptySet(), null,
+        emptySet(), mapOf("чемто" to if (legacy) "чём-то" else "чем-то"), short, legacy)
+
+    @Test fun realHyphensOfShortWordsStay() {
+        val t = "Из-за него, по-прежнему, мы-то, во-вторых, чуть-чуть, чем-то, по-моему, газо-жидкостный."
+        assertEquals(t, fix39(t))
+        assertEquals("хлестнут командир", fix39("хлес-тнут коман-дир"))
+        assertEquals("чем-то", fix39("чемто"))
+    }
+
+    @Test fun realHyphensBrokenAtALineEnd() {
+        assertEquals("из-за по-прежнему во-вторых мы-то", fix39("из-\nза по- прежнему во-\nвторых мы- то"))
+        assertEquals("потому часто хлестнут", fix39("по-\nтому час-\nто хлес-\nтнут"))
+    }
+
+    @Test fun beforeThreeNineAsItWas() {
+        assertEquals("Изза попрежнему чём-то", fix39("Из-за по-прежнему чем-то", legacy = true))
+    }
 }
