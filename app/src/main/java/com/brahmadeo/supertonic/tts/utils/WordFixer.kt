@@ -57,6 +57,11 @@ object WordFixer {
     private val PO_JOINED = setOf("тому", "этому", "чему", "сему")
     private val PO_END = Regex("(ому|ему|ски|цки|ьи)$")
 
+    /** Run together with no hyphen (also by the taking apart of a PDF's lines: «из-⏎за» → «изза»); none is a word. */
+    private val GLUED = ("из-за из-под во-первых во-вторых в-третьих в-четвёртых в-пятых по-прежнему по-моему по-твоему " +
+        "по-своему по-нашему по-вашему по-другому по-разному по-настоящему по-русски по-человечески чуть-чуть вот-вот ей-богу")
+        .split(' ').associateBy { it.replace("-", "").replace('ё', 'е') }
+
     /** «из- за», «по-⏎прежнему»: a real hyphened word broken after its hyphen (both parts in small letters, no ё). */
     private fun hyphenedPair(a: String, b: String, known: (String) -> Boolean): Boolean = when {
         a == b -> true
@@ -70,7 +75,7 @@ object WordFixer {
         else -> false
     }
 
-    /** Rule 1. [legacy]: as it was before 3.9 (see [TextKeys]). */
+    /** Rule 1. [legacy]: as it was before 3.9 (see [OldHyphens]). */
     internal fun joinBreaks(text: String, isWord: (String) -> Boolean, keep: Set<String> = emptySet(),
                             fixes: MutableList<Fix>? = null, short: Set<String> = emptySet(), legacy: Boolean = false): String {
         fun known(w: String): Boolean { val l = w.lowercase(); return isWord(l) || isWord(l.replace('ё', 'е')) }
@@ -262,7 +267,7 @@ object WordFixer {
 
     /** A chapter's (or pages') text with the obvious mistakes put right; as it is with no Silero dictionary.
      *  [out] gets what was put right («Сохранить исправленную книгу»). */
-    fun apply(context: Context, text: String, out: MutableList<Fix>? = null): String = try {
+    fun apply(context: Context, text: String, out: MutableList<Fix>? = null, book: String? = null): String = try {
         val d = dictionary(context)
         if (d == null) text else {
             val keep = LexiconManager.load(context).filter { !it.isRegex }.map { it.term.trim().lowercase() }.toHashSet()
@@ -270,12 +275,10 @@ object WordFixer {
             val l = lists(context)
             val homo = homographs(context)
             val word = { w: String -> isWord(d, w) || w in homo }
-            val fixed = fix(text, word, typos(context), keep, fixes, l.ne, l.hyphened, l.short)
-            // 3.9: the chapter's text changed (real hyphens stay): what was kept for the old one is still found
-            if (CYR.containsMatchIn(text) && !TextKeys.has(fixed) && (text.contains("чемто", true) ||
-                    joinBreaks(text, word, keep, null, l.short) != joinBreaks(text, word, keep, null, l.short, legacy = true)))
-                TextKeys.same(context, fixed, fix(text, word, typos(context), keep, null, l.ne,
-                    l.hyphened + ("чемто" to "чём-то"), l.short, legacy = true))
+            // 3.9: a book with much made for its old text keeps it (a copy of the book is always put right)
+            val legacy = out == null && book != null && OldHyphens.has(context, book)
+            val fixed = fix(text, word, typos(context), keep, fixes, l.ne,
+                l.hyphened + if (legacy) mapOf("чемто" to "чём-то") else GLUED, l.short, legacy)
             out?.addAll(fixes)
             // the book's journal: what was put right, once for each text (it is taken out again and again)
             if (fixes.isNotEmpty() && synchronized(logged) { logged.add(text.hashCode()) })

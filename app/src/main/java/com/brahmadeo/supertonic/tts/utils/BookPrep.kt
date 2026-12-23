@@ -263,7 +263,7 @@ object BookPrep {
         return File(base, "prepared/" + Integer.toHexString(File(bookPath).name.hashCode()))
     }
 
-    fun textKey(text: String) = TextKeys.of(text)
+    fun textKey(text: String) = Integer.toHexString(text.hashCode()) + "_" + text.length
 
     /**
      * 2.16: each voice keeps its own files of a chapter (owner: a book voiced on the server in Pocket, then
