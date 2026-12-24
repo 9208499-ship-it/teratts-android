@@ -638,7 +638,9 @@ impl HomoRuntime {
             let by_case = self.data.variants(&c.word_lower).and_then(|vars|
                 crate::homo::case_rule(text, &c, vars).or_else(|| crate::homo::vse_rule(text, &c, vars))
                     .or_else(|| crate::homo::neut_rule(text, &c, vars)));
-            let variant = match c.phrase_choice.clone().or(by_case) {
+            // 3.12: before the phrases, which have the bare «осозна́ет», «пое́шь», «узна́ешь» for any sentence
+            let by_yo = self.data.variants(&c.word_lower).and_then(|vars| crate::homo::yo_rule(text, &c, vars));
+            let variant = match by_yo.or(c.phrase_choice.clone()).or(by_case) {
                 Some(v) => v,
                 None if !net => continue,
                 None => {

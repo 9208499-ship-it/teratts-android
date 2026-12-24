@@ -693,6 +693,182 @@ pub fn neut_rule(text: &str, c: &Candidate, vars: &[String]) -> Option<String> {
     None
 }
 
+// ---- words whose readings differ in «ё», by their neighbours ----
+//
+// 3.12: «а может, весла всё-таки оставить?» was read «весла́». Over 5000 sentences the network errs in one of
+// ten such words, most of it in the few below. What the neighbours make clear is decided here, the rest is
+// left to the network.
+
+/// «вёсла» (many) or «весла́» (of one).
+const NEUTER_YO: &[&str] = &[
+    "весла", "ведра", "колеса", "стекла", "ребра", "гнезда", "зерна", "бревна", "сверла", "седла", "озера",
+    "бедра", "веретена", "ремесла",
+];
+/// «слёзы» (many) or «слезы́» (of one) — not the people («сестры», «жены»), who own things.
+const THINGS_YO: &[&str] = &["слезы", "звезды", "щеки", "десны", "пчелы", "блесны", "метлы"];
+const NUMERALS: &[&str] = &["два", "две", "три", "четыре", "полтора", "полторы"];
+const SOFT_PLURAL: &[&str] = &["последние", "синие", "нижние", "верхние", "средние", "соседние", "древние", "поздние",
+    "ранние", "крайние", "лишние", "задние", "передние", "дальние", "летние", "зимние", "весенние", "осенние", "вечерние"];
+/// With these «узнаешь», «осознает» may be of the time to come («скоро узна́ешь»): the network decides.
+const TO_COME: &[&str] = &[
+    "когда", "скоро", "потом", "однажды", "пока", "если", "может", "наконец", "вдруг", "тогда", "обязательно", "завтра",
+    "сейчас", "тут", "рано", "поздно", "сразу", "точно", "наверняка", "через", "со", "теперь", "как", "откуда", "где",
+    "кто", "никогда", "еще", "всё", "все", "придет", "время", "день", "сам", "сама", "сами", "вскоре", "только",
+];
+
+/// The word as the lists have it: lowercase, without stress, «е» for «ё».
+fn bare_word(w: &str) -> String { lower(w).replace(['+', '\u{301}'], "").replace('ё', "е") }
+
+/// The words after byte [at] up to the end of their part of the sentence, and the sign that ends it.
+fn words_after(text: &str, at: usize) -> (Vec<String>, Option<char>) {
+    let rest = &text[at..];
+    let end = rest.char_indices().find(|&(_, ch)| matches!(ch, '.' | ',' | ';' | ':' | '?' | '!' | '…' | '—' | '–' | '«' | '»' | '"' | '(' | ')' | '\n'));
+    let part = &rest[..end.map_or(rest.len(), |e| e.0)];
+    (part.split(|ch: char| !is_word_char(ch) && ch != '+' && ch != '\u{301}').filter(|w| !w.is_empty() && *w != "-").map(bare_word).collect(),
+        end.map(|e| e.1))
+}
+
+/// A verb whose object or subject «слёзы», «вёсла» would be («блестели», «вытирают», «вытер»), as far as the ending tells.
+fn verb_before(p: &str) -> bool {
+    !["если", "или", "нежели", "почти"].contains(&p) && p.chars().count() >= 4 &&
+        (ends_any(p, &["ли", "лись", "лась", "лось", "лся", "ются", "ятся", "утся", "атся", "нула", "нул", "ают", "яют", "уют", "ите", "йте"])
+        || ["вытер", "вытри", "вызвал", "вызвала", "вызвало", "увидел", "видел", "вижу", "видит", "утер", "утерла", "вытерла",
+            "вытирал", "вытирала", "взял", "взяла", "бросил", "бросила", "поднял", "сложил", "опустил", "купил", "снял", "разбил",
+            "вызывает", "вытирает", "сломал", "протер", "принес", "положил"].contains(&p))
+}
+/// Verbs that take the genitive: «коснулся щеки», «достигли звезды».
+fn genitive_verb(p: &str) -> bool {
+    ["косн", "касал", "касают", "достиг", "боял", "боят", "желал", "лиш", "хват", "держал", "держат", "добрал", "доплы", "дошли"].iter().any(|b| p.starts_with(b))
+}
+fn plural_verb(a: &str) -> bool {
+    a.chars().count() >= 4 && !["если", "нежели"].contains(&a) && ends_any(a, &["ли", "лись", "ют", "ут", "ят", "ются", "ятся", "утся", "атся"])
+}
+
+pub fn yo_rule(text: &str, c: &Candidate, vars: &[String]) -> Option<String> {
+    if vars.len() != 2 || !has_yo(vars) { return None }
+    let word = c.word_lower.as_str();
+    let yo = || vars.iter().find(|v| v.contains('ё')).cloned();
+    let ye = || vars.iter().find(|v| !v.contains('ё')).cloned();
+    if text[c.end..].starts_with(['-', '\u{2011}']) { return None }
+    // no such words as «отме́нен», «потря́сен»
+    if word == "отменен" || word == "потрясен" { return yo() }
+
+    let before: Vec<String> = words_before(text, c.start, 8).iter().map(|w| w.replace('ё', "е")).collect();
+    let b = |i: usize| before.get(i).map(String::as_str).unwrap_or("");
+    let (after, sign) = words_after(text, c.end);
+    let a = |i: usize| after.get(i).map(String::as_str).unwrap_or("");
+    let is = |list: &[&str], x: &str| list.contains(&x);
+    let has = |list: &[&str]| before.iter().chain(after.iter()).any(|w| list.contains(&w.as_str()));
+    let coming = || ["когда", "если", "придет", "пройдет", "наступит", "время", "скоро", "однажды", "потом", "пока", "чтобы",
+        "давай", "давайте", "никогда", "когда-нибудь", "едва", "вряд"].iter().any(|w| text_has(text, w));
+    let question = text[c.end..].find(['.', '!', '?', '…', '\n']).is_some_and(|i| text[c.end + i..].starts_with('?'));
+    // what stands right before the word, spaces aside
+    let left = text[..c.start].trim_end_matches([' ', '\u{a0}']).chars().last();
+    let starts = left.map_or(true, |ch| matches!(ch, '.' | '!' | '?' | '…' | '—' | '–' | ':' | ';' | '«' | '"' | '\n'));
+
+    match word {
+        "черт" => {
+            // «много черт», «без новых черт» — the features
+            if is(GEN_PREPS, b(0)) || is(&["много", "мало", "несколько", "сколько", "ряд", "набор", "сочетание", "нет", "немало", "их",
+                "его", "ее"], b(0)) || ends_any(b(0), &["ых", "их"]) { return None }
+            if is(&["возьми", "побери", "подери", "дери", "знает", "попутал", "дернул", "разберет", "бы", "с", "ногу"], a(0))
+                || (is(&["тебя", "вас", "меня", "их", "нас", "ее", "его"], a(0)) && is(&["возьми", "побери", "подери", "дери", "знает", "дернул", "попутал", "разберет"], a(1)))
+                || (starts && !is(&["лица", "характера"], a(0))) { return yo() }
+            return None
+        }
+        "черта" => {
+            if is(&["у", "для", "от", "кроме", "против", "помяни", "зови", "зовите", "малюй", "поминать", "поминай", "боится", "боюсь",
+                "боишься", "лучше", "хуже", "страшнее", "никакого", "самого", "этого", "того", "старого", "лысого", "какого", "живого"], b(0))
+                || (starts && (a(0) == "нет" || (a(0) == "не" && is(&["существует", "бывает", "бойся", "боюсь", "зови", "видел", "поминай"], a(1))))) || (a(0) == "с" && a(1) == "два") { return yo() }
+            return None
+        }
+        "черту" => {
+            if is(&["к", "ко", "самому", "этому", "тому", "лысому"], b(0)) || (b(0) == "ни" && left_part_has(text, c.start, "богу")) { return yo() }
+            return None
+        }
+        "осознает" | "осознаем" | "осознаешь" | "осознаете" => return if has(TO_COME) || coming() { None } else { yo() },
+        "признает" | "признаем" | "признаешь" | "признаете" => {
+            // «он признаёт, что…», «вы признаёте свою вину?»
+            if has(TO_COME) || coming() { return None }
+            let says = after.is_empty() && sign == Some(',') && bare_word(text[c.end..].trim_start_matches([',', ' ', '\u{a0}'])).starts_with("что");
+            if says || (question && (word == "признаете" || word == "признаешь")) { return yo() }
+            return None
+        }
+        "узнаешь" | "узнаете" => {
+            if !question || has(TO_COME) { return None }
+            // (not «не узнаешь, во сколько отходит поезд»)
+            if (b(0) == "не" && !(after.is_empty() && sign == Some(','))) || (is(&["меня", "нас"], b(0)) && is(&["ты", "вы", "не"], b(1)))
+                || is(&["меня", "нас", "этого", "эту", "этот", "этих", "ту", "того", "тех", "человека", "мужчину", "женщину", "голос",
+                    "почерк", "кого-нибудь", "мой", "своего", "свою", "свой"], a(0)) { return yo() }
+            return None
+        }
+        "поешь" => {
+            if has(&["если", "сначала", "тоже", "хоть", "пока", "сперва", "супа", "каши", "немного", "давай"]) { return None }
+            let sings = |w: &String| ["песн", "романс", "арию", "гимн", "колыбельн", "серенад", "частушк"].iter().any(|x| w.starts_with(x))
+                || ["хоре", "басом", "тенором", "соло", "фальшиво"].contains(&w.as_str());
+            if after.iter().any(sings) || before.iter().any(sings) { return yo() }
+            let you = before.iter().take(3).any(|w| w == "ты");
+            if you && !has(&["когда"]) && (before.iter().any(|w| is(&["как", "где", "почему", "зачем", "что", "чего", "кому", "красиво",
+                "хорошо", "лучше", "плохо", "насколько"], w)) || is(&["лучше", "хуже", "хорошо", "плохо", "красиво", "гораздо", "очень", "прекрасно"], a(0))
+                || (a(0) == "так" && is(&["хорошо", "красиво", "же"], a(1)))) { return yo() }
+            return None
+        }
+        "счета" => {
+            if is(GEN_PREPS, b(0)) || is(NUMERALS, b(0)) || (is(NUMERALS, b(1)) && ends_any(b(0), &["ых", "их"])) || b(0) == "нет" || of_one(b(0))
+                || is(&["номер", "номера", "номеру", "остаток", "оплата", "оплату", "оплаты", "сумма", "сумму", "половину", "владелец", "баланс",
+                    "состояние", "закрытие", "открытие", "закрытия", "открытия", "изменение", "изменении", "изменения", "разницу", "выписка", "выписку", "ради"], b(0)) { return yo() }
+            return if plural_adj(b(0)) { ye() } else { None }
+        }
+        _ => {}
+    }
+
+    let neuter = is(NEUTER_YO, word);
+    let thing = is(THINGS_YO, word);
+    let fem = is(GEN_OR_PLURAL, word);
+    if !neuter && !fem { return None }
+    let denied = has(&["не", "нет", "ни"]);
+    // «две сестры́», «три младшие сестры́», «два больших озера»; «четыре стороны» stay the network's
+    // («часа через два мои сёстры» — the numeral is not theirs)
+    if is(NUMERALS, b(0)) || (is(NUMERALS, b(1)) && !is(&["через", "за", "в", "к", "после", "до"], b(2)) && (plural_adj(b(0)) || is(SOFT_PLURAL, b(0)) || ends_any(b(0), &["ых", "их"]))) { return ye() }
+    if is(SOFT_PLURAL, b(0)) || (word == "щеки" && b(0) == "обе") { return yo() }
+    // «Мэри и Элис — сёстры», «мы не сёстры»
+    if word == "сестры" && ((after.is_empty() && matches!(left, Some('—' | '–')))
+        || (b(0) == "не" && after.is_empty() && !is(&["без", "для", "у", "от", "а", ""], b(1)))) { return yo() }
+    // «у меня слёзы», «у неё дёсны кровоточат»
+    if b(1) == "у" && !neuter && is(&["меня", "тебя", "него", "нее", "них", "нас", "вас"], b(0)) && !denied { return yo() }
+    if neuter {
+        if is(GEN_PREPS, b(0)) || b(0) == "нет" || b(0) == "ни" || of_one(b(0)) || a(0) == "нет"
+            || (b(1) == "не" && is(&["было", "будет", "стало", "осталось", "оказалось"], b(0))) { return ye() }
+        if plural_adj(b(0)) { return yo() }
+    }
+    if starts || (neuter && left == Some(',') && !after.is_empty() && !is(&["и", "или", "да"], a(0))) {
+        if neuter && is(&["и", "или", "да"], a(0)) { return None }
+        // «Звёзды красивые», «а может, вёсла оставить»; not «Сестры не было»
+        return if denied || (starts && !neuter && !thing && !plural_verb(a(0))) { None } else { yo() }
+    }
+    if neuter || thing {
+        if word == "слезы" && is(&["глазах", "щеках", "лице", "голосе"], b(0)) && !denied { return yo() }
+        if !denied && !genitive_verb(b(0)) && verb_before(b(0)) { return yo() }
+        // «в темноте звёзды светят»
+        // (not «на рукоятке весла темнели зарубки»)
+        if thing && !denied && is(PREPS, b(1)) && plural_verb(a(0)) { return yo() }
+    }
+    None
+}
+
+/// «своего», «старого» — but not «его» alone.
+fn of_one(w: &str) -> bool { w.chars().count() >= 4 && ends_any(w, &["ого", "его"]) && !["много", "немного", "всего", "ничего", "него", "чего", "отчего", "итого", "строго", "дорого", "долго"].contains(&w) }
+
+/// The word stands before byte [at] in the same sentence («ни богу свечка, ни чёрту кочерга»).
+fn left_part_has(text: &str, at: usize, word: &str) -> bool {
+    let from = text[..at].rfind(['.', '!', '?', '…', '\n']).map_or(0, |i| i + text[i..].chars().next().unwrap().len_utf8());
+    text_has(&text[from..at], word)
+}
+
+fn text_has(text: &str, word: &str) -> bool {
+    text.split(|ch: char| !is_word_char(ch) && ch != '+' && ch != '\u{301}').any(|w| bare_word(w) == word)
+}
+
 // ---- "все" (everyone) or "всё" (everything), by its neighbours (rules, no network) ----
 //
 // 1.88: «Все на корабль!» was read «всё» (tolyos). The network decides where nothing below is clear.
@@ -867,6 +1043,9 @@ pub fn vse_rule(text: &str, c: &Candidate, vars: &[String]) -> Option<String> {
     let len = n0.chars().count();
     // «все мы», «все они»
     if ["мы", "вы", "они"].contains(&n0) { return Some(vse) }
+    // 3.12: «все озёра», «все слова» (not «всё дела, дела»)
+    let n = n0.replace('ё', "е");
+    if NEUTER_YO.contains(&n.as_str()) || (n != "дела" && GEN_OR_PLURAL_A.contains(&n.as_str())) { return Some(vse) }
     // «все новые», «все члены»: a plural adjective or noun
     if len >= 4 && !VSYO_BEFORE_I.contains(&n0) && ends_any(n0, &["ые", "ие", "ых", "их", "ы", "и"]) &&
         !ends_any(n0, &["ли", "ти", "чи"]) { return Some(vse) }
@@ -912,6 +1091,47 @@ mod yo_tests {
 }
 
 #[cfg(test)]
+mod yo_rule_tests {
+    use super::*;
+
+    /// The reading of the sentence's word marked with «*»: Some(true) — with «ё», None — the network decides.
+    fn says(t: &str) -> Option<bool> {
+        let data = HomoData::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../app/src/main/assets/homosolver"))).unwrap();
+        let at = t.find('*').unwrap();
+        let text = t.replace('*', "");
+        let c = data.find(&text).into_iter().find(|c| c.start == at).unwrap();
+        yo_rule(&text, &c, data.variants(&c.word_lower).unwrap()).map(|v| v.contains('ё'))
+    }
+
+    #[test]
+    fn by_the_neighbours() {
+        for t in ["обзаведётесь современным радаром? Кстати, а может, *весла всё-таки оставить? Вдруг пригодятся",
+            "Гребцы дружно подняли *весла.", "Старые *весла лежали на дне.", "*Весла скрипели.", "В темноте *звезды светят ярче.",
+            "Марафон *отменен.", "Я *потрясен.", "Мне нравится, как ты *поешь.", "Он *осознает опасность.", "Ты меня не *узнаешь?",
+            "Он снял деньги со своего *счета.", "Где ты, *черт возьми, был?", "Все *озера замёрзли.", "У меня *слезы на глазах.",
+            "Мэри и Элис — *сестры.", "Он поцеловал её в обе *щеки."] {
+            assert_eq!(says(t), Some(true), "{t}");
+        }
+        for t in ["Справа от него *весла мерно вздымались.", "У него *ребра торчали под кожей.", "Часа через два мои *сестры вернулись домой."] {
+            assert_ne!(says(t), Some(false), "{t}");
+        }
+        for t in ["У него нет *весла.", "Без *весла не уплыть.", "Он ударил краем сломанного *весла.", "Два *весла лежали рядом.",
+            "У неё две *сестры.", "У него три младшие *сестры.", "Глубина этого *озера неизвестна.", "Надо оплатить новые *счета."] {
+            assert_eq!(says(t), Some(false), "{t}");
+        }
+        for t in ["Скоро ты всё *узнаешь?", "Когда он *осознает это, будет поздно.", "*Поешь немного.", "Ты тоже *поешь, а то устанешь.",
+            "Эта *черта мне нравится.", "Он ни *черта не знает.", "Он коснулся *щеки.", "*Сестры дома не было.", "Обломок *весла торчал из воды.",
+            // (found by the second opinion)
+            "У него *счета в трёх банках.", "Ты *поешь как следует перед дорогой.", "Ты не *узнаешь, во сколько отходит поезд?",
+            "Давайте *признаем, что ошиблись.", "Пройдёт год, и он *осознает свою ошибку.", "*Зерна и муки хватит до весны.",
+            "Слава богу, на карте обозначили и *черту города.", "В мальчике было много *черт его отца.",
+            "*Черта не доходила до края листа.", "Через два дня *счета были оплачены."] {
+            assert_ne!(says(t), Some(true), "{t}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod vse_tests {
     use super::*;
 
@@ -930,6 +1150,7 @@ mod vse_tests {
         assert_eq!(r("Все по местам!"), Some("вс+е".into()));
         assert_eq!(r("Все члены команды были на месте."), Some("вс+е".into()));
         assert_eq!(r("Все ушли домой."), Some("вс+е".into()));
+        assert_eq!(r("Этой зимой все озера замерзли."), Some("вс+е".into()));
         assert_eq!(r("Мы все знали это."), None);
         assert_eq!(r("Все в порядке!"), None);
         assert_eq!(r("Все равно он придёт."), None);
@@ -984,6 +1205,17 @@ mod vse_tests {
             println!("{got} | {by_rules}");
             assert!(got.contains(want), "{got}");
         }
+    }
+
+    /// A file's lines with the stresses chosen (rules and the network): RES_IN=… RES_OUT=… HOMO_DIR=… ORT_DYLIB_PATH=…
+    /// cargo test --release --lib resolve_file -- --ignored
+    #[test]
+    #[ignore]
+    fn resolve_file() {
+        let mut homo = crate::helper::HomoRuntime::load(Path::new(&std::env::var("HOMO_DIR").unwrap()), 2).unwrap();
+        let text = std::fs::read_to_string(std::env::var("RES_IN").unwrap()).unwrap();
+        let out: Vec<String> = text.lines().map(|l| homo.resolve(l).unwrap()).collect();
+        std::fs::write(std::env::var("RES_OUT").unwrap(), out.join("\n")).unwrap();
     }
 
     /// What the rules say of a file's lines: VSE_IN=… VSE_OUT=… cargo test --lib vse_corpus -- --ignored
