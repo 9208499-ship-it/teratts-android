@@ -4,14 +4,16 @@
 //! digits below a thousand (ten thousand in Japanese and Korean) on their own, with the
 //! agreement and the sound changes of the language, and lose their place above that. Hindi is
 //! the exception: its model reads round numbers in English ("500" as "five hundred"), so every
-//! number is spelled out in words there, years included.
+//! number is spelled out in words there, years included. Japanese writes the digits that are
+//! left in kanji at the end of the normalization, after these rules.
 
 use super::{all_digits, split_suffix, suffix};
 use crate::preprocess::Lang;
 
 /// Large numbers with their scale words: "1,234.56" becomes "1 thousand 234 point 56", and in
 /// French "1234,56" becomes "mille 234 virgule 56". Values under a thousand and years stay as
-/// digits, and a leading zero marks a code, not a quantity.
+/// digits, and a leading zero marks a code, not a quantity. Korean spells a decimal out in
+/// words, "65.4" as "육십오 점 사".
 pub(super) fn numbers(word: &str, lang: Lang) -> Option<String> {
     let (body, end) = split_suffix(word);
     if body.len() >= 2 && body.starts_with('0') && all_digits(body) {
@@ -29,6 +31,11 @@ pub(super) fn numbers(word: &str, lang: Lang) -> Option<String> {
     }
     if let Some(range) = range(body, lang) {
         return Some(format!("{range}{end}"));
+    }
+    if lang == Lang::En
+        && let Some(read) = ratio(body).or_else(|| version(body))
+    {
+        return Some(format!("{read}{end}"));
     }
     // Arabic marks a year's calendar with a letter: "2024م" (Gregorian) is read as the year
     // alone, "1445هـ" with the calendar's name.
@@ -51,6 +58,11 @@ pub(super) fn numbers(word: &str, lang: Lang) -> Option<String> {
             _ => {}
         }
     }
+    if lang == Lang::No
+        && let Some(read) = standard(body)
+    {
+        return Some(format!("{read}{end}"));
+    }
     if let Some((words, suffix)) = number_words(word, lang) {
         return Some(format!("{words}{suffix}"));
     }
@@ -64,24 +76,60 @@ pub(super) fn numbers(word: &str, lang: Lang) -> Option<String> {
     }
 }
 
+/// A Norwegian standard's number, "802.11n" or "802.11ac-standarden": the first part digit by
+/// digit, then "punkt" and the rest as written, "åtte null to punkt 11 n". Norwegian writes its
+/// decimals with a comma, so a point between digits with letters after them is a name, which the
+/// model otherwise loses its way in. Not a unit after them: "100.5km" is a decimal written the
+/// English way.
+fn standard(body: &str) -> Option<String> {
+    const UNITS: &[&str] = &[
+        "m", "km", "cm", "mm", "g", "kg", "mg", "l", "ml", "dl", "cl", "s", "ms", "h", "t", "w",
+        "kw", "kb", "mb", "gb", "tb", "hz",
+    ];
+    let (name, tail) = match body.split_once('-') {
+        Some((name, tail)) if tail.starts_with(|c: char| c.is_alphabetic()) => {
+            (name, &body[name.len()..])
+        }
+        Some(_) => return None,
+        None => (body, ""),
+    };
+    let (first, rest) = name.split_once('.')?;
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let (second, letters) = rest.split_at(digits);
+    let fits = first.len() >= 3
+        && all_digits(first)
+        && (1..=2).contains(&second.len())
+        && (1..=2).contains(&letters.len())
+        && letters.bytes().all(|b| b.is_ascii_lowercase())
+        && !UNITS.contains(&letters);
+    fits.then(|| format!("{} punkt {second} {letters}{tail}", spell(first, Lang::No)))
+}
+
 /// The languages whose readings follow the serving stack's, quirks included.
 fn serving(lang: Lang) -> bool {
     matches!(lang, Lang::En | Lang::Fr | Lang::De | Lang::Es | Lang::Pt)
 }
 
 /// Whether `body`, a plain run of seven or more digits, is an identifier, an order or a case
-/// number, read digit by digit. The other languages group a quantity that long ("1 234 567",
-/// "1.234.567"), so an ungrouped one is a code; the languages the serving stack reads keep its
-/// reading as a quantity. Japanese and Korean decide by the counter after the digits, in
-/// [`super::rewrite_word`].
+/// number, read digit by digit. A quantity that long is grouped ("1,234,567", "1 234 567"), so
+/// an ungrouped one is a code; in English a round one, "1000000", is still a quantity. The other
+/// languages the serving stack reads keep its reading as a quantity. Japanese and Korean decide
+/// by the counter after the digits, in [`super::rewrite_word`].
 pub(super) fn is_identifier(body: &str, lang: Lang) -> bool {
-    !serving(lang) && !matches!(lang, Lang::Ja | Lang::Ko) && body.len() >= 7 && all_digits(body)
+    let code = match lang {
+        Lang::En => !body.ends_with("000"),
+        _ => !serving(lang) && !matches!(lang, Lang::Ja | Lang::Ko),
+    };
+    code && body.len() >= 7 && all_digits(body)
 }
 
 fn range(body: &str, lang: Lang) -> Option<String> {
     let (from, to) = body.split_once('-')?;
-    // German ranges start from a single digit too: "8-10 Stunden", "0-2 Jahren".
-    let shortest = if lang == Lang::De { 1 } else { 2 };
+    if let Some(range) = decimal_range(from, to, lang) {
+        return Some(range);
+    }
+    // German and English ranges start from a single digit too: "8-10 Stunden", "3-5 days".
+    let shortest = if matches!(lang, Lang::De | Lang::En) { 1 } else { 2 };
     let small = |s: &str| {
         (shortest..=3).contains(&s.len()) && all_digits(s) && (s.len() == 1 || !s.starts_with('0'))
     };
@@ -102,7 +150,135 @@ fn range(body: &str, lang: Lang) -> Option<String> {
     if !ok {
         return None;
     }
-    let word = match lang {
+    Some(format!("{from} {} {to}", range_word(lang)?))
+}
+
+/// English readings that need the word before: opening hours, "open 9-5" read "open 9 to 5"
+/// though the range runs down, and a unit after a number, "180 hp" read "180 horsepower", "2 m"
+/// "2 meters" and "5,000 mAh" "5 thousand milliamp hours".
+pub(super) fn after(prev: Option<&str>, word: &str) -> Option<String> {
+    let prev = prev?;
+    let (body, end) = split_suffix(word);
+    let hour =
+        |s: &str| s.len() <= 2 && all_digits(s) && (1..=12).contains(&s.parse().unwrap_or(0));
+    let open = ["open", "opens", "hours"].contains(&split_suffix(prev).0.to_lowercase().as_str());
+    if open && let Some((from, to)) = body.split_once('-').filter(|(f, t)| hour(f) && hour(t)) {
+        return Some(format!("{from} to {to}{end}"));
+    }
+    let scale = ["thousand", "million", "billion"].iter().any(|s| prev.ends_with(&format!(" {s}")));
+    if !prev.ends_with(|c: char| c.is_ascii_digit()) && !scale {
+        return None;
+    }
+    let one = prev == "1";
+    let unit = match body {
+        "hp" => "horsepower",
+        "m" if one => "meter",
+        "m" => "meters",
+        "mAh" => "milliamp hours",
+        "kWh" => "kilowatt hours",
+        "ml" | "mL" if one => "milliliter",
+        "ml" | "mL" => "milliliters",
+        "L" if one => "liter",
+        "L" => "liters",
+        _ => return None,
+    };
+    Some(format!("{unit}{end}"))
+}
+
+/// A French decade, "années 60": its tens in words, "années soixante", which the model otherwise
+/// reads as a year, "années mille neuf cent soixante". Only the twenties to the nineties, the
+/// decades written with two digits.
+pub(super) fn french_decade(prev: Option<&str>, word: &str) -> Option<String> {
+    if !prev.is_some_and(|p| p.to_lowercase() == "années") {
+        return None;
+    }
+    let (body, end) = split_suffix(word);
+    let tens = match body {
+        "20" => "vingt",
+        "30" => "trente",
+        "40" => "quarante",
+        "50" => "cinquante",
+        "60" => "soixante",
+        "70" => "soixante-dix",
+        "80" => "quatre-vingt",
+        "90" => "quatre-vingt-dix",
+        _ => return None,
+    };
+    Some(format!("{tens}{end}"))
+}
+
+/// The minutes of a French time written with a spaced "h", "11 h 05" or "11 h 00", when they
+/// start with a zero: the number without it, or `None` for the full hour ("11 h 00" is "11 h"),
+/// with the punctuation after them. A digit run with a leading zero is otherwise a code, read
+/// digit by digit: "11 h zéro cinq".
+pub(super) fn french_minutes<'a>(
+    hour: Option<&str>,
+    h: Option<&str>,
+    word: &'a str,
+) -> Option<(Option<&'a str>, &'a str)> {
+    let hour = hour.filter(|_| h == Some("h"))?;
+    if hour.is_empty() || hour.len() > 2 || !all_digits(hour) || hour.parse::<u8>().ok()? > 24 {
+        return None;
+    }
+    let (body, end) = split_suffix(word);
+    let minute = body.strip_prefix('0').filter(|m| m.len() == 1 && all_digits(m))?;
+    Some(((minute != "0").then_some(minute), end))
+}
+
+/// A ratio, "16:9", "1:25,000": a colon before a single digit or a grouped number, which no time
+/// has, read "16 to 9".
+fn ratio(body: &str) -> Option<String> {
+    let (from, to) = body.split_once(':')?;
+    let grouped = to.contains(',') && number_words(to, Lang::En)?.1.is_empty();
+    let fits = (1..=3).contains(&from.len()) && all_digits(from) && (to.len() == 1 || grouped);
+    fits.then(|| format!("{from} to {}", number_words(to, Lang::En).map_or(to.into(), |r| r.0)))
+}
+
+/// A version with one point after a "v", "v2.4", read "V 2 point 4": the model otherwise runs
+/// the digits together. A part after the point with a leading zero is read digit by digit,
+/// "v10.04" as "V 10 point oh 4".
+fn version(body: &str) -> Option<String> {
+    let rest = body.strip_prefix(['v', 'V'])?;
+    let (major, minor) = rest.split_once('.')?;
+    if !(all_digits(major) && all_digits(minor)) {
+        return None;
+    }
+    let minor = match minor.len() > 1 && minor.starts_with('0') {
+        true => minor.chars().map(|c| if c == '0' { "oh".into() } else { c.to_string() }),
+        false => return Some(format!("V {major} point {minor}")),
+    };
+    Some(format!("V {major} point {}", minor.collect::<Vec<_>>().join(" ")))
+}
+
+/// A range with a decimal at either end, "4,2-3,9 milioni" or "1-2.5 kg", each end read as the
+/// number it is. Such a range can run downwards, "4.2-3.9 million years ago". Three digits after a
+/// comma are a thousand, as Spanish writes it in the Americas: "1,000-2,000 pesos" is no decimal.
+fn decimal_range(from: &str, to: &str, lang: Lang) -> Option<String> {
+    let point = match lang {
+        Lang::En | Lang::Ar | Lang::Hi | Lang::Ja | Lang::Ko => '.',
+        _ => ',',
+    };
+    let number = |s: &str| {
+        let (int, decimals) = s.split_once(point).unwrap_or((s, "0"));
+        (1..=3).contains(&int.len())
+            && all_digits(int)
+            && (int.len() == 1 || !int.starts_with('0'))
+            && decimals.len() <= if point == ',' { 2 } else { 3 }
+            && all_digits(decimals)
+    };
+    if !(from.contains(point) || to.contains(point)) || !number(from) || !number(to) {
+        return None;
+    }
+    // Finnish, which has no word to put between, reads the dash as a pause; a hyphen would be
+    // "miinus".
+    let word = if lang == Lang::Fi { "–" } else { range_word(lang)? };
+    let read = |s: &str| number_words(s, lang).map_or_else(|| s.to_string(), |(words, _)| words);
+    Some(format!("{} {word} {}", read(from), read(to)))
+}
+
+/// The word read between the ends of a range, "20 to 25".
+fn range_word(lang: Lang) -> Option<&'static str> {
+    Some(match lang {
         Lang::En => "to",
         Lang::Fr => "à",
         Lang::De => "bis",
@@ -116,8 +292,7 @@ fn range(body: &str, lang: Lang) -> Option<String> {
         Lang::Pl => "do",
         // Finnish reads a range in two cases or with a pause: nothing to put between.
         _ => return None,
-    };
-    Some(format!("{from} {word} {to}"))
+    })
 }
 
 pub(super) fn spell(s: &str, lang: Lang) -> String {
@@ -190,6 +365,40 @@ pub(super) fn spell(s: &str, lang: Lang) -> String {
         None => c.to_string(),
     });
     spoken.collect::<Vec<_>>().join(" ")
+}
+
+/// A number of a million or more with its thousands spaced, "5 000 000", "12 345 678,5", read as
+/// one number in the languages that space them: a head of one or two digits and two groups of
+/// three digits or more. A head of three digits, or a longer group after them, is a code, which
+/// [`digit_run`] reads.
+pub(super) fn spaced_thousands(words: &[&str], lang: Lang) -> Option<(String, usize)> {
+    if !matches!(lang, Lang::Fi | Lang::Sv | Lang::No | Lang::Pl | Lang::Nl) {
+        return None;
+    }
+    let head = *words.first()?;
+    if !(1..=2).contains(&head.len()) || !all_digits(head) || head.starts_with('0') {
+        return None;
+    }
+    let mut joined = head.to_string();
+    let mut n = 1;
+    for word in &words[1..] {
+        let digits = word.bytes().take_while(u8::is_ascii_digit).count();
+        if digits != 3 {
+            break;
+        }
+        joined.push_str(word);
+        n += 1;
+        if word.len() > 3 {
+            break;
+        }
+    }
+    let groups = n - 1;
+    let more = words.get(n).is_some_and(|w| w.starts_with(|c: char| c.is_ascii_digit()));
+    if groups < 2 || more && !words[n - 1].contains(|c: char| !c.is_ascii_digit()) {
+        return None;
+    }
+    let (spoken, end) = number_words(&joined, lang)?;
+    Some((format!("{spoken}{end}"), n))
 }
 
 pub(super) fn digit_run(words: &[&str], lang: Lang) -> Option<(String, usize)> {
@@ -284,9 +493,15 @@ pub(super) fn number_words(word: &str, lang: Lang) -> Option<(String, &str)> {
     }
     // Japanese and Korean count in myriads, so their first scale word is at ten thousand.
     let small = if matches!(lang, Lang::Ja | Lang::Ko) { 10_000 } else { 1000 };
-    // The Korean model reads a small decimal as written ("4.2%"), better than spelled.
-    if lang == Lang::Ko && value < small && decimal.is_some() && !negative {
-        return None;
+    // Korean decimals are spelled out in Sino-Korean, "65.4" as "육십오 점 사": the models misread
+    // the digits after the point, most of all in a cloned voice.
+    if lang == Lang::Ko
+        && let Some(decimal) = decimal
+    {
+        let fraction: String =
+            decimal.bytes().map(|d| SINO_DIGITS[usize::from(d - b'0')]).collect();
+        let words = format!("{} 점 {fraction}", sino_korean(value));
+        return Some((if negative { format!("{} {words}", minus(lang)) } else { words }, suffix));
     }
     let mut words = if lang == Lang::Hi {
         hindi_words(value)
@@ -352,6 +567,10 @@ fn thousands(value: i64, lang: Lang) -> String {
             parts.push("og".to_string());
         }
         parts.push((value % 1000).to_string());
+    }
+    // Arabic joins every group to the one before with و: "ألف و 100", "مليونين و 500 ألف".
+    if lang == Lang::Ar {
+        return parts.join(" و ");
     }
     parts.join(" ")
 }
@@ -541,6 +760,42 @@ pub(super) fn hindi_words(value: i64) -> String {
     parts.join(" ")
 }
 
+/// The Sino-Korean digits, zero as a quantity's.
+const SINO_DIGITS: [&str; 10] = ["영", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"];
+
+/// `value`, under a trillion, in Sino-Korean words: "육십오", "천이백삼십사", "만 이천삼백사십오",
+/// "일억 이천만". A one is left out before 십, 백, 천 and a first 만, as it is said.
+fn sino_korean(value: i64) -> String {
+    let group = |n: i64| -> String {
+        let mut out = String::new();
+        for (unit, word) in [(1000, "천"), (100, "백"), (10, "십"), (1, "")] {
+            let digit = (n / unit % 10) as usize;
+            if digit > 1 || (digit == 1 && unit == 1) {
+                out.push_str(SINO_DIGITS[digit]);
+            }
+            if digit > 0 {
+                out.push_str(word);
+            }
+        }
+        out
+    };
+    if value == 0 {
+        return SINO_DIGITS[0].to_string();
+    }
+    let mut parts = Vec::new();
+    for (div, word) in [(100_000_000, "억"), (10_000, "만")] {
+        match value / div % 10_000 {
+            0 => {}
+            1 if word == "만" && value < 100_000_000 => parts.push(word.to_string()),
+            n => parts.push(format!("{}{word}", group(n))),
+        }
+    }
+    if value % 10_000 != 0 {
+        parts.push(group(value % 10_000));
+    }
+    parts.join(" ")
+}
+
 /// Groups of ten thousand, as Japanese and Korean count: "123万4567", "1억 2345만 6789". Korean
 /// spaces the groups, as its spelling rules have it.
 fn myriads(value: i64, lang: Lang) -> String {
@@ -599,12 +854,12 @@ mod tests {
         let cases = [
             (Lang::Ar, "123", Some("123")),
             (Lang::Ar, "1985", Some("1985")),
-            (Lang::Ar, "1234", Some("ألف 234")),
+            (Lang::Ar, "1234", Some("ألف و 234")),
             (Lang::Ar, "2000", Some("2000")),
-            (Lang::Ar, "2500", Some("ألفين 500")),
+            (Lang::Ar, "2500", Some("ألفين و 500")),
             (Lang::Ar, "3000", Some("3 آلاف")),
-            (Lang::Ar, "12345", Some("12 ألف 345")),
-            (Lang::Ar, "1,234,567", Some("مليون 234 ألف 567")),
+            (Lang::Ar, "12345", Some("12 ألف و 345")),
+            (Lang::Ar, "1,234,567", Some("مليون و 234 ألف و 567")),
             (Lang::Ar, "2,000,000", Some("مليونين")),
             (Lang::Ar, "3.5", Some("3 فاصلة 5")),
             (Lang::Ar, "-5", Some("سالب 5")),
@@ -684,6 +939,15 @@ mod tests {
             (Lang::Pl, "5000000,5", Some("5 milionów przecinek 5")),
             (Lang::Pl, "2,5", Some("2 przecinek 5")),
             (Lang::Pl, "20-25", Some("20 do 25")),
+            // Decimal ranges, which may run downwards; Finnish reads a pause between.
+            (Lang::It, "4,2-3,9", Some("4 virgola 2 a 3 virgola 9")),
+            (Lang::Sv, "1-2,5", Some("1 till 2 komma 5")),
+            (Lang::Pl, "1,5-2", Some("1 przecinek 5 do 2")),
+            (Lang::Fi, "4,2-3,9", Some("4 pilkku 2 – 3 pilkku 9")),
+            (Lang::Ar, "4.2-3.9", Some("4 فاصلة 2 إلى 3 فاصلة 9")),
+            (Lang::It, "4.2-3.9", None),
+            (Lang::Es, "1,000-2,000", None),
+            (Lang::Es, "1,5-2", Some("1 coma 5 a 2")),
             // Identifiers: a plain run of seven or more digits, digit by digit.
             (
                 Lang::Fi,
@@ -694,13 +958,30 @@ mod tests {
             (Lang::Ar, "48213907", Some("أربعة ثمانية اثنان واحد ثلاثة تسعة صفر سبعة")),
             (Lang::Hi, "1234567", Some("एक दो तीन चार पाँच छह सात")),
             (Lang::It, "123456", Some("123 mila 456")),
-            (Lang::En, "48213907", Some("48 million 213 thousand 907")),
+            (Lang::En, "48213907", Some("four eight two one three nine zero seven")),
             // A year and two digits is a range a few years on only.
+            (Lang::No, "802.11n-standarden", Some("åtte null to punkt 11 n-standarden")),
+            (Lang::No, "802.11ac", Some("åtte null to punkt 11 ac")),
+            (Lang::No, "802.11n.", Some("åtte null to punkt 11 n.")),
+            // A decimal with a unit, a thousand and a plain dotted number are not standards.
+            (Lang::No, "2.4Ghz", None),
+            (Lang::No, "3.5mm", None),
+            (Lang::No, "100.5km", None),
+            (Lang::No, "120.5kg", None),
+            (Lang::No, "737.8m", None),
+            (Lang::No, "802.11", None),
             (Lang::No, "2026-77", None),
             (Lang::No, "2024-27", Some("2024 til 27")),
             (Lang::Ja, "3.10", Some("3 点 1 0")),
-            (Lang::Ko, "2.75", None),
-            (Lang::Ko, "12345.75", Some("1만 2345 점 7 5")),
+            (Lang::Ko, "2.75", Some("이 점 칠오")),
+            (Lang::Ko, "65.4", Some("육십오 점 사")),
+            (Lang::Ko, "4.0", Some("사 점 영")),
+            (Lang::Ko, "0.5", Some("영 점 오")),
+            (Lang::Ko, "-3.5", Some("마이너스 삼 점 오")),
+            (Lang::Ko, "1,234.56", Some("천이백삼십사 점 오육")),
+            (Lang::Ko, "110.05", Some("백십 점 영오")),
+            (Lang::Ko, "12345.75", Some("만 이천삼백사십오 점 칠오")),
+            (Lang::Ko, "100010000.5", Some("일억 일만 점 오")),
             // Not claimed: a time, a word, a value past a trillion.
             (Lang::Fi, "10.30", None),
             (Lang::It, "10.30", None),
@@ -725,6 +1006,30 @@ mod tests {
     }
 
     #[test]
+    fn readings_after_a_word() {
+        let cases = [
+            ("open", "9-5,", Some("9 to 5,")),
+            ("Open", "9-5.", Some("9 to 5.")),
+            ("Score", "3-2.", None),
+            ("open", "13-5", None),
+            ("180", "hp.", Some("horsepower.")),
+            ("2", "m", Some("meters")),
+            ("1", "m.", Some("meter.")),
+            ("1 point 5", "m", Some("meters")),
+            ("Room", "m", None),
+            ("5 thousand", "mAh.", Some("milliamp hours.")),
+            ("9 point 5", "kWh", Some("kilowatt hours")),
+            ("250", "ml", Some("milliliters")),
+            ("1", "L.", Some("liter.")),
+            ("1 point 5", "L", Some("liters")),
+            ("Size", "L", None),
+        ];
+        for (prev, word, expected) in cases {
+            assert_eq!(after(Some(prev), word).as_deref(), expected, "{prev:?} {word:?}");
+        }
+    }
+
+    #[test]
     fn numbers_are_read_out() {
         let cases = [
             ("0", Some("0")),
@@ -738,7 +1043,7 @@ mod tests {
             ("1000000", Some("1 million")),
             ("2500000", Some("2 million 500 thousand")),
             ("2,500,000,", Some("2 million 500 thousand,")),
-            ("1002003004", Some("1 billion 2 million 3 thousand 4")),
+            ("1,002,003,004", Some("1 billion 2 million 3 thousand 4")),
             ("-4500", Some("minus 4 thousand 500")),
             ("-12.", Some("minus 12.")),
             // Not quantities: a code, a time, a range, a unit, a value past a trillion.
@@ -749,14 +1054,31 @@ mod tests {
             ("20-25", Some("20 to 25")),
             ("10-5", None),
             ("22-22", None),
-            ("3-5", None),
+            ("3-5", Some("3 to 5")),
+            ("1-3,", Some("1 to 3,")),
+            ("8-10", Some("8 to 10")),
+            ("3-2", None),
+            ("16:9.", Some("16 to 9.")),
+            ("1:25,000", Some("1 to 25 thousand")),
+            ("2:1", Some("2 to 1")),
+            ("2:03:45", None),
+            ("v2.4.", Some("V 2 point 4.")),
+            ("v2.4.1", None),
+            ("v10.04", Some("V 10 point oh 4")),
+            ("v1.28", Some("V 1 point 28")),
             ("12:30", None),
             ("10-15", Some("10 to 15")),
             ("1445-1450", Some("1445 to 1450")),
+            ("4.2-3.9", Some("4 point 2 to 3 point 9")),
+            ("1-2.5", Some("1 to 2 point 5")),
+            ("1.2.3-4", None),
             ("2024-25", Some("2024 to 25")),
             ("1999-1998", None),
             ("3.5%", None),
-            ("1234567890123", None),
+            (
+                "1234567890123",
+                Some("one two three four five six seven eight nine zero one two three"),
+            ),
             ("hello", None),
             ("", None),
             ("12,345", Some("12 thousand 345")),

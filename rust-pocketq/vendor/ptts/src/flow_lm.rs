@@ -8,7 +8,7 @@
 pub use crate::conditioners::LUTConditioner;
 use crate::mlp::SimpleMLPAdaLN;
 pub use crate::mlp::TimeRmsNorm;
-use crate::transformer::{DeviceStep, StreamingTransformer, StreamingTransformerState};
+use crate::transformer::{Attention, DeviceStep, StreamingTransformer, StreamingTransformerState};
 use crate::tts_model::TTSConfig;
 use std::collections::HashMap;
 use xn::nn::{Linear, var_builder::Path};
@@ -145,6 +145,16 @@ pub struct FlowLMConfig {
     pub num_kv_heads: Option<usize>,
 }
 
+impl FlowLMConfig {
+    pub(crate) fn attention(&self) -> Result<Attention> {
+        crate::transformer::Kind::FlowLm {
+            attn_dim: self.attn_dim.unwrap_or(self.d_model),
+            num_kv_heads: self.num_kv_heads.unwrap_or(self.num_heads),
+        }
+        .validate(self.d_model, self.num_heads)
+    }
+}
+
 /// The flow net's sampler.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -198,6 +208,18 @@ pub enum StepInput<'a, Q: BackendQ> {
 pub struct FlowLMState<Q: BackendQ> {
     pub transformer_state: StreamingTransformerState<Q::T, Q::B>,
     pub conditions: Option<Tensor<Q::T, Q::B>>,
+    /// Backbone output `[b, dim]` for the first (`StepInput::Bos`) frame, precomputed in the
+    /// text prompt's batched prefill when [`FlowLM::prompt_text_and_bos`] was used.
+    pub(crate) pending_bos_out: Option<Tensor<Q::T, Q::B>>,
+}
+
+impl<Q: BackendQ> FlowLMState<Q> {
+    pub fn new(
+        transformer_state: StreamingTransformerState<Q::T, Q::B>,
+        conditions: Option<Tensor<Q::T, Q::B>>,
+    ) -> Self {
+        Self { transformer_state, conditions, pending_bos_out: None }
+    }
 }
 
 impl<Q: BackendQ> FlowLM<Q> {
@@ -206,6 +228,16 @@ impl<Q: BackendQ> FlowLM<Q> {
         tokenizer: Box<dyn crate::Tokenizer + Send + Sync>,
         config: &TTSConfig,
         conditions: &HashMap<String, String>,
+    ) -> Result<Self> {
+        Self::load_validated(vb, tokenizer, config, conditions, config.flow_lm.attention()?)
+    }
+
+    pub(crate) fn load_validated(
+        vb: &Path<Q::B>,
+        tokenizer: Box<dyn crate::Tokenizer + Send + Sync>,
+        config: &TTSConfig,
+        conditions: &HashMap<String, String>,
+        attention: Attention,
     ) -> Result<Self> {
         let cfg = &config.flow_lm;
         let conditioner = LUTConditioner::load(
@@ -239,19 +271,14 @@ impl<Q: BackendQ> FlowLM<Q> {
         let z_proj =
             cfg.z_dim.map(|z| Linear::load(vb.pp("z_proj"), cfg.d_model, z)).transpose()?;
 
-        let mut transformer = StreamingTransformer::load(
+        let mut transformer = StreamingTransformer::load_validated(
             &vb.pp("transformer"),
-            cfg.d_model,
-            cfg.num_heads,
+            attention,
             cfg.num_layers,
             None,
             cfg.dim_feedforward,
             None,
             cfg.max_period,
-            crate::transformer::Kind::FlowLm {
-                attn_dim: cfg.attn_dim.unwrap_or(cfg.d_model),
-                num_kv_heads: cfg.num_kv_heads.unwrap_or(cfg.num_heads),
-            },
         )?;
         transformer.set_gelu(cfg.gelu.unwrap_or_else(|| config.default_gelu()));
 
@@ -289,7 +316,7 @@ impl<Q: BackendQ> FlowLM<Q> {
 
     pub fn init_state(&self, batch_size: usize, sequence_length: usize) -> Result<FlowLMState<Q>> {
         let transformer_state = self.transformer.init_state(batch_size, sequence_length)?;
-        Ok(FlowLMState { transformer_state, conditions: None })
+        Ok(FlowLMState { transformer_state, conditions: None, pending_bos_out: None })
     }
 
     /// Run the backbone: concat text_embeddings + input, run transformer, strip prefix.
@@ -305,22 +332,43 @@ impl<Q: BackendQ> FlowLM<Q> {
             Some(ns) => input.broadcast_add(ns)?,
             None => input.clone(),
         };
-        let input = Tensor::cat(&[text_embeddings, &input], 1)?;
+        let input = if text_embeddings.dim(1usize)? == 0 {
+            input
+        } else {
+            Tensor::cat(&[text_embeddings, &input], 1)?
+        };
         let out = match step {
             Some(step) => {
                 self.transformer.forward_step(&input, &mut state.transformer_state, step)?
             }
             None => self.transformer.forward(&input, &mut state.transformer_state)?,
         };
-        let out = out.layer_norm(&self.out_norm_weight, &self.out_norm_bias, 1e-5)?;
-        // Remove prefix, keep only last seq_len positions
+        // Remove prefix first so `layer_norm` only normalizes the kept `seq_len` positions.
         let total = out.dim(1usize)?;
         let start = total - seq_len;
-        let out = out.narrow(1, start..total)?.contiguous()?;
+        let out = if start == 0 { out } else { out.narrow(1, start..total)?.contiguous()? };
+        let out = out.layer_norm(&self.out_norm_weight, &self.out_norm_bias, 1e-5)?;
         match &self.z_proj {
             Some(z_proj) => z_proj.forward(&out),
             None => Ok(out),
         }
+    }
+
+    /// Run `text_embeddings` and the first frame's BOS position together in one batched backbone
+    /// pass, stashing the BOS output in `state.pending_bos_out` for the first `StepInput::Bos`
+    /// step. Because attention is causal, the KV entries and BOS output match running the two
+    /// separately while saving a full single-row pass over the transformer weights on frame 0.
+    pub(crate) fn prompt_text_and_bos(
+        &self,
+        text_embeddings: &Tensor<Q::T, Q::B>,
+        state: &mut FlowLMState<Q>,
+    ) -> Result<()> {
+        let b = text_embeddings.dim(0usize)?;
+        let bos = self.step_embedding(StepInput::Bos { batch: b })?;
+        let bos_in = self.input_linear.forward(&bos)?;
+        let t_out = self.backbone(&bos_in, text_embeddings, 1, state, None)?;
+        state.pending_bos_out = Some(t_out.reshape((b, self.dim))?);
+        Ok(())
     }
 
     /// The first step's input, `[batch, 1, ldim]`.
@@ -420,13 +468,25 @@ impl<Q: BackendQ> FlowLM<Q> {
         lsd_decode_steps: usize,
         rng: &mut impl Rng,
     ) -> Result<(Tensor<Q::T, Q::B>, Tensor<Q::T, Q::B>)> {
+        if let StepInput::Bos { batch } = input
+            && text_embeddings.dim(1usize)? == 0
+            && let Some(t_out) = state.pending_bos_out.take()
+            && t_out.dim(0usize)? == batch
+        {
+            return self.sample_from(&t_out, batch, lsd_decode_steps, rng);
+        }
+        state.pending_bos_out = None;
         let sequence = self.step_embedding(input)?;
         let (b, s, _) = sequence.dims3()?;
 
         let input = self.input_linear.forward(&sequence)?;
         let t_out = self.backbone(&input, text_embeddings, s, state, None)?;
         let t_len = t_out.dim(1usize)?;
-        let t_out = t_out.narrow(1, t_len - 1..t_len)?.contiguous()?.reshape((b, self.dim))?;
+        let t_out = if t_len == 1 {
+            t_out.reshape((b, self.dim))?
+        } else {
+            t_out.narrow(1, t_len - 1..t_len)?.contiguous()?.reshape((b, self.dim))?
+        };
 
         self.sample_from(&t_out, b, lsd_decode_steps, rng)
     }
@@ -451,16 +511,36 @@ impl<Q: BackendQ> FlowLM<Q> {
         rng: &mut impl Rng,
         eos_threshold: f32,
     ) -> Result<(Tensor<Q::T, Q::B>, bool)> {
-        let sequence = self.step_embedding(input)?;
-        let (b, s, _) = sequence.dims3()?;
+        let (b, t_out, null_out) = if let StepInput::Bos { batch } = input
+            && text_embeddings.dim(1usize)? == 0
+            && let (Some(t_out), Some(null_out)) =
+                (state.pending_bos_out.take(), null_state.pending_bos_out.take())
+            && t_out.dim(0usize)? == batch
+            && null_out.dim(0usize)? == batch
+        {
+            (batch, t_out, null_out)
+        } else {
+            state.pending_bos_out = None;
+            null_state.pending_bos_out = None;
+            let sequence = self.step_embedding(input)?;
+            let (b, s, _) = sequence.dims3()?;
 
-        let x = self.input_linear.forward(&sequence)?;
-        let t_out = self.backbone(&x, text_embeddings, s, state, None)?;
-        let t_len = t_out.dim(1usize)?;
-        let t_out = t_out.narrow(1, t_len - 1..t_len)?.contiguous()?.reshape((b, self.dim))?;
-        let null_out = self.backbone(&x, text_embeddings, s, null_state, None)?;
-        let null_out =
-            null_out.narrow(1, t_len - 1..t_len)?.contiguous()?.reshape((b, self.dim))?;
+            let x = self.input_linear.forward(&sequence)?;
+            let t_out = self.backbone(&x, text_embeddings, s, state, None)?;
+            let t_len = t_out.dim(1usize)?;
+            let t_out = if t_len == 1 {
+                t_out.reshape((b, self.dim))?
+            } else {
+                t_out.narrow(1, t_len - 1..t_len)?.contiguous()?.reshape((b, self.dim))?
+            };
+            let null_out = self.backbone(&x, text_embeddings, s, null_state, None)?;
+            let null_out = if t_len == 1 {
+                null_out.reshape((b, self.dim))?
+            } else {
+                null_out.narrow(1, t_len - 1..t_len)?.contiguous()?.reshape((b, self.dim))?
+            };
+            (b, t_out, null_out)
+        };
         let t_out = t_out.sub(&null_out)?.scale(Q::T::from_f32(cfg_coef))?.add(&null_out)?;
 
         let (latent, eos_logit) = self.sample_from(&t_out, b, lsd_decode_steps, rng)?;

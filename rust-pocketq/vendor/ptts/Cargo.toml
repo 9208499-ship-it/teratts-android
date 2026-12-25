@@ -12,7 +12,7 @@
 [package]
 edition = "2024"
 name = "ptts"
-version = "0.8.0"
+version = "0.10.2"
 build = false
 autolib = false
 autobins = false
@@ -55,8 +55,8 @@ pkg-fmt = "zip"
 [features]
 accelerate = ["xn/accelerate"]
 audio = [
+    "resample",
     "dep:symphonia",
-    "dep:rubato",
 ]
 cli = [
     "hf",
@@ -80,6 +80,7 @@ metal = [
     "xn/metal",
     "dep:half",
 ]
+resample = ["dep:rubato"]
 vulkan = ["xn/vulkan"]
 webgpu = ["xn/webgpu"]
 
@@ -196,7 +197,7 @@ features = ["env-filter"]
 optional = true
 
 [dependencies.xn]
-version = "0.2.15"
+version = "0.2.16"
 
 [dev-dependencies.anyhow]
 version = "1"

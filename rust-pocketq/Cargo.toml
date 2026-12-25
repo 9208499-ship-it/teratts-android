@@ -10,7 +10,7 @@ edition = "2021"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-ptts = { version = "=0.8.0", features = ["hf"] }
+ptts = { version = "=0.10.2", features = ["hf"] }
 
 [profile.release]
 opt-level = 3

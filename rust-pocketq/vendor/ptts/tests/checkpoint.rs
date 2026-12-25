@@ -147,6 +147,17 @@ fn only_tokenizer_json_is_selected() {
 }
 
 #[test]
+fn validate_the_final_config_before_opening_weights() {
+    let f = Fixture::new();
+    f.write("model.safetensors", b"invalid weights");
+    let mut ck = Checkpoint::open(&f.0).unwrap();
+    ck.config.mimi.frame_rate = 0.0;
+    let err = ck.builder(ptts::preprocess::Normalize::OFF).build().err().unwrap();
+    assert!(matches!(err, Error::InvalidData(_)), "{err}");
+    assert!(err.to_string().contains("frame_rate"), "{err}");
+}
+
+#[test]
 fn malformed_configs_fail_without_a_fallback() {
     let f = Fixture::new();
     f.write("config.json", b"{}");
@@ -249,4 +260,43 @@ fn private_checkpoint_synthesizes_through_the_public_api() {
     assert!(audio.len() > synth.sample_rate() as usize / 4);
     assert!(audio.iter().all(|x| x.is_finite()));
     assert!(audio.iter().any(|x| x.abs() > 0.01));
+}
+
+#[cfg(feature = "hf")]
+#[test]
+#[ignore = "requires PTTS_TEST_MODEL pointing to a q8 checkpoint"]
+fn inline_decode_repeats_a_seeded_generation_bit_for_bit() {
+    let path = std::env::var("PTTS_TEST_MODEL").expect("set PTTS_TEST_MODEL");
+    let ck =
+        Checkpoint::resolve(path, ResolveOptions { quant: Quant::Q80, weights: None }).unwrap();
+    let mut synth = ck
+        .builder(ptts::preprocess::Lang::En)
+        .device(ptts::synth::DeviceKind::Cpu)
+        .inline_decode(true)
+        .build()
+        .unwrap();
+    ck.register_voices(&mut synth);
+    let text = "These days a chicken leg is a rare dish.";
+    let bits = |audio: Vec<f32>| audio.into_iter().map(f32::to_bits).collect::<Vec<_>>();
+    let first = bits(synth.say(text).unwrap());
+    for run in 1..8 {
+        assert!(bits(synth.say(text).unwrap()) == first, "run {run} differs from the first");
+    }
+
+    // The limiter spans chunk boundaries. Its delay must be skipped and flushed only once.
+    use ptts::comp::{AudioModule, Chain, LimiterConfig, ModuleConfig};
+    let text = "One sentence. Another sentence.";
+    let opts = ptts::synth::SpeechOptions::default().max_tokens_per_chunk(1);
+    let mut expected = synth.say_with(text, &opts).unwrap();
+    let modules = [ModuleConfig::Limiter(LimiterConfig {
+        lookahead_ms: 90.0,
+        headroom_db: 1.0,
+        release_ms: 50.0,
+    })];
+    let mut chain = Chain::from_modules(synth.sample_rate(), &modules);
+    expected.resize(expected.len() + chain.latency(), 0.0);
+    chain.process(&mut expected);
+    expected.drain(..chain.latency());
+    let actual = synth.say_with(text, &opts.post_process(modules)).unwrap();
+    assert!(bits(actual) == bits(expected), "streaming changed the limiter output");
 }
