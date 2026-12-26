@@ -767,6 +767,7 @@ class PlaybackActivity : ComponentActivity() {
                                 if (lm.stressOf(this@PlaybackActivity, w) >= 0) null else lm.replacementOf(this@PlaybackActivity, w)
                             }
                         },
+                        meaning = remember(w) { com.brahmadeo.supertonic.tts.utils.DictStore.any(this@PlaybackActivity) },
                         onListen = { stressed ->
                             startService(Intent(this@PlaybackActivity, PlaybackService::class.java)
                                 .setAction(PlaybackService.ACTION_PREVIEW)

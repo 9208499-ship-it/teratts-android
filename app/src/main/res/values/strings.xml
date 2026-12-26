@@ -501,7 +501,7 @@
     <string name="settings_reading">Reading aloud</string>
     <string name="settings_reading_desc">Pauses, punctuation, English words, music, text splitting</string>
     <string name="settings_stress">Stress and dictionary</string>
-    <string name="settings_stress_desc">Stress dictionary, your own pronunciation rules</string>
+    <string name="settings_stress_desc">Offline dictionaries, stress, your own pronunciation rules</string>
     <string name="settings_roles">Reading by roles</string>
     <string name="settings_roles_desc">Narrator and character voices, loudness and pace</string>
     <string name="settings_perf">Performance</string>
@@ -865,4 +865,23 @@
     <string name="auto_copy_where">Once a day, to Download/TeraTTS</string>
     <string name="auto_copy_failed">The last one was not saved, it will be tried again</string>
     <string name="auto_copy_last">Last: %1$s, Download/TeraTTS</string>
+    <string name="dict_title">Offline dictionaries</string>
+    <string name="dict_desc">StarDict (.ifo, .idx and .dict together, or a .zip with them), Lingvo DSL, MDX. Tap a word twice in the book to see what it means; a word form is found too: “went” → “go”.</string>
+    <string name="dict_add">Add a dictionary</string>
+    <string name="dict_adding">Adding… A big dictionary takes a minute or two.</string>
+    <string name="dict_added">Added: %1$s</string>
+    <string name="dict_size">%1$s · %2$,d words · %3$.1f MB</string>
+    <string name="dict_delete">Delete</string>
+    <string name="dict_delete_ask">Delete “%1$s”?</string>
+    <string name="dict_meaning">Meaning</string>
+    <string name="dict_close">Close</string>
+    <string name="dict_look">Look up</string>
+    <string name="dict_none">Nothing found. You can correct the word and look again.</string>
+    <string name="dict_err_parts">A StarDict dictionary has several files: choose .ifo, .idx and .dict (or .dict.dz) together, or a .zip with them.</string>
+    <string name="dict_err_locked">This dictionary is locked with a key and cannot be opened.</string>
+    <string name="dict_err_mdx3">MDX version 3 is not supported yet; versions 1 and 2 are.</string>
+    <string name="dict_err_space">Not enough free space.</string>
+    <string name="dict_err_big">The dictionary is too big for this phone’s memory.</string>
+    <string name="dict_err_unknown">No StarDict, DSL or MDX dictionary was found in the file.</string>
+    <string name="dict_err_broken">The dictionary could not be read: the file may be damaged.</string>
 </resources>

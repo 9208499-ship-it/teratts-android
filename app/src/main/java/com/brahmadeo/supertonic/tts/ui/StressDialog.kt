@@ -57,6 +57,8 @@ fun StressDialog(
     initial: Int,
     /** 1.89: how the dictionary says this word now, if not just a stress («Произносить как» opens with it) */
     said: String? = null,
+    /** 3.16: the user has offline dictionaries: the window opens at the word's meaning, the stress is the second tab */
+    meaning: Boolean = false,
     onListen: (String) -> Unit,
     onSave: (term: String, stressed: String) -> Unit,
     onDismiss: () -> Unit
@@ -100,9 +102,19 @@ fun StressDialog(
     val stressOk = (at != Int.MIN_VALUE && inPhrase(at)) || yo.any { inPhrase(it) }
     val canSave = if (own) say.isNotBlank() else stressOk
     val out = { if (own) say.trim() else result() }
+    var tab by remember(word) { mutableStateOf(meaning) }
+    if (tab) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { WordTabs(true) { tab = it } },
+            text = { WordMeaning(word) },
+            confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(AppR.string.dict_close)) } }
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(AppR.string.stress_title)) },
+        title = { if (meaning) WordTabs(false) { tab = it } else Text(stringResource(AppR.string.stress_title)) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(AppR.string.stress_hint_yo), style = MaterialTheme.typography.bodyMedium,
@@ -194,4 +206,12 @@ fun StressDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(AppR.string.cancel_action)) }
         }
     )
+}
+
+@Composable
+private fun WordTabs(meaning: Boolean, onTab: (Boolean) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = meaning, onClick = { onTab(true) }, label = { Text(stringResource(AppR.string.dict_meaning)) })
+        FilterChip(selected = !meaning, onClick = { onTab(false) }, label = { Text(stringResource(AppR.string.stress_title)) })
+    }
 }

@@ -266,6 +266,7 @@ fun LexiconScreen(
           }
           else -> {
             // "stress": the dictionaries and the user's own rules
+            item { DictsRow() }
             if (accentDictBanner != null) {
                 item {
                     Surface(

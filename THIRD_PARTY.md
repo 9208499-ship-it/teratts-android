@@ -19,3 +19,8 @@
   (tools/vanya/build-espeak-android.sh); его русские данные скачиваются вместе с голосом «Малёк Ванёк».
 - Шрифты PT Serif и PT Sans (ParaType, SIL Open Font License 1.1) — app/src/main/res/font, настройка
   «Встроенный шрифт» в «Аа»; текст лицензии — app/src/main/assets/licenses/PT-OFL.txt.
+
+## Word forms for the offline dictionaries (assets/dict/lemmas.gz)
+
+Made by tools/gen_lemmas.py from the OpenCorpora dictionary (https://opencorpora.org, CC BY-SA 3.0, through pymorphy3, MIT)
+for the words met in the wordfreq list (https://github.com/rspeer/wordfreq, data CC BY-SA 4.0). The table is under CC BY-SA 4.0.

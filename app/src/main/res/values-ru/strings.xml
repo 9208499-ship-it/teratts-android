@@ -501,7 +501,7 @@
     <string name="settings_reading">Чтение вслух</string>
     <string name="settings_reading_desc">Паузы, знаки препинания, английские слова, музыка, разбивка текста</string>
     <string name="settings_stress">Ударения и словарь</string>
-    <string name="settings_stress_desc">Словарь ударений, свои правила произношения</string>
+    <string name="settings_stress_desc">Словари без интернета, ударения, свои правила произношения</string>
     <string name="settings_roles">Чтение по ролям</string>
     <string name="settings_roles_desc">Голоса рассказчика и персонажей, громкость и темп голосов</string>
     <string name="settings_perf">Производительность</string>
@@ -865,4 +865,23 @@
     <string name="auto_copy_where">Раз в день, в «Загрузки/TeraTTS»</string>
     <string name="auto_copy_failed">Последняя не записалась, будет новая попытка</string>
     <string name="auto_copy_last">Последняя: %1$s, «Загрузки/TeraTTS»</string>
+    <string name="dict_title">Словари без интернета</string>
+    <string name="dict_desc">StarDict (.ifo, .idx и .dict вместе или один .zip с ними), Lingvo DSL, MDX. Дважды нажмите на слово в книге, чтобы увидеть его значение. Слово находится и по форме: «шёл» → «идти».</string>
+    <string name="dict_add">Добавить словарь</string>
+    <string name="dict_adding">Добавляется… Большой словарь — минута-две.</string>
+    <string name="dict_added">Добавлен: %1$s</string>
+    <string name="dict_size">%1$s · слов: %2$,d · %3$.1f МБ</string>
+    <string name="dict_delete">Удалить</string>
+    <string name="dict_delete_ask">Удалить «%1$s»?</string>
+    <string name="dict_meaning">Значение</string>
+    <string name="dict_close">Закрыть</string>
+    <string name="dict_look">Найти</string>
+    <string name="dict_none">Ничего не найдено. Можно поправить слово и поискать снова.</string>
+    <string name="dict_err_parts">Словарь StarDict состоит из нескольких файлов: выберите вместе .ifo, .idx и .dict (или .dict.dz) либо один .zip с ними.</string>
+    <string name="dict_err_locked">Словарь закрыт ключом, открыть его нельзя.</string>
+    <string name="dict_err_mdx3">MDX версии 3 пока не поддерживается, подходят версии 1 и 2.</string>
+    <string name="dict_err_space">Не хватает свободного места.</string>
+    <string name="dict_err_big">Словарь слишком велик для памяти этого телефона.</string>
+    <string name="dict_err_unknown">В файле не нашлось словаря StarDict, DSL или MDX.</string>
+    <string name="dict_err_broken">Не удалось прочитать словарь: возможно, файл повреждён.</string>
 </resources>
