@@ -37,8 +37,37 @@ object BookConverter {
      * same file is opened once more ([outdated]).
      */
     private const val CONVERTER_MARK = "teratts-converter"
-    /** 4 keeps FB2 notes when the original book is imported again. */
-    private const val CONVERTER_VERSION = 4
+    /** 4 keeps FB2 notes when the original book is imported again; 5 parts paragraphs pages long (3.15). */
+    private const val CONVERTER_VERSION = 5
+
+    /** A paragraph longer than this (a .txt written in one line) is parted at sentence ends, [PART] letters or so each. */
+    private const val LONG_PARAGRAPH = 6000
+    private const val PART = 1200
+
+    /** 3.15: a text all in one line (or a few) came as one paragraph of the whole book: no chapters, nothing to scroll. */
+    fun partLong(p: String): List<String> {
+        if (p.length <= LONG_PARAGRAPH) return listOf(p)
+        val out = ArrayList<String>()
+        var from = 0
+        while (p.length - from > LONG_PARAGRAPH / 2) {
+            var at = -1
+            var i = from + PART
+            // the end of a sentence: a full stop (with a quote after it or not), a space, a capital or a dash
+            while (i < minOf(p.length - 1, from + 3 * PART)) {
+                if (p[i] == ' ' && (p[i - 1] in ".!?…" || (p[i - 1] in "»\"”)" && p[i - 2] in ".!?…")) &&
+                    (p[i + 1].isUpperCase() || p[i + 1] in "—–-«\"“")) { at = i; break }
+                i++
+            }
+            // no sentence end in sight: at a space; no space either — where it is
+            if (at < 0) at = p.indexOf(' ', from + PART).takeIf { it in 0 until from + 3 * PART } ?: (from + 3 * PART).coerceAtMost(p.length)
+            // never inside a surrogate pair
+            if (at < p.length && at > 0 && p[at].isLowSurrogate()) at--
+            p.substring(from, at).trim().takeIf { it.isNotEmpty() }?.let { out.add(it) }
+            from = at
+        }
+        p.substring(from).trim().takeIf { it.isNotEmpty() }?.let { out.add(it) }
+        return out
+    }
 
     /** An EPUB this converter made before covers were kept: convert the book again if its file is at hand. */
     fun outdated(epub: File, fb2: Boolean = false): Boolean = try {
@@ -55,6 +84,13 @@ object BookConverter {
                     .take(40)
                     .any { e -> z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) }
                         .split("</p>").any { seg -> seg.length - seg.lastIndexOf("<p").coerceAtLeast(0) > 2500 } }
+            ) return true
+            // made before 5 of a text in one line: a paragraph of many pages
+            if (version < 5 && z.entries().asSequence()
+                    .filter { it.name.startsWith("OEBPS/") && it.name.endsWith(".xhtml") && it.name != "OEBPS/nav.xhtml" }
+                    .take(40)
+                    .any { e -> z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) }
+                        .split("</p>").any { seg -> seg.length - seg.lastIndexOf("<p").coerceAtLeast(0) > LONG_PARAGRAPH + 3 } }
             ) return true
             // a text made of a .txt in a wrong encoding ("Âàñèëèé", «����»): made again, now read right
             val firstChapters = z.entries().asSequence()
@@ -457,6 +493,10 @@ object BookConverter {
                 if (p.indexOf('<') >= 0 || p.indexOf('&') >= 0) c.paragraphs[i] = cleanWs(stripMarkup(p))
             }
             c.paragraphs.removeAll { it.isEmpty() }
+            if (c.paragraphs.any { it.length > LONG_PARAGRAPH }) {
+                val parted = c.paragraphs.flatMap { partLong(it) }
+                c.paragraphs.clear(); c.paragraphs.addAll(parted)
+            }
             if (c.title.indexOf('<') >= 0 || c.title.indexOf('&') >= 0) c.title = cleanWs(stripMarkup(c.title))
         }
         // merge empty / tiny chapters into the following one
@@ -514,11 +554,16 @@ object BookConverter {
         if (a.isEmpty()) b else if (b.isEmpty()) a else "${a.trimEnd('.')}. $b"
 
     private fun cleanWs(s: String): String =
-        s.replace('\u00A0', ' ').replace("\u00AD", "").replace(Regex("\\s+"), " ").trim()
+        s.replace('\u00A0', ' ').replace("\u00AD", "").replace(Regex("\\s+"), " ")
+            // 3.15: control characters (0x00, 0x1A at a DOS text's end, marks of a scan) are not allowed in an
+            // EPUB's files: one in a heading and the whole book would not open
+            .replace(CONTROLS, "").trim()
+
+    private val CONTROLS = Regex("[\\u0000-\\u0008\\u000E-\\u001F\\u007F\\uFFFE\\uFFFF]")
 
     // ---------------------------------------------------------------- EPUB
 
-    private fun esc(s: String): String = s
+    private fun esc(s: String): String = CONTROLS.replace(s, "")
         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
     fun writeEpub(book: Book, target: File) {

@@ -36,19 +36,27 @@ object SpeedTest {
     @Volatile var running = false
         private set
 
-    class Mode(val label: String, val fast: Boolean, val xnn: Boolean)
+    class Mode(val label: String, val fast: Boolean, val xnn: Boolean, val two: Boolean = false)
     /** [loaded]: the engine started in this mode; [speed] null with loaded = it gave no sound. */
     class Result(val mode: Mode, val speed: Double?, val loaded: Boolean = true)
 
     fun modes(context: Context): List<Mode> = buildList {
         add(Mode(context.getString(R.string.speed_test_mode_all), false, false))
         if (CpuCores.fast().isNotEmpty()) add(Mode(context.getString(R.string.speed_test_mode_fast), true, false))
+        add(Mode(context.getString(R.string.speed_test_mode_two), false, false, two = true))
         if (CpuCores.xnnFits(context)) add(Mode(context.getString(R.string.speed_test_mode_xnn), false, true))
+    }
+
+    /** The fastest; two threads if they are no more than 5% behind it (the same reading, less load and heat). */
+    fun choose(results: List<Result>): Result? {
+        val best = results.filter { it.speed != null }.maxByOrNull { it.speed!! } ?: return null
+        return results.firstOrNull { it.mode.two && it.speed != null && it.speed >= best.speed!! * 0.95 } ?: best
     }
 
     /** The mode in use now, by name. */
     fun currentLabel(context: Context): String = when {
         CpuCores.xnnpack(context) -> context.getString(R.string.speed_test_mode_xnn)
+        CpuCores.two(context) -> context.getString(R.string.speed_test_mode_two)
         CpuCores.enabled(context) && CpuCores.fast().isNotEmpty() -> context.getString(R.string.speed_test_mode_fast)
         else -> context.getString(R.string.speed_test_mode_all)
     }
@@ -68,6 +76,7 @@ object SpeedTest {
         SupertonicTTS.setCancelled(false)
         val fast0 = CpuCores.enabled(app)
         val xnn0 = CpuCores.xnnpack(app)
+        val two0 = CpuCores.two(app)
         // the warm-up phrase is not among the timed ones (the first phrase also pays for the voice)
         val warm = "Перед замером — одна фраза для разогрева."
 
@@ -83,6 +92,7 @@ object SpeedTest {
                 progress(app.getString(R.string.speed_test_loading, mode.label))
                 SupertonicTTS.fastCoresOnly = mode.fast
                 SupertonicTTS.useXnnpack = mode.xnn
+                SupertonicTTS.twoThreads = mode.two
                 SupertonicTTS.requestEngine()
                 if (!SupertonicTTS.reload(modelPath, libPath)) { results.add(Result(mode, null, loaded = false)); continue }
                 // "Стоп" in the player leaves the engine's cancel flag set until the next reading:
@@ -106,9 +116,9 @@ object SpeedTest {
                 Log.i(TAG, "${mode.label}: ${speed ?: "failed"}")
                 results.add(Result(mode, speed))
             }
-            val best = results.filter { it.speed != null }.maxByOrNull { it.speed!! }
-            if (best != null) CpuCores.setMode(app, best.mode.fast, best.mode.xnn)
-            else CpuCores.setMode(app, fast0, xnn0)
+            val best = choose(results)
+            if (best != null) CpuCores.setMode(app, best.mode.fast, best.mode.xnn, best.mode.two)
+            else CpuCores.setMode(app, fast0, xnn0, two0)
             val lines = results.joinToString("\n") { r ->
                 if (r.speed == null) app.getString(if (r.loaded) R.string.speed_test_silent else R.string.speed_test_failed, r.mode.label)
                 else app.getString(R.string.speed_test_line, r.mode.label, String.format(java.util.Locale.US, "%.1f", r.speed))
@@ -120,7 +130,7 @@ object SpeedTest {
             return text
         } catch (e: Throwable) {
             Log.e(TAG, "speed test failed", e)
-            CpuCores.setMode(app, fast0, xnn0)
+            CpuCores.setMode(app, fast0, xnn0, two0)
             return app.getString(R.string.speed_test_none)
         } finally {
             SupertonicTTS.release()

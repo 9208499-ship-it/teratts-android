@@ -384,7 +384,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
         try {
             com.brahmadeo.supertonic.tts.utils.SmallLog.append(java.io.File(filesDir, "rtf.log"), String.format(java.util.Locale.US,
                 "%tT  RTF %.2f  speed %.2f  screen %s  cores %s  %s%n", java.util.Date(), rtf, speed, if (screenOn) "on" else "off",
-                if (com.brahmadeo.supertonic.tts.SupertonicTTS.fastCoresOnly) "fast" else "all",
+                if (com.brahmadeo.supertonic.tts.SupertonicTTS.twoThreads) "2" else if (com.brahmadeo.supertonic.tts.SupertonicTTS.fastCoresOnly) "fast" else "all",
                 com.brahmadeo.supertonic.tts.SupertonicTTS.phoneState() ?: ""))
         } catch (e: Exception) { }
     }

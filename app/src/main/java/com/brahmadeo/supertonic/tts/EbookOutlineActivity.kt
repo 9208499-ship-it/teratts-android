@@ -198,13 +198,23 @@ class EbookOutlineActivity : ComponentActivity() {
                 val pub = publication
                 val book = bookPath
                 val saved = book?.let { com.brahmadeo.supertonic.tts.utils.BookPositions.get(this@EbookOutlineActivity, File(it).name) }
-                if (intent.getBooleanExtra(EXTRA_CONTINUE, false) && !isPdf && pub != null && book != null &&
-                    saved != null && saved.chapter in pub.readingOrder.indices) {
+                // 3.15: a book with nothing to choose from (a .txt without headings: the contents were a lone «1»,
+                // taken for a book that does not open) goes straight to its text; the list icon still shows it
+                val toContents = intent.hasExtra(EXTRA_CONTINUE) && !intent.getBooleanExtra(EXTRA_CONTINUE, false)
+                val plain = pub != null && (pub.readingOrder.size == 1 || pub.tableOfContents.isNotEmpty() &&
+                    pub.tableOfContents.all { l -> l.children.isEmpty() && l.title?.trim()?.toIntOrNull() != null })
+                val chapter = when {
+                    lookOnly || toContents || isPdf || pub == null -> -1
+                    intent.getBooleanExtra(EXTRA_CONTINUE, false) && saved != null && saved.chapter in pub.readingOrder.indices -> saved.chapter
+                    plain -> saved?.chapter?.takeIf { it in pub.readingOrder.indices } ?: 0
+                    else -> -1
+                }
+                if (chapter >= 0 && pub != null && book != null) {
                     isExtracting = true
-                    val text = ebookParser.extractText(pub, pub.readingOrder[saved.chapter]).getOrNull()
+                    val text = ebookParser.extractText(pub, pub.readingOrder[chapter]).getOrNull()
                     isExtracting = false
                     if (!text.isNullOrBlank()) {
-                        startOrLook(book, saved.chapter, text)
+                        startOrLook(book, chapter, text)
                         openPlayer = true
                         onTextExtracted(text)
                     }

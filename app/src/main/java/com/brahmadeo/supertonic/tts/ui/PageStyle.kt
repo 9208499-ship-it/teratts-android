@@ -178,7 +178,8 @@ internal object BookFont {
     const val SERIF = "serif"
     const val SANS = "sans"
     const val MIN = 14f
-    const val MAX = 30f
+    /** 3.15: up to 64 (was 30) — for readers with weak eyes. */
+    const val MAX = 64f
     const val DEFAULT = 19f
     val size = androidx.compose.runtime.mutableFloatStateOf(DEFAULT)
     val family = androidx.compose.runtime.mutableStateOf(SERIF)

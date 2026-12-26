@@ -78,6 +78,9 @@ object SupertonicTTS {
     /** "Fast cores only" (CpuCores): threads = the fast cores, pinned to them. */
     @Volatile var fastCoresOnly = false
 
+    /** 3.15: "2 threads" (CpuCores): on the fast cores where they are told apart, on any otherwise. */
+    @Volatile var twoThreads = false
+
     /** "Экономить память" (CpuCores): the models are loaded without ONNX Runtime's memory pools. */
     @Volatile var leanMemory = true
 
@@ -143,9 +146,9 @@ object SupertonicTTS {
         try {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
         } catch (e: Exception) { }
-        val fast = if (fastCoresOnly && !useXnnpack) com.brahmadeo.supertonic.tts.utils.CpuCores.fast() else emptyList()
+        val fast = if ((fastCoresOnly || twoThreads) && !useXnnpack) com.brahmadeo.supertonic.tts.utils.CpuCores.fast() else emptyList()
         try { setFastCores(fast.toIntArray()) } catch (e: Throwable) { }
-        val threads = if (fast.isNotEmpty()) fast.size else ortThreads
+        val threads = if (twoThreads && !useXnnpack) 2 else if (fast.isNotEmpty()) fast.size else ortThreads
         Log.i("SupertonicTTS", "threads: $threads" + if (fast.isNotEmpty()) " on fast cores $fast" else " (all cores)")
         // what the engine is told, and whether it took it (the native side logs what it loads with)
         val leanSet = try { nativeSetLeanMemory(leanMemory); "lean memory: $leanMemory" } catch (e: Throwable) {

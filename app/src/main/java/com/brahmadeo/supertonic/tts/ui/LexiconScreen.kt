@@ -968,20 +968,30 @@ private fun ParagraphPauseRow() {
 }
 
 /** "Keep the engine ready": permanent foreground with the models in memory (Huawei), or unload when idle. */
-/** "Fast cores only": synthesis threads on the fast cluster (compare the speed in the notification). */
+/** 3.15: how many threads make the speech — all cores, the fast ones, two (compare the speed in the notification). */
 @Composable
 private fun FastCoresRow() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val cores = com.brahmadeo.supertonic.tts.utils.CpuCores
     val fast = remember { cores.fast() }
-    var on by remember(com.brahmadeo.supertonic.tts.utils.SpeedTest.version.intValue) { mutableStateOf(cores.enabled(context)) }
-    PunctuationToggleRow(
-        title = stringResource(AppR.string.fast_cores_title),
-        description = if (fast.isEmpty()) stringResource(AppR.string.fast_cores_same)
-                      else stringResource(AppR.string.fast_cores_desc, fast.size, cores.total()),
-        checked = on,
-        onToggle = { v -> on = v; cores.set(context, v) }
-    )
+    val version = com.brahmadeo.supertonic.tts.utils.SpeedTest.version.intValue
+    val two = remember(version) { cores.two(context) }
+    val xnn = remember(version) { cores.xnnpack(context) }
+    val onFast = remember(version) { !two && !xnn && fast.isNotEmpty() && cores.enabled(context) }
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(stringResource(AppR.string.threads_title), style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(AppR.string.threads_desc), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !two && !xnn && !onFast, onClick = { cores.set(context, fast = false, two = false) },
+                label = { Text(stringResource(AppR.string.threads_all, cores.total().coerceIn(4, 8))) })
+            if (fast.isNotEmpty()) FilterChip(selected = onFast, onClick = { cores.set(context, fast = true, two = false) },
+                label = { Text(stringResource(AppR.string.threads_fast, fast.size)) })
+            FilterChip(selected = two, onClick = { cores.set(context, fast = false, two = true) },
+                label = { Text(stringResource(AppR.string.threads_two)) })
+        }
+    }
 }
 
 /** «Исправлять опечатки» (WordFixer): one-letter typos put right by the dictionary; hyphen breaks and digits always. */
