@@ -1313,6 +1313,8 @@ mod tests {
         // a homograph: the vowels before the stress as heard; the other stress and plain words stay
         assert_eq!(prepare_pocket("у стены́, у сте́ны, СТЕН+Ы", "ru").unwrap(), "у стины\u{301}, у сте\u{301}ны, СТИНЫ\u{301}");
         assert_eq!(respell_homographs("Голов+ы и дом+а, мост"), "Галав+ы и дом+а, мост");
+        // 3.14: not homographs, but the voice stressed the beginning whatever the mark said
+        assert_eq!(prepare_pocket("Спортсме́ны и бизнесме́н", "ru").unwrap(), "Спартсме\u{301}ны и бизнисме\u{301}н");
         // Latin left after the transcription is dropped, not spelled as unknown pieces
         assert_eq!(prepare_pocket("слово x-ray", "ru").unwrap(), "слово -");
     }

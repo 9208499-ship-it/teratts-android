@@ -16,6 +16,12 @@ from wordfreq import zipf_frequency
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COMMON = 2.3  # Zipf: ~5 per 10 million words and more
+# 3.14 (owner, 26.12.2026: «спо́ртсмен»): not homographs, but the voice has its own habit of stressing the
+# beginning. Measured on the voice itself: only words that it really gets wrong are listed.
+EXTRA_MEN = ['спортсмен', 'бизнесмен', 'рекордсмен', 'шоумен']
+MEN_ENDINGS = ['', 'а', 'у', 'ом', 'е', 'ы', 'ов', 'ам', 'ами', 'ах']
+WOMEN_ENDINGS = ['ка', 'ки', 'ке', 'ку', 'кой', 'кою', 'ок', 'кам', 'ками', 'ках']
+SKIY_ENDINGS = ['ский', 'ского', 'скому', 'ским', 'ском', 'ская', 'ской', 'скую', 'ское', 'ские', 'ских', 'скими']
 VOWELS = set('аеёиоуыэюя')
 SOFT_SIGNS = set('ьъ')
 
@@ -51,7 +57,13 @@ def main():
                 clash += 1
                 continue
             rows.append((v, r[:k] + '+' + r[k:]))
-    rows.sort()
+    for w in EXTRA_MEN:
+        k = w.rindex('е')
+        for e in MEN_ENDINGS + WOMEN_ENDINGS + SKIY_ENDINGS:
+            plain = w + e
+            r = respell(plain, k)
+            rows.append((plain[:k] + '+' + plain[k:], r[:k] + '+' + r[k:]))
+    rows = sorted(set(rows))
     with open(os.path.join(ROOT, 'rust/src/pocket_respell.txt'), 'w', encoding='utf-8') as f:
         for v, r in rows:
             f.write(f'{v} {r}\n')
