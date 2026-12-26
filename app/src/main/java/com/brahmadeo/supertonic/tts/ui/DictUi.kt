@@ -111,7 +111,7 @@ fun WordMeaning(word: String) {
                             if (many) Text(a.dict, style = MaterialTheme.typography.labelSmall, color = grey)
                             Text(a.word, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                             // a very long article (a whole «set» of a big dictionary) is laid out in part
-                            Text(remember(a, grey, ex) { articleText(a.article.take(40_000).substringBeforeLast("<br>".takeIf { a.article.length > 40_000 } ?: "\u0000"), grey, ex) },
+                            Text(remember(a, grey, ex) { articleText(if (a.article.length <= 40_000) a.article else a.article.take(40_000).substringBeforeLast("<") + "<br>…", grey, ex) },
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
@@ -138,7 +138,7 @@ fun DictsRow() {
     val context = LocalContext.current
     val job = DictStore.job.value
     var again by remember { mutableStateOf(0) }
-    val dicts = remember(again, job) { DictStore.list(context) }
+    val dicts = remember(again, job is DictStore.Job.Running) { DictStore.list(context) }
     var ask by remember { mutableStateOf<DictStore.Dict?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         if (uris.isNotEmpty()) DictStore.start(context, uris)

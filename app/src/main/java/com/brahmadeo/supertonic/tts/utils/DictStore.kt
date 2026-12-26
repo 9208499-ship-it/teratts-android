@@ -69,17 +69,19 @@ object DictStore {
     /** Adds the dictionaries of the chosen files (several at once: StarDict's three, a .zip with them). The titles of those added. */
     fun add(context: Context, uris: List<Uri>, progress: (Float) -> Unit): List<String> {
         val work = File(context.cacheDir, "dict_in").apply { deleteRecursively(); mkdirs() }
+        // what a stopped app left half written
+        dir(context).listFiles { f -> ".db.part" in f.name }.orEmpty().forEach { it.delete() }
         try {
             for ((i, u) in uris.withIndex()) {
                 val name = safe(nameOf(context, u) ?: "file$i")
                 val input = context.contentResolver.openInputStream(u) ?: continue
                 if (name.lowercase().endsWith(".zip")) ZipInputStream(input.buffered()).use { z ->
-                    val sub = File(work, "z$i").apply { mkdirs() }
+                    val subs = HashMap<String, File>()      // a folder of the archive — a folder here (the names may repeat)
                     while (true) {
                         val e = z.nextEntry ?: break
                         val n = safe(e.name)
                         // sounds and pictures of a dictionary are not used
-                        if (!e.isDirectory && KNOWN.containsMatchIn(n)) File(sub, n).outputStream().use { copy(context, z, it) }
+                        if (!e.isDirectory && KNOWN.containsMatchIn(n)) File(subs.getOrPut(e.name.substringBeforeLast('/', "")) { File(work, "z${i}_${subs.size}").apply { mkdirs() } }, n).outputStream().use { copy(context, z, it) }
                     }
                 } else input.use { s -> File(work, name).outputStream().use { copy(context, s, it) } }
             }
@@ -89,7 +91,10 @@ object DictStore {
                 fs.filter { DictFormats.mainFile(listOf(it)) != null }
             }
             if (mains.isEmpty()) throw DictFormats.DictError(if (folders.any { d -> d.listFiles().orEmpty().any { Regex("(?i)\\.(idx|dict)(\\.dz|\\.gz)?$").containsMatchIn(it.name) } }) "no_ifo" else "unknown")
-            return mains.mapIndexed { i, m -> import(context, m) { progress((i + it) / mains.size) } }
+            var first: Throwable? = null
+            val done = mains.mapIndexedNotNull { i, m -> try { import(context, m) { progress((i + it) / mains.size) } } catch (e: Exception) { if (first == null) first = e; null } }
+            if (done.isEmpty()) throw first!!
+            return done
         } finally { work.deleteRecursively() }
     }
 
@@ -171,22 +176,28 @@ object DictStore {
     fun find(context: Context, word: String): List<Found> {
         val k = WordForms.key(word)
         if (k.isEmpty()) return emptyList()
-        val forms = try { context.assets.open("dict/lemmas.gz").use { WordForms.russian(it, k) } } catch (e: Exception) { emptyList() } + WordForms.english(k)
+        val forms = try { context.assets.open("dict/lemmas.gz").use { WordForms.russian(it, k) } } catch (e: Exception) { emptyList() }
+        val sure = WordForms.english(k); val guess = WordForms.englishGuess(k)
         val out = ArrayList<Found>()
         for (d in list(context)) {
             try {
                 SQLiteDatabase.openDatabase(File(dir(context), d.id).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
                     val seen = HashSet<String>()
-                    for (f in listOf(k) + forms) look(db, d.title, f, seen, out, 0)
+                    val before = out.size
+                    look(db, d.title, k, word.trim(), seen, out, 0)
+                    val exact = out.size > before
+                    for (f in forms + sure) look(db, d.title, f, f, seen, out, 0)
+                    // «water» is not «wat»: the doubtful endings only when the word itself is not there
+                    if (!exact) for (f in guess) look(db, d.title, f, f, seen, out, 0)
                 }
             } catch (e: Exception) { Log.w(TAG, "find in ${d.id}: $e") }
         }
         return out
     }
 
-    private fun look(db: SQLiteDatabase, title: String, k: String, seen: HashSet<String>, out: ArrayList<Found>, depth: Int) {
+    private fun look(db: SQLiteDatabase, title: String, k: String, exact: String, seen: HashSet<String>, out: ArrayList<Found>, depth: Int) {
         val links = ArrayList<String>()
-        db.rawQuery("SELECT word, b, at, n, link FROM w WHERE k = ? LIMIT 20", arrayOf(k)).use { c ->
+        db.rawQuery("SELECT word, b, at, n, link FROM w WHERE k = ? ORDER BY word = ? DESC, rowid LIMIT 60", arrayOf(k, exact)).use { c ->
             while (c.moveToNext()) {
                 val link = c.getString(4)
                 if (link != null) { links += link; continue }
@@ -195,7 +206,7 @@ object DictStore {
                 article(db, b, at, n)?.let { out += Found(title, c.getString(0), it) }
             }
         }
-        if (depth < 4) for (l in links) { val t = WordForms.key(l); if (seen.add("→$t")) look(db, title, t, seen, out, depth + 1) }
+        if (depth < 8) for (l in links) { val t = WordForms.key(l); if (seen.add("→$t")) look(db, title, t, l, seen, out, depth + 1) }
     }
 
     private fun article(db: SQLiteDatabase, b: Long, at: Int, n: Int): String? =

@@ -50,18 +50,28 @@ object WordForms {
         "ate" to "eat", "eaten" to "eat", "slept" to "sleep", "caught" to "catch", "taught" to "teach", "threw" to "throw", "thrown" to "throw",
         "flew" to "fly", "flown" to "fly", "sang" to "sing", "sung" to "sing", "won" to "win", "forgot" to "forget", "forgotten" to "forget",
         "men" to "man", "women" to "woman", "children" to "child", "feet" to "foot", "teeth" to "tooth", "mice" to "mouse", "people" to "person",
-        "lives" to "life", "wives" to "wife", "better" to "good", "best" to "good", "worse" to "bad", "worst" to "bad")
+        "lives" to "life", "wives" to "wife", "better" to "good", "best" to "good", "worse" to "bad", "worst" to "bad", "goes" to "go", "going" to "go", "does" to "do", "doing" to "do",
+        "ties" to "tie", "dies" to "die", "lies" to "lie", "tying" to "tie", "dying" to "die", "lying" to "lie")
 
     /** English endings taken off: every word it may be (the dictionary tells which there is). */
-    fun english(k: String): List<String> {
+    fun english(k: String): List<String> = cut(k) { cut, twice ->
+        cut("'s", listOf("")); cut("s'", listOf("s", "")); cut("ies", listOf("y", "ie")); cut("ves", listOf("f", "fe")); cut("es", listOf("", "e"))
+        if (!k.endsWith("ss") && !k.endsWith("us") && !k.endsWith("is")) cut("s", listOf(""))
+        cut("ied", listOf("y", "ie")); twice("ed"); cut("ed", listOf("", "e")); twice("ing"); cut("ing", listOf("", "e"))
+    }
+
+    /** The endings that are more often a part of the word itself («water», «only»). */
+    fun englishGuess(k: String): List<String> = cut(k) { cut, twice ->
+        cut("iest", listOf("y")); cut("ier", listOf("y")); twice("est"); cut("est", listOf("", "e")); twice("er"); cut("er", listOf("", "e")); cut("ily", listOf("y")); cut("ly", listOf(""))
+    }
+
+    private fun cut(k: String, rules: ((String, List<String>) -> Unit, (String) -> Unit) -> Unit): List<String> {
         if (k.length < 2 || k.any { it !in 'a'..'z' && it != '\'' && it != '-' }) return emptyList()
         val out = LinkedHashSet<String>()
-        IRREGULAR[k]?.let { out += it }
-        fun cut(end: String, vararg add: String) { if (k.endsWith(end) && k.length - end.length >= 2) for (a in add) out += k.dropLast(end.length) + a }
-        fun twice(end: String) { val b = k.removeSuffix(end); if (b != k && b.length >= 3 && b[b.length - 1] == b[b.length - 2]) out += b.dropLast(1) }
-        cut("'s", ""); cut("s'", "s", ""); cut("ies", "y", "ie"); cut("ves", "f", "fe"); cut("es", "", "e"); if (!k.endsWith("ss")) cut("s", "")
-        cut("ied", "y", "ie"); twice("ed"); cut("ed", "", "e"); twice("ing"); cut("ying", "ie"); cut("ing", "", "e")
-        cut("iest", "y"); cut("ier", "y"); twice("est"); cut("est", "", "e"); twice("er"); cut("er", "", "e"); cut("ily", "y"); cut("ly", "")
+        IRREGULAR[k]?.let { return listOf(it) }
+        rules({ end, add -> val n = k.length - end.length
+            if (k.endsWith(end)) for (a in add) if (n >= if (a.isEmpty()) 3 else 2) out += k.dropLast(end.length) + a },
+            { end -> val b = k.removeSuffix(end); if (b != k && b.length >= 3 && b[b.length - 1] == b[b.length - 2]) out += b.dropLast(1) })
         out -= k
         return out.toList()
     }

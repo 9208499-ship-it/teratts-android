@@ -33,6 +33,7 @@ object DictFormats {
     fun interface Sink { fun entry(words: List<String>, article: String, link: String?) }
 
     private const val MAX_ARTICLE = 400_000
+    private const val TOO_LONG = 16 * 1024 * 1024
 
     /** Which of [files] is the dictionary's main file (.ifo, .dsl, .dsl.dz, .mdx), or null. */
     fun mainFile(files: List<File>): File? = files.firstOrNull { f ->
@@ -64,7 +65,7 @@ object DictFormats {
         s.mark(2)
         val gz = s.read() == 0x1F && s.read() == 0x8B
         s.reset()
-        return if (gz) GZIPInputStream(s, 1 shl 16) else s
+        return if (gz) try { GZIPInputStream(s, 1 shl 16) } catch (e: Exception) { s.close(); throw e } else s
     }
 
     private fun starDict(ifo: File, sink: Sink, progress: (Float) -> Unit): Info {
@@ -77,45 +78,63 @@ object DictFormats {
         val wide = info["idxoffsetbits"] == "64"
         val types = info["sametypesequence"].orEmpty()
         val idx = open(idxFile).use { it.readBytes() }
-        // the other spellings: .syn — a word and the number of the entry it leads to
-        val syn = HashMap<Int, MutableList<String>>()
-        sibling(ifo, ".syn", ".syn.dz")?.let { f ->
-            val b = open(f).use { it.readBytes() }
-            var p = 0
-            while (p < b.size) {
-                val z = zero(b, p); if (z < 0 || z + 5 > b.size) break
-                syn.getOrPut(int(b, z + 1)) { ArrayList(1) }.add(String(b, p, z - p, Charsets.UTF_8))
-                p = z + 5
-            }
-        }
         // the articles lie compressed as one stream: unpacked beside, then read by their places
-        val plain = File(ifo.parentFile, "articles.tmp")
+        val tmp = File(ifo.parentFile, "articles.tmp")
+        val places = IntList()      // where each entry's word begins in idx: .syn leads to an entry by its number
         try {
-            open(dictFile).use { i -> plain.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+            val plain = if (gzipped(dictFile)) { open(dictFile).use { i -> unpackTo(i, tmp) }; tmp } else dictFile
+            var bad = 0
             RandomAccessFile(plain, "r").use { raf ->
-                var p = 0; var n = 0
+                var p = 0
                 while (p < idx.size) {
-                    val z = zero(idx, p); if (z < 0) break
-                    val word = String(idx, p, z - p, Charsets.UTF_8)
+                    val z = zero(idx, p); val tail = if (wide) 13 else 9
+                    if (z < 0 || z + tail > idx.size) throw DictError("broken", "index cut at $p of ${idx.size}")
+                    places.add(p)
                     val at: Long; val size: Int
-                    if (wide) {
-                        if (z + 13 > idx.size) break
-                        at = (int(idx, z + 1).toLong() shl 32) or (int(idx, z + 5).toLong() and 0xFFFFFFFFL); size = int(idx, z + 9); p = z + 13
-                    } else {
-                        if (z + 9 > idx.size) break
-                        at = int(idx, z + 1).toLong() and 0xFFFFFFFFL; size = int(idx, z + 5); p = z + 9
-                    }
-                    if (size in 1..MAX_ARTICLE * 4 && at >= 0 && at + size <= raf.length()) {
-                        val b = ByteArray(size); raf.seek(at); raf.readFully(b)
-                        val a = starArticle(b, types)
-                        if (a.isNotBlank()) sink.entry(listOf(word) + syn[n].orEmpty(), a, null)
-                    }
-                    n++
-                    if (n % 500 == 0) progress(p.toFloat() / idx.size)
+                    if (wide) { at = (int(idx, z + 1).toLong() shl 32) or (int(idx, z + 5).toLong() and 0xFFFFFFFFL); size = int(idx, z + 9) }
+                    else { at = int(idx, z + 1).toLong() and 0xFFFFFFFFL; size = int(idx, z + 5) }
+                    if (size >= 0 && at >= 0 && at + size <= raf.length()) {
+                        if (size in 1..MAX_ARTICLE * 4) {
+                            val b = ByteArray(size); raf.seek(at); raf.readFully(b)
+                            val a = starArticle(b, types)
+                            if (a.isNotBlank()) sink.entry(listOf(String(idx, p, z - p, Charsets.UTF_8)), a, null)
+                        }
+                    } else bad++
+                    p = z + tail
+                    if (places.n % 500 == 0) progress(p.toFloat() / idx.size)
                 }
             }
-        } finally { plain.delete() }
+            // a wrong or cut .dict: most of the articles would be lost silently
+            if (bad > places.n / 100) throw DictError("broken", "$bad of ${places.n} articles outside the file")
+        } finally { tmp.delete() }
+        // the other spellings and forms: .syn — a word and the number of the entry it leads to
+        sibling(ifo, ".syn", ".syn.dz")?.let { f ->
+            java.io.DataInputStream(open(f)).use { d ->
+                val w = ByteArrayOutputStream()
+                while (true) {
+                    val c = d.read(); if (c < 0) break
+                    if (c != 0) { w.write(c); continue }
+                    val n = try { d.readInt() } catch (e: java.io.EOFException) { break }
+                    if (n in 0 until places.n) { val p = places.a[n]
+                        sink.entry(listOf(String(w.toByteArray(), Charsets.UTF_8)), "", String(idx, p, zero(idx, p) - p, Charsets.UTF_8)) }
+                    w.reset()
+                }
+            }
+        }
         return Info(info["bookname"].orEmpty().ifBlank { ifo.name.dropLast(4) }, "StarDict")
+    }
+
+    private class IntList { var a = IntArray(4096); var n = 0; fun add(v: Int) { if (n == a.size) a = a.copyOf(n * 2); a[n++] = v } }
+
+    private fun gzipped(f: File) = f.inputStream().use { it.read() == 0x1F && it.read() == 0x8B }
+
+    private fun unpackTo(i: InputStream, to: File) = to.outputStream().use { o ->
+        val b = ByteArray(1 shl 16); var n = 0L
+        while (true) {
+            val r = i.read(b); if (r < 0) break
+            o.write(b, 0, r); n += r
+            if (n % (16L shl 20) < r && to.absoluteFile.parentFile!!.usableSpace < 100L shl 20) throw DictError("no_space")
+        }
     }
 
     private fun zero(b: ByteArray, from: Int): Int { var i = from; while (i < b.size) { if (b[i] == 0.toByte()) return i; i++ }; return -1 }
@@ -179,17 +198,21 @@ object DictFormats {
         if (c != null && c in 9..0x10FFFF && c !in 0xD800..0xDFFF) String(Character.toChars(c)) else ""
     }
 
+    private val XDXF_KEY = Regex("(?is)<k\\b[^>]*>.*?</k\\s*>\\s*")
+    private val SPACES = Regex("[ \\t\\r\\n]+")
+    private val MANY_BR = Regex("(?:\\s*<br>\\s*){3,}")
+    private val EDGE_BR = Regex("^(?:\\s|<br>)+|(?:\\s|<br>)+$")
     private val BLOCK = setOf("p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "table", "dt", "dd", "blockquote", "hr", "section", "article", "def", "ar")
 
     /** [xdxf]: line breaks of the text count, `<k>` is the heading (not repeated), `<ex>`, `<co>`, `<tr>` have their own meaning. */
     fun html(src: String, xdxf: Boolean = false): String {
         var s = HIDDEN.replace(src.replace("\u0000", ""), "")
-        if (xdxf) s = Regex("(?is)<k\\b[^>]*>.*?</k\\s*>\\s*").replace(s, "")
+        if (xdxf) s = XDXF_KEY.replace(s, "")
         val out = StringBuilder()
         val stack = ArrayList<Pair<String, String>>()   // html tag → our tag ("" — nothing)
         fun text(t: String) {
             val u = unentity(t)
-            out.append(esc(if (xdxf) u.replace("\r", "") else u.replace(Regex("[ \\t\\r\\n]+"), " ")).let { if (xdxf) it.replace("\n", "<br>") else it })
+            out.append(esc(if (xdxf) u.replace("\r", "") else SPACES.replace(u, " ")).let { if (xdxf) it.replace("\n", "<br>") else it })
         }
         fun line() { if (out.isNotEmpty() && !out.endsWith("<br>")) out.append("<br>") }
         var p = 0
@@ -232,7 +255,7 @@ object DictFormats {
         return tidy(out.toString())
     }
 
-    private fun tidy(s: String): String = s.replace(Regex("(?:\\s*<br>\\s*){3,}"), "<br><br>").replace(Regex("^(?:\\s|<br>)+|(?:\\s|<br>)+$"), "").take(MAX_ARTICLE)
+    private fun tidy(s: String): String = EDGE_BR.replace(MANY_BR.replace(s, "<br><br>"), "").take(MAX_ARTICLE)
 
     // ------------------------------------------------------------ DSL
 
@@ -273,10 +296,27 @@ object DictFormats {
         val body = StringBuilder()
         val total = main.length() * (if (main.name.lowercase().endsWith(".dz")) 5 else 1)
         var done = 0L; var n = 0
+        val subs = ArrayList<String>()      // the sub-entries, ready, shown inside the main article
+        fun partOf(t: String): String { subs += t; return "\u0001${subs.lastIndex}\u0002" }
         fun flush() {
             if (heads.isNotEmpty() && body.isNotEmpty()) {
-                val words = heads.flatMap { dslHeads(it) }.distinct()
-                val a = dslArticle(body.toString(), words.firstOrNull().orEmpty())
+                // «~» in the second and later headings is the first one
+                val first = dslHeads(heads[0], "").firstOrNull().orEmpty()
+                val words = heads.flatMap { dslHeads(it, first) }.distinct()
+                // sub-entries: a line «@ words» begins one, a bare «@» goes back to the main article
+                val own = StringBuilder(); var sub: String? = null; val part = StringBuilder()
+                fun endSub() {
+                    val h = sub ?: return; sub = null
+                    val w = dslHeads(h, first); val t = dslArticle(part.toString(), first); part.setLength(0)
+                    if (w.isNotEmpty() && t.isNotBlank()) { sink.entry(w, t, null); own.append("[b]").append(h).append("[/b]\n").append(partOf(t)).append('\n') }
+                }
+                for (l in body.lineSequence()) {
+                    if (l.startsWith("@")) { endSub(); sub = l.substring(1).trim().ifEmpty { null } }
+                    else if (sub != null) part.append(l).append('\n') else own.append(l).append('\n')
+                }
+                endSub()
+                val a = SUB.replace(dslArticle(own.toString(), first)) { subs[it.groupValues[1].toInt()] }
+                subs.clear()
                 if (words.isNotEmpty() && a.isNotBlank()) sink.entry(words, a, null)
                 if (++n % 500 == 0) progress((done.toFloat() / total).coerceAtMost(0.99f))
             }
@@ -303,16 +343,20 @@ object DictFormats {
         return Info(title.ifBlank { main.name.substringBefore('.') }, "DSL")
     }
 
-    /** `{to }go(es) \(sth\)` → «go sth», «goes sth»: what stands in {braces} is not sorted, a part in (brackets) may be left out. */
-    fun dslHeads(raw: String): List<String> {
-        val s = Regex("(?<!\\\\)\\{.*?(?<!\\\\)\\}").replace(raw, "")
-        fun plain(x: String) = Regex("\\\\(.)").replace(x, "$1").replace("~", "").replace(Regex("\\s+"), " ").trim()
-        val part = Regex("(?<!\\\\)\\((.*?)(?<!\\\\)\\)")
-        if (part.find(s) == null) return listOf(plain(s)).filter { it.isNotEmpty() }
-        return listOf(plain(part.replace(s) { it.groupValues[1] }), plain(part.replace(s, ""))).filter { it.isNotEmpty() }.distinct()
-    }
+    private val SUB = Regex("\u0001(\\d+)\u0002")
+    private val UNSORTED = Regex("(?<!\\\\)\\{.*?(?<!\\\\)\\}")
+    private val OPTIONAL = Regex("(?<!\\\\)\\(((?:\\\\.|[^()\\\\])*)\\)")      // the innermost brackets
+    private val ESCAPED = Regex("\\\\(.)")
+    private val TILDE = Regex("(?<!\\\\)~")
 
-    private val DSL_SKIP = setOf("s", "video", "!trs", "lang", "preview")
+    /** `{to }go(es) \(sth\)` → «goes (sth)», «go (sth)»: what stands in {braces} is not sorted, a part in (brackets) may be left out; [main] stands for «~». */
+    fun dslHeads(raw: String, main: String = ""): List<String> {
+        var all = listOf(TILDE.replace(UNSORTED.replace(raw, "")) { main })
+        while (all.size < 32 && all.any { OPTIONAL.containsMatchIn(it) })
+            all = all.flatMap { x -> val m = OPTIONAL.find(x) ?: return@flatMap listOf(x)
+                listOf(x.replaceRange(m.range, m.groupValues[1]), x.removeRange(m.range)) }.distinct()
+        return all.map { SPACES.replace(ESCAPED.replace(it, "$1"), " ").trim() }.filter { it.isNotEmpty() }.distinct()
+    }
 
     fun dslArticle(src: String, head: String): String {
         val out = StringBuilder()
@@ -404,16 +448,23 @@ object DictFormats {
                 val a = ib.num(); val b = ib.num(); sizes += a to b
             }
             val keysAt = f.filePointer
-            val offs = LongList(); val words = ArrayList<String>()
-            for ((packed, plain) in sizes) {
-                val b = r.bytes(packed); val u = unpack(b, 0, b.size, plain.toInt())
-                val k = Buf(u, wide)
-                while (k.p + (if (wide) 8 else 4) < u.size) {
-                    offs.add(k.num())
-                    var e = k.p
-                    if (unit == 2) while (e + 1 < u.size && (u[e] != 0.toByte() || u[e + 1] != 0.toByte())) e += 2
-                    else while (e < u.size && u[e] != 0.toByte()) e++
-                    words.add(String(u, k.p, e - k.p, cs).trim()); k.p = e + unit
+            // the headings are unpacked block by block beside the articles (a million of them at once is a hundred megabytes)
+            var keyPos = keysAt; var keyBlock = 0; var k: Buf? = null
+            fun nextKey(): Pair<Long, String>? {
+                while (true) {
+                    val c = k
+                    if (c != null && c.p + (if (wide) 8 else 4) < c.b.size) {
+                        val off = c.num(); val u = c.b; var e = c.p
+                        if (unit == 2) while (e + 1 < u.size && (u[e] != 0.toByte() || u[e + 1] != 0.toByte())) e += 2
+                        else while (e < u.size && u[e] != 0.toByte()) e++
+                        val w = String(u, c.p, minOf(e, u.size) - c.p, cs).trim(); c.p = e + unit
+                        return off to w
+                    }
+                    if (keyBlock >= sizes.size) return null
+                    val (packed, plain) = sizes[keyBlock++]
+                    val back = f.filePointer
+                    f.seek(keyPos); val b = r.bytes(packed); keyPos = f.filePointer; f.seek(back)
+                    k = Buf(unpack(b, 0, b.size, plain.toInt()), wide)
                 }
             }
             f.seek(keysAt + keysSize)
@@ -422,35 +473,41 @@ object DictFormats {
             val recs = ArrayList<Pair<Long, Long>>()
             for (i in 0 until recBlocks) { val a = r.num(); val b = r.num(); recs += a to b }
             val end = recs.sumOf { it.second }
-            var i = 0; var from = 0L
+            var from = 0L; var cur = nextKey(); var next = nextKey()
+            if (cur == null) throw DictError("no_entries")
             val rest = ByteArrayOutputStream()      // an article may go over into the next block
             var restAt = -1L
             for ((packed, plain) in recs) {
                 val b = r.bytes(packed); var u = unpack(b, 0, b.size, plain.toInt())
                 var base = from
-                if (restAt >= 0) { rest.write(u); u = rest.toByteArray(); base = restAt; rest.reset(); restAt = -1 }
                 from += plain
-                while (i < words.size) {
-                    val a = offs[i]; val z = if (i + 1 < words.size) offs[i + 1] else end
+                if (restAt >= 0) {
+                    rest.write(u)
+                    // still the same long article: gathered on without unpacking anything of it
+                    if ((next?.first ?: end) > from && rest.size() < TOO_LONG) { progress(from.toFloat() / end.coerceAtLeast(1)); continue }
+                    u = rest.toByteArray(); base = restAt; rest.reset(); restAt = -1
+                }
+                while (true) {
+                    val (a, word) = cur ?: break
+                    val z = next?.first ?: end
                     if (a >= from && z > a) break
-                    if (z > from) { val s = (a - base).toInt(); if (s < 0) { i++; continue }; rest.write(u, s, u.size - s); restAt = a; break }
-                    val s = (a - base).toInt(); val n = (z - a).toInt()
-                    if (s >= 0 && n > 0 && s + n <= u.size && words[i].isNotEmpty()) {
+                    val s = (a - base).toInt()
+                    if (z > from && s >= 0 && z - a < TOO_LONG) { rest.write(u, s, u.size - s); restAt = a; break }
+                    val n = (z - a).toInt()
+                    if (s >= 0 && n > 0 && s + n <= u.size && word.isNotEmpty()) {
                         val t = String(u, s, minOf(n, MAX_ARTICLE * 2), cs).trimEnd('\u0000', '\r', '\n', ' ')
-                        if (t.startsWith("@@@LINK=")) sink.entry(listOf(words[i]), "", t.substring(8).trim())
-                        else html(styled(t, style)).let { if (it.isNotBlank()) sink.entry(listOf(words[i]), it, null) }
+                        if (t.startsWith("@@@LINK=")) sink.entry(listOf(word), "", t.substring(8).trim())
+                        else html(styled(t, style)).let { if (it.isNotBlank()) sink.entry(listOf(word), it, null) }
                     }
-                    i++
+                    cur = next; next = nextKey()
                 }
                 progress(from.toFloat() / end.coerceAtLeast(1))
             }
-            if (words.isEmpty()) throw DictError("no_entries")
             val t = attr("Title").takeIf { it.isNotBlank() && !it.startsWith("Title (No HTML", true) } ?: main.name.dropLast(4)
             return Info(Regex("<[^>]*>").replace(t, "").trim().ifEmpty { main.name.dropLast(4) }, "MDX")
         }
     }
 
-    private class LongList { var a = LongArray(4096); var n = 0; fun add(v: Long) { if (n == a.size) a = a.copyOf(n * 2); a[n++] = v }; operator fun get(i: Int) = a[i] }
 
     /** The dictionary's short styles: `1` stands for the opening of style 1, closed where the next begins. */
     private fun styled(s: String, style: Map<String, Pair<String, String>>): String {
