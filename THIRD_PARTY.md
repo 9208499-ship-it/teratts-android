@@ -19,7 +19,7 @@
   (tools/vanya/build-espeak-android.sh); его русские данные скачиваются вместе с голосом «Малёк Ванёк».
 - Шрифты PT Serif и PT Sans (ParaType, SIL Open Font License 1.1) — app/src/main/res/font, настройка
   «Встроенный шрифт» в «Аа»; текст лицензии — app/src/main/assets/licenses/PT-OFL.txt.
-- Таблица форм слов для словарей без интернета (app/src/main/assets/dict/lemmas.gz, делает tools/gen_lemmas.py) — из словаря
+- Таблица форм слов для словарей без интернета (app/src/main/assets/dict/lemmas.bin, делает tools/gen_lemmas.py) — из словаря
   OpenCorpora (opencorpora.org, CC BY-SA 3.0; через pymorphy3, MIT), отобраны слова из списка wordfreq (CC BY-SA 4.0).
   Сама таблица — CC BY-SA 4.0.
 - Быстрый Pocket: библиотеки ptts (Phonon, gradium-ai/xn-ptts) и xn (Laurent Mazare), MIT/Apache-2.0, с небольшими

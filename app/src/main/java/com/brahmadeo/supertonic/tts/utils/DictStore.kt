@@ -176,7 +176,8 @@ object DictStore {
     fun find(context: Context, word: String): List<Found> {
         val k = WordForms.key(word)
         if (k.isEmpty()) return emptyList()
-        val forms = try { context.assets.open("dict/lemmas.gz").use { WordForms.russian(it, k) } } catch (e: Exception) { emptyList() }
+        // (.bin: the Android build unpacks an asset called .gz and takes the ending off its name)
+        val forms = try { context.assets.open("dict/lemmas.bin").use { WordForms.russian(it, k) } } catch (e: Exception) { Log.w(TAG, "word forms: $e"); emptyList() }
         val sure = WordForms.english(k); val guess = WordForms.englishGuess(k)
         val out = ArrayList<Found>()
         for (d in list(context)) {

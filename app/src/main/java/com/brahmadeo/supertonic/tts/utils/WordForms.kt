@@ -23,7 +23,7 @@ object WordForms {
         return sb.trim { !it.isLetterOrDigit() }.toString().ifEmpty { s.trim().lowercase() }
     }
 
-    /** The dictionary words of a Russian form ([table] — assets/dict/lemmas.gz, made by tools/gen_lemmas.py); [k] is a [key]. */
+    /** The dictionary words of a Russian form ([table] — assets/dict/lemmas.bin, made by tools/gen_lemmas.py); [k] is a [key]. */
     fun russian(table: InputStream, k: String): List<String> {
         if (k.none { it in 'а'..'я' }) return emptyList()
         GZIPInputStream(table, 1 shl 15).bufferedReader(Charsets.UTF_8).use { r ->

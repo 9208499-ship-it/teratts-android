@@ -1,4 +1,4 @@
-"""Makes app/src/main/assets/dict/lemmas.gz: «form → words to look up» for the offline dictionaries (DictStore).
+"""Makes app/src/main/assets/dict/lemmas.bin: «form → words to look up» for the offline dictionaries (DictStore).
 
 Russian: OpenCorpora (pymorphy3) over the forms met in wordfreq's list. A line: how many letters the form shares with the
 line before (one character, '0' + n), the rest of the form, then for each lemma a tab, how many letters to cut from
@@ -10,7 +10,7 @@ from collections import defaultdict
 import pymorphy3
 from wordfreq import get_frequency_dict
 
-OUT = os.path.join(os.path.dirname(__file__), '../app/src/main/assets/dict/lemmas.gz')
+OUT = os.path.join(os.path.dirname(__file__), '../app/src/main/assets/dict/lemmas.bin')
 m = pymorphy3.MorphAnalyzer()
 table = defaultdict(list)
 words = sorted(get_frequency_dict('ru', 'large').items(), key=lambda x: -x[1])

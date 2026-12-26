@@ -64,7 +64,7 @@ class DictFormatsTest {
     }
 
     @Test fun forms() {
-        val table = File("src/main/assets/dict/lemmas.gz").readBytes()
+        val table = File("src/main/assets/dict/lemmas.bin").readBytes()
         fun ru(w: String) = WordForms.russian(table.inputStream(), WordForms.key(w))
         assertEquals(listOf("идти"), ru("Шёл")); assertEquals(listOf("человек"), ru("людей")); assertTrue("стекло" in ru("стекла"))
         assertEquals(emptyList<String>(), ru("абвг"))
