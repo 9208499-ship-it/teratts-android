@@ -75,6 +75,8 @@ class EbookLibraryActivity : ComponentActivity() {
 
 
     companion object {
+        /** 3.15: a book to open at once (a file sent to the app); "Back" from it leads to the library. */
+        const val EXTRA_OPEN = "open_book"
         /** Opened as the app's home screen (MainActivity): "Back" leaves the app. */
         const val EXTRA_HOME = "library_home"
         /** In the result: the user left the home library — the app closes. */
@@ -193,6 +195,7 @@ class EbookLibraryActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.brahmadeo.supertonic.tts.utils.ReadingTools.load(this)
         com.brahmadeo.supertonic.tts.utils.NoAutofill.apply(this)
+        if (savedInstanceState == null) intent.getStringExtra(EXTRA_OPEN)?.let { openBook(it) }
         setContent {
             SupertonicTheme {
                 com.brahmadeo.supertonic.tts.ui.UpdateDialogHost()

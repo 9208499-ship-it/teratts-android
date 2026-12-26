@@ -232,7 +232,8 @@ class MainActivity : ComponentActivity() {
         if (AssetManager.isReady(this)) {
             checkNotificationPermission()
             initializeEngine()
-            handleIntent(intent)
+            // the screen made anew (turned, brought back by the system): the file sent was opened already
+            if (savedInstanceState == null || intent?.action != Intent.ACTION_VIEW) handleIntent(intent)
         } else {
             deferredIntent = intent
             choosingVoice.value = true
@@ -928,10 +929,11 @@ class MainActivity : ComponentActivity() {
     /** On this screen from the library («Вставить текст»): "Back" goes to the books again. */
     private val libraryBehind = androidx.compose.runtime.mutableStateOf(false)
 
-    private fun openLibraryHome() {
+    private fun openLibraryHome(book: String? = null) {
         libraryIsHome = true
         libraryBehind.value = false
-        ebookOutlineLauncher.launch(Intent(this, EbookLibraryActivity::class.java).putExtra(EbookLibraryActivity.EXTRA_HOME, true))
+        ebookOutlineLauncher.launch(Intent(this, EbookLibraryActivity::class.java).putExtra(EbookLibraryActivity.EXTRA_HOME, true)
+            .putExtra(EbookLibraryActivity.EXTRA_OPEN, book))
     }
 
     /** A book file sent to the app (a file manager, a browser): imported and opened like one from the library. */
@@ -944,7 +946,10 @@ class MainActivity : ComponentActivity() {
                 Toast.makeText(this@MainActivity, getString(R.string.book_open_failed), Toast.LENGTH_LONG).show()
                 return@launch
             }
-            if (!libraryIsHome && AssetManager.isReady(this@MainActivity)) openLibraryHome()
+            // 3.15: the library opens the book itself. It used to be put under the contents, both started from here:
+            // the chapter chosen came back to this screen, lying under the library, and was never opened — the book
+            // sent from a file manager was seen in the library, its text was not
+            if (AssetManager.isReady(this@MainActivity)) { openLibraryHome(localPath); return@launch }
             ebookOutlineLauncher.launch(Intent(this@MainActivity, EbookOutlineActivity::class.java).apply {
                 putExtra(EbookOutlineActivity.EXTRA_URI, localPath)
             })
