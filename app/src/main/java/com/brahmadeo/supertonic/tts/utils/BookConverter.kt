@@ -445,7 +445,7 @@ object BookConverter {
     private val txtHeading = Regex("^(глава|часть|книга|пролог|эпилог|chapter|part|prologue|epilogue)\\b.{0,70}$", RegexOption.IGNORE_CASE)
 
     /** A .txt file's text in whatever encoding it came: UTF-8/16, windows-1251, KOI8-R, DOS (TextEncoding). */
-    fun decodeText(bytes: ByteArray): String = TextEncoding.decode(bytes).removePrefix("\uFEFF")
+    fun decodeText(bytes: ByteArray): String = CONTROLS.replace(TextEncoding.decode(bytes).removePrefix("\uFEFF"), "")
 
     fun parseTxt(file: File): Book {
         var text = decodeText(file.readBytes()).replace("\r\n", "\n").replace('\r', '\n')
@@ -554,16 +554,18 @@ object BookConverter {
         if (a.isEmpty()) b else if (b.isEmpty()) a else "${a.trimEnd('.')}. $b"
 
     private fun cleanWs(s: String): String =
-        s.replace('\u00A0', ' ').replace("\u00AD", "").replace(Regex("\\s+"), " ")
-            // 3.15: control characters (0x00, 0x1A at a DOS text's end, marks of a scan) are not allowed in an
-            // EPUB's files: one in a heading and the whole book would not open
-            .replace(CONTROLS, "").trim()
+        s.replace('\u00A0', ' ').replace("\u00AD", "").replace(Regex("\\s+"), " ").trim()
 
+    /**
+     * 3.15: control characters (0x00, 0x1A at a DOS text's end, marks of a scan) are not allowed in an EPUB's files:
+     * one in a heading and the whole book would not open. Taken out of a .txt as it is read (this converter's own
+     * marks, 0x01 and 0x02, come after) and of what is written.
+     */
     private val CONTROLS = Regex("[\\u0000-\\u0008\\u000E-\\u001F\\u007F\\uFFFE\\uFFFF]")
 
     // ---------------------------------------------------------------- EPUB
 
-    private fun esc(s: String): String = CONTROLS.replace(s, "")
+    private fun esc(s: String): String = s
         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
     fun writeEpub(book: Book, target: File) {
@@ -580,7 +582,7 @@ object BookConverter {
             zip.putNextEntry(e); zip.write(mime); zip.closeEntry()
 
             fun put(name: String, content: String) {
-                zip.putNextEntry(ZipEntry(name)); zip.write(content.toByteArray(Charsets.UTF_8)); zip.closeEntry()
+                zip.putNextEntry(ZipEntry(name)); zip.write(CONTROLS.replace(content, "").toByteArray(Charsets.UTF_8)); zip.closeEntry()
             }
 
             put("META-INF/container.xml", """<?xml version="1.0" encoding="UTF-8"?>
