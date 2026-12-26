@@ -85,13 +85,6 @@ object BookConverter {
                     .any { e -> z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) }
                         .split("</p>").any { seg -> seg.length - seg.lastIndexOf("<p").coerceAtLeast(0) > 2500 } }
             ) return true
-            // made before 5 of a text in one line: a paragraph of many pages
-            if (version < 5 && z.entries().asSequence()
-                    .filter { it.name.startsWith("OEBPS/") && it.name.endsWith(".xhtml") && it.name != "OEBPS/nav.xhtml" }
-                    .take(40)
-                    .any { e -> z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) }
-                        .split("</p>").any { seg -> seg.length - seg.lastIndexOf("<p").coerceAtLeast(0) > LONG_PARAGRAPH + 3 } }
-            ) return true
             // a text made of a .txt in a wrong encoding ("Âàñèëèé", «����»): made again, now read right
             val firstChapters = z.entries().asSequence()
                 .filter { it.name.startsWith("OEBPS/") && it.name.endsWith(".xhtml") && it.name != "OEBPS/nav.xhtml" }
@@ -112,6 +105,18 @@ object BookConverter {
                 .any { e -> seen += e.size.coerceAtLeast(0); escapedTag.containsMatchIn(z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) }) }
         }
     } catch (e: Exception) { false }
+
+    /** The version of this converter that made [epub] (0 — before versions were kept, null — not its book). */
+    fun madeBy(epub: File): Int? = try {
+        ZipFile(epub).use { z ->
+            z.getEntry("OEBPS/content.opf")?.let { e -> z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) } }
+                ?.takeIf { "urn:teratts:" in it }
+                ?.let { Regex("name=\"$CONVERTER_MARK\" content=\"(\\d+)\"").find(it)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
+        }
+    } catch (e: Exception) { 0 }
+
+    /** A .txt made into a book before 5 (one paragraph for the whole text, a control character in a heading). */
+    fun oldText(epub: File): Boolean = (madeBy(epub) ?: 5) < 5
 
     /** Lower-case format tag by file name / content, or null if not convertible. */
     fun detectFormat(fileName: String, header: ByteArray): String? {

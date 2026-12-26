@@ -37,9 +37,11 @@ object CpuCores {
 
     /**
      * 1.95: each engine has its own mode — what is fastest for TeraTTS says nothing about Pocket (and XNNPACK is
-     * TeraTTS's only: Pocket never uses it). "" TeraTTS (the old keys), "_pocket" Pocket on ONNX, "_pq" fast Pocket.
+     * TeraTTS's only: Pocket never uses it). "" TeraTTS (the old keys), "_pocket" Pocket on ONNX, "_pq" fast Pocket,
+     * "_vanya" Tiny Vanya (3.15: it shared TeraTTS's mode, and a choice for one changed the other).
      */
     fun profile(context: Context): String = when {
+        AssetManager.engine(context) == AssetManager.ENGINE_VANYA -> "_vanya"
         AssetManager.engine(context) != AssetManager.ENGINE_SHTORM -> ""
         AssetManager.shtormFastOn(context) -> "_pq"
         else -> "_pocket"

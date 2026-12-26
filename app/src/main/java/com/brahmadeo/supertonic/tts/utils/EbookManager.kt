@@ -240,7 +240,10 @@ object EbookManager {
             File(context.filesDir, "ebooks/book_$stamp.$extension").takeIf { it.exists() }
                 ?.let { tmp.delete(); return it.absolutePath }
             // converted before covers were kept: convert it again (same file — places and characters stay)
-            File(context.filesDir, "ebooks/book_$stamp.epub").takeIf { it.exists() && !BookConverter.outdated(it, extension in setOf("fb2", "fb2.zip", "zip")) }
+            // 3.15: a .txt made by an older version is made again too, unless it has been read: its chapters may come
+            // out parted otherwise, and the place, the prepared audio and the quotes belong to the old ones
+            File(context.filesDir, "ebooks/book_$stamp.epub").takeIf { it.exists() && !BookConverter.outdated(it, extension in setOf("fb2", "fb2.zip", "zip")) &&
+                    !(extension == "txt" && BookPositions.get(context, it.name) == null && BookConverter.oldText(it)) }
                 ?.let { tmp.delete(); return it.absolutePath }
             val destFile = File(context.filesDir, "ebooks/book_$stamp.$extension")
             if (!tmp.renameTo(destFile)) { tmp.copyTo(destFile, overwrite = true); tmp.delete() }
@@ -263,9 +266,11 @@ object EbookManager {
                     return epub.absolutePath
                 } catch (e: Exception) {
                     e.printStackTrace()
-                    epub.delete()
+                    // the book is written beside and put in place when done: a copy that was here before stays
+                    // (it used to be deleted together with the failed one)
+                    File(epub.path + ".part").delete()
                     destFile.delete()
-                    return null
+                    return epub.absolutePath.takeIf { epub.exists() }
                 }
             }
 

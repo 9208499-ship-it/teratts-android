@@ -199,6 +199,8 @@ class PlaybackActivity : ComponentActivity() {
         endPeek(show = true)
         val path = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this) ?: return
         tocLauncher.launch(Intent(this, EbookOutlineActivity::class.java).putExtra(EbookOutlineActivity.EXTRA_URI, path)
+            // the contents themselves, even of a book that opens straight at its text (3.15)
+            .putExtra(EbookOutlineActivity.EXTRA_CONTINUE, false)
             .putExtra(EbookOutlineActivity.EXTRA_LOOK, voiceAlive()))
     }
 

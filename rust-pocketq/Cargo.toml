@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 ptts = { version = "=0.10.2", features = ["hf"] }
+xn = "=0.2.16"
 
 [profile.release]
 opt-level = 3
@@ -26,3 +27,5 @@ hound = "3.5"
 # (a voice from a recording then skips the speaker encoder, ~2.6 s, after every start)
 [patch.crates-io]
 ptts = { path = "vendor/ptts" }
+# 3.15: xn with one addition — threadpool::restart(): another number of threads without restarting the app
+xn = { path = "vendor/xn" }

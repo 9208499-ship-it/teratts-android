@@ -27,7 +27,13 @@ unsafe fn cstr<'a>(p: *const c_char) -> Option<&'a str> {
 #[no_mangle]
 pub unsafe extern "C" fn pq_new(dir: *const c_char, threads: u32) -> *mut Pq {
     let Some(dir) = cstr(dir) else { set_err("dir"); return std::ptr::null_mut() };
-    if threads > 0 { std::env::set_var("RAYON_NUM_THREADS", threads.to_string()); }
+    if threads > 0 {
+        // 3.15: the pool of threads was made once for the whole life of the app: another choice («2 потока»,
+        // «быстрые ядра») and the speed test's comparison changed nothing. Now it is made anew for every load
+        // (its threads also take the cores this one is allowed to run on)
+        xn::set_num_threads(threads as usize);
+        xn::threadpool::restart();
+    }
     let r = catch_unwind(AssertUnwindSafe(|| -> Result<Pq, String> {
         let quant = Quant::Q4k;
         let art = Checkpoint::locate(dir, ResolveOptions { quant, weights: None }).map_err(|e| e.to_string())?;
