@@ -386,6 +386,8 @@ object LexiconManager {
         var flags = 0
         if (item.ignoreCase) flags = flags or Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE
         val quoted = Matcher.quoteReplacement(item.replacement)
+        // 3.17: «ур.» with the regex mode on is an abbreviation, not «ур» and any letter
+        AbbrevRule.pattern(item.term, item.ignoreCase)?.let { return Rule(it, emptyList(), item.ignoreCase, quoted, item.replacement) }
         for (extra in intArrayOf(Pattern.UNICODE_CHARACTER_CLASS, 0)) {
             try {
                 val p = Pattern.compile(item.term, flags or extra)

@@ -182,10 +182,11 @@ private fun ListeningOptions(speed: Float, sleepLeft: Int?, onSpeed: (Float) -> 
         DropdownMenu(expanded = sleepMenu, onDismissRequest = { sleepMenu = false }) {
             if (sleepLeft != null) DropdownMenuItem(text = { Text(stringResource(R.string.listen_timer_off)) },
                 onClick = { sleepMenu = false; onSleep(0) })
-            DropdownMenuItem(text = { Text(stringResource(R.string.sleep_chapter)) },
+            val times = SleepTimer.choices(androidx.compose.ui.platform.LocalContext.current)
+            if (SleepTimer.CHAPTER_END !in times) DropdownMenuItem(text = { Text(stringResource(R.string.sleep_chapter)) },
                 onClick = { sleepMenu = false; onSleep(SleepTimer.CHAPTER_END) })
-            for (minutes in SleepTimer.MINUTES) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.sleep_minutes_fmt, minutes)) },
+            for (minutes in times) {
+                DropdownMenuItem(text = { Text(if (minutes == SleepTimer.CHAPTER_END) stringResource(R.string.sleep_chapter) else stringResource(R.string.sleep_minutes_fmt, minutes)) },
                     onClick = { sleepMenu = false; onSleep(minutes) })
             }
         }

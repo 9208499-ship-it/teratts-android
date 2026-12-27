@@ -296,6 +296,7 @@
     <string name="download_in_progress">Downloading Models</string>
     <string name="edit_rule_title">Edit Rule</string>
     <string name="regex_mode_label">Regex Mode</string>
+    <string name="regex_inside_words">This will also change the insides of other words. For a separate word or abbreviation turn the regex mode off.</string>
     <string name="regex_pattern_label">Regex Pattern</string>
     <string name="fields_empty_msg">Fields cannot be empty</string>
     <string name="connecting">Connecting…</string>

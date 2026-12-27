@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Forward5
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.People
@@ -570,10 +571,17 @@ fun PlaybackScreen(
     // and reading at once, the screen went dark under the eyes)
     val view = androidx.compose.ui.platform.LocalView.current
     val awake = BookFont.awake.value
-    DisposableEffect(speaking, awake) {
-        view.keepScreenOn = !speaking || awake
-        onDispose { view.keepScreenOn = false }
+    // 3.17: read by eye — while the pages are touched: after a pause or the end of the book the screen
+    // stayed on all night. EYE_MINUTES without a touch, and the phone turns it off as it is set to.
+    LaunchedEffect(speaking, awake) {
+        if (speaking) { view.keepScreenOn = awake; return@LaunchedEffect }
+        androidx.compose.runtime.snapshotFlow { BookFont.touched.longValue }.collectLatest {
+            view.keepScreenOn = true
+            kotlinx.coroutines.delay(EYE_MINUTES * 60_000L)
+            view.keepScreenOn = false
+        }
     }
+    DisposableEffect(Unit) { onDispose { view.keepScreenOn = false } }
     // the place: share of this chapter (by characters where the text is laid out) and of the whole book
     val chapterShare = run {
         val r = book?.ranges?.getOrNull(shown)
@@ -1578,11 +1586,12 @@ private fun SleepButton(left: Int?, onSet: (Int) -> Unit, onMark: (() -> Unit)? 
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (m in com.brahmadeo.supertonic.tts.utils.SleepTimer.MINUTES) {
-                DropdownMenuItem(text = { Text(stringResource(AppR.string.sleep_minutes_fmt, m)) },
+            val times = com.brahmadeo.supertonic.tts.utils.SleepTimer.choices(androidx.compose.ui.platform.LocalContext.current)
+            for (m in times) {
+                DropdownMenuItem(text = { Text(if (m == chapterEnd) stringResource(AppR.string.sleep_chapter) else stringResource(AppR.string.sleep_minutes_fmt, m)) },
                     onClick = { open = false; onSet(m) })
             }
-            DropdownMenuItem(text = { Text(stringResource(AppR.string.sleep_chapter)) },
+            if (chapterEnd !in times) DropdownMenuItem(text = { Text(stringResource(AppR.string.sleep_chapter)) },
                 onClick = { open = false; onSet(chapterEnd) })
             if (left != null) {
                 DropdownMenuItem(text = { Text(stringResource(AppR.string.sleep_off)) },

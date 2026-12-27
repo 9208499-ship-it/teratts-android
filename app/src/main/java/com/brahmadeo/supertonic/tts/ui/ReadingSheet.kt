@@ -197,12 +197,17 @@ internal fun ReadingSheet(
             Spacer(modifier = Modifier.padding(top = 6.dp))
             Text(stringResource(AppR.string.sleep_title), style = MaterialTheme.typography.titleSmall)
             val chapterEnd = com.brahmadeo.supertonic.tts.utils.SleepTimer.CHAPTER_END
+            val sleepCtx = androidx.compose.ui.platform.LocalContext.current
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                for (m in com.brahmadeo.supertonic.tts.utils.SleepTimer.MINUTES) {
-                    FilterChip(selected = false, onClick = { onSleepTimer(m) },
+                // the last choice first; the order does not jump while the sheet is open
+                val times = remember { com.brahmadeo.supertonic.tts.utils.SleepTimer.choices(sleepCtx) }
+                for (m in times) {
+                    if (m == chapterEnd) FilterChip(selected = sleepLeft == chapterEnd, onClick = { onSleepTimer(m) },
+                        label = { Text(stringResource(AppR.string.sleep_chapter_chip)) })
+                    else FilterChip(selected = false, onClick = { onSleepTimer(m) },
                         label = { Text(stringResource(AppR.string.sleep_minutes_fmt, m)) })
                 }
-                FilterChip(selected = sleepLeft == chapterEnd, onClick = { onSleepTimer(chapterEnd) },
+                if (chapterEnd !in times) FilterChip(selected = sleepLeft == chapterEnd, onClick = { onSleepTimer(chapterEnd) },
                     label = { Text(stringResource(AppR.string.sleep_chapter_chip)) })
                 if (sleepLeft != null) {
                     FilterChip(selected = false, onClick = { onSleepTimer(0) },

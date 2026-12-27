@@ -2872,6 +2872,11 @@ fun LexiconEditDialog(
                         onCheckedChange = { isRegex = it }
                     )
                 }
+                if (isRegex && com.brahmadeo.supertonic.tts.utils.AbbrevRule.insideWords(term)) Text(
+                    text = stringResource(AppR.string.regex_inside_words),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
                 if (error != null) {
                     Text(
                         text = error!!,

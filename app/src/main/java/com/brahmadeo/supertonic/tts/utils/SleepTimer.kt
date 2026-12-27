@@ -208,6 +208,11 @@ object SleepTimer {
     }
 
     // ---- settings ----
+    /** 3.17: the times to choose from: the last one chosen comes first, the rest in order. */
+    fun choices(context: Context): List<Int> = ordered(p(context).getInt(KEY_LAST, 0))
+    internal fun ordered(last: Int): List<Int> =
+        if (last == CHAPTER_END || last > 0) listOf(last) + (MINUTES - last) else MINUTES
+
     fun last(context: Context) = p(context).getInt(KEY_LAST, 30)
     fun auto(context: Context) = p(context).getBoolean(KEY_AUTO, false)
     fun setAuto(context: Context, on: Boolean) { p(context).edit().putBoolean(KEY_AUTO, on).apply(); version++ }

@@ -174,6 +174,9 @@ internal fun Modifier.pageTexture(style: String): Modifier {
 }
 
 /** The book's type: its size and its kind (with serifs or without), as chosen in the reading sheet. */
+/** 3.17: minutes without a touch when reading by eye no longer keeps the screen on. */
+internal const val EYE_MINUTES = 10
+
 internal object BookFont {
     const val SERIF = "serif"
     const val SANS = "sans"
@@ -181,6 +184,8 @@ internal object BookFont {
     /** 3.15: up to 64 (was 30) — for readers with weak eyes. */
     const val MAX = 64f
     const val DEFAULT = 19f
+    /** 3.17: when the screen was last touched (elapsed ms, no oftener than every 5 s). */
+    val touched = androidx.compose.runtime.mutableLongStateOf(0L)
     val size = androidx.compose.runtime.mutableFloatStateOf(DEFAULT)
     val family = androidx.compose.runtime.mutableStateOf(SERIF)
     /**

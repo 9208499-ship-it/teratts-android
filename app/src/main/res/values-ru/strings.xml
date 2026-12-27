@@ -307,6 +307,7 @@
     <string name="download_in_progress">Загрузка голосов</string>
     <string name="edit_rule_title">Изменить правило</string>
     <string name="regex_mode_label">Режим регулярного выражения</string>
+    <string name="regex_inside_words">Замена сработает и внутри других слов. Для отдельного слова или сокращения выключите режим регулярного выражения.</string>
     <string name="regex_pattern_label">Регулярное выражение</string>
     <string name="fields_empty_msg">Поля не могут быть пустыми</string>
     <string name="connecting">Подключение…</string>
