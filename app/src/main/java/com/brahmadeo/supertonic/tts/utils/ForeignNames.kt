@@ -56,9 +56,30 @@ object ForeignNames {
     fun lookup(text: String, start: Int, word: String): String? {
         val lower = word.lowercase()
         names[lower]?.let { return it }
-        val name = alsoWords[lower] ?: return null
         val capital = word[0].isUpperCase() && word.substring(1) == lower.substring(1)
-        return if (capital && !startsSentence(text, start)) name else null
+        if (!capital) return null
+        val name = alsoWords[lower] ?: return armenian(lower) { startsSentence(text, start) }
+        return if (!startsSentence(text, start)) name else null
+    }
+
+    // ---- 3.19: «супруги Симон+ян»: the surnames in -ян, -янц keep the stress on «я» in every case ----
+    // (the built-in dictionary has «симо́нян», «пого́сян», «захар…»; without the stress «ян» was heard as «ин»)
+
+    private val ARMENIAN = Regex("([а-яё]*[аеёиоуыэюя][а-яё]*?)(янц|янс|ян)(а|у|ом|ем|ы)?")
+    /** With a capital, yet not such names: «Брайан», «Рамаяна»; «в Ледяном доме», «на Водяном», «в Серебряном Бору». */
+    private val NOT_ARMENIAN = Regex("бра|ра|рама|санта|" +
+        "(?:.*(?:вод|лед|земл|нефт|кост|трав|торф|льн|шерст|глин|дров|кров|жест|масл|сол|серебр|ветр|овс|плат|слюд|песч|стекл|холст))")
+    /** First in a sentence — also the ordinary words: «Рассеян он был», «Потерян ключ», «Афинян разбили». */
+    private val ORDINARY = Regex(".*(?:[аеёиоуыэюял]|мен|рон|член|един|шпын|глин|жен|афин|латин|вавилон|македон|карфаген|лакедемон|" +
+        "сабин|коринф|тер|мер|выр|ныр|пыр|ебр|ветр|литр|нит)")
+
+    private fun armenian(lower: String, first: () -> Boolean): String? {
+        val m = ARMENIAN.matchEntire(lower) ?: return null
+        val (stem, yan, end) = m.destructured
+        if (NOT_ARMENIAN.matches(stem)) return null
+        // «Потяну за верёвку», «Крестьяны»: at the beginning only the name as it is
+        if ((end.isNotEmpty() || ORDINARY.matches(stem)) && first()) return null
+        return stem + "я\u0301" + yan.substring(1) + end
     }
 
     /** Is the word at [start] the first of a sentence (or of a quoted phrase, a line of dialogue)? */
