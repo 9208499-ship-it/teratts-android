@@ -160,6 +160,12 @@ private fun bookPageOf(text: String, sentences: List<String>): BookPage? {
         }
     }
     if (paras.isEmpty()) return null
+    // 3.21: before Android 13 the system breaks no Russian words: the places are marked here
+    if (android.os.Build.VERSION.SDK_INT < 33 && BookFont.isCyrillic(text)) {
+        val (marked, at) = com.brahmadeo.supertonic.tts.utils.SoftHyphens.mark(text)
+        fun to(r: IntRange) = at[r.first.coerceIn(0, text.length)]..at[r.last.coerceIn(0, text.length)]
+        return BookPage(marked, paras.map { to(it) }, ranges.map { r -> r?.let { to(it) } })
+    }
     return BookPage(text, paras, ranges)
 }
 
