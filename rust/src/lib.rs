@@ -201,6 +201,7 @@ mod cores;
 mod tera;
 mod homo;
 mod ruaccent;
+mod rua2;
 mod stretch;
 mod pocket;
 mod pocketq;

@@ -345,7 +345,8 @@ fun LexiconScreen(
             // 1.87: справка — как писать правила словаря
             item { DictHelpRow() }
             // 2.00: омографы по RUAccent (скачивается по включению)
-            item { RuAccentRow() }
+            // 3.20: рядом новая версия 2.0; включена бывает только одна из двух
+            item { RuAccentRows() }
             // (1.78) народный словарь: делиться своими ударениями и пользоваться общими
             item { CommonDictCard() }
 
@@ -1049,32 +1050,43 @@ private fun FixTyposRow() {
     )
 }
 
-/** 2.00: «Омографы по RUAccent» — точнее встроенной сети, но тяжелее; скачивается по включению (≈97 МБ). */
+/** 2.00, 3.20: «Омографы по RUAccent» — новая 2.0 и прежняя; скачиваются по включению. */
 @Composable
-private fun RuAccentRow() {
+private fun RuAccentRows() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val assets = com.brahmadeo.supertonic.tts.utils.AssetManager
+    var used by remember { mutableStateOf(assets.ruAccent(context)) }
+    Column {
+        assets.Rua.values().forEach { m -> RuAccentRow(m, used == m) { used = assets.ruAccent(context) } }
+    }
+}
+
+@Composable
+private fun RuAccentRow(m: com.brahmadeo.supertonic.tts.utils.AssetManager.Rua, on: Boolean, changed: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val assets = com.brahmadeo.supertonic.tts.utils.AssetManager
     val scope = rememberCoroutineScope()
-    var on by remember { mutableStateOf(assets.ruAccentOn(context)) }
+    val new = m == assets.Rua.V2
     var progress by remember { mutableStateOf<Float?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(AppR.string.ruaccent_title), style = MaterialTheme.typography.bodyLarge)
-                Text(stringResource(if (assets.ruAccentReady(context)) AppR.string.ruaccent_desc else AppR.string.ruaccent_desc_download),
+                Text(stringResource(if (new) AppR.string.ruaccent2_title else AppR.string.ruaccent_title), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(if (assets.ruAccentReady(context, m)) (if (new) AppR.string.ruaccent2_desc else AppR.string.ruaccent_desc)
+                    else if (new) AppR.string.ruaccent2_desc_download else AppR.string.ruaccent_desc_download),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = on, enabled = progress == null, onCheckedChange = { v ->
                 error = null
-                if (v && !assets.ruAccentReady(context)) progress = 0f
+                if (v && !assets.ruAccentReady(context, m)) progress = 0f
                 scope.launch {
                     try {
-                        assets.setRuAccent(context, v) { x -> scope.launch { progress = x } }
+                        assets.setRuAccent(context, m, v) { x -> scope.launch { progress = x } }
                     } catch (ex: Exception) {
                         error = context.getString(AppR.string.engine_download_failed, ex.message ?: "?")
                     }
-                    on = assets.ruAccentOn(context)
+                    changed()
                     progress = null
                 }
             })
@@ -1084,9 +1096,9 @@ private fun RuAccentRow() {
             Text(stringResource(AppR.string.ruaccent_downloading, (p * 100).toInt()), style = MaterialTheme.typography.bodySmall)
         }
         error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        if (!on && progress == null && assets.ruAccentReady(context)) {
-            TextButton(onClick = { assets.deleteRuAccent(context); on = false }) {
-                Text(stringResource(AppR.string.ruaccent_delete, assets.ruAccentSizeMb(context)))
+        if (!on && progress == null && assets.ruAccentReady(context, m)) {
+            TextButton(onClick = { assets.deleteRuAccent(context, m); changed() }) {
+                Text(stringResource(AppR.string.ruaccent_delete, assets.ruAccentSizeMb(context, m)))
             }
         }
     }

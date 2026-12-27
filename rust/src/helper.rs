@@ -705,7 +705,7 @@ pub struct TextToSpeech {
     pub kind: ModelKind,
     homo: Option<HomoRuntime>,
     /// 2.00: RUAccent for homographs when switched on in the settings (loaded on first use, see ruaccent.rs)
-    rua: Option<crate::ruaccent::RuaRuntime>,
+    rua: Option<crate::ruaccent::Rua>,
     rua_dir: String,
     tera: Option<TeraGraphs>,
     pocket: Option<crate::pocket::Pocket>,
@@ -727,7 +727,7 @@ impl TextToSpeech {
         match crate::ruaccent::wanted() {
             Some(d) if d != self.rua_dir => {
                 self.rua_dir = d.clone();
-                self.rua = match crate::ruaccent::RuaRuntime::load(Path::new(&d), 2) {
+                self.rua = match crate::ruaccent::Rua::load(Path::new(&d), 2) {
                     Ok(r) => Some(r),
                     Err(e) => { log::warn!("RUAccent unavailable: {e:?}"); None }
                 };
@@ -739,7 +739,14 @@ impl TextToSpeech {
 
     /// Context-dependent stress on the homographs of a Russian text (stress already written stays).
     fn homographs(&mut self, mut source: String) -> String {
-        if let Some(ra) = self.rua.as_mut() {
+        if let Some(crate::ruaccent::Rua::V2(ra)) = self.rua.as_mut() {
+            // 3.20: version 2.0 is right more often than the rules written for 1.6 («Берег+а рек+и»,
+            // «потер р+уки»), so it goes first; the rules and silero's network take what it does not know
+            match ra.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("RUAccent 2.0 failed: {e:?}") }
+            if let Some(h) = self.homo.as_mut() {
+                match h.resolve(&source) { Ok(t) => source = t, Err(e) => log::warn!("homograph pass failed: {e:?}") }
+            }
+        } else if let Some(ra) = self.rua.as_mut() {
             // 2.07: RUAccent no longer takes the place of the built-in pass wholly: the clear cases
             // by the rules first (RUAccent left "сестры" undecided every time, the rules tell
             // "у сестры́" from "мои сёстры"), then RUAccent (better on "замок", "мука", "атлас"),
@@ -769,7 +776,7 @@ impl TextToSpeech {
         if let Some(h) = self.homo.as_ref() { for v in h.variants(word_lower) { if !known(&out, &v) { out.push(v) } } }
         // (3.7: RUAccent's «ст+екла» is the built-in «ст+ёкла», not a third reading)
         let built_in = out.clone();
-        if let Some(vs) = self.rua.as_ref().and_then(|r| r.data().variants(word_lower)) {
+        if let Some(vs) = self.rua.as_ref().and_then(|r| r.variants(word_lower)) {
             for v in vs {
                 if !known(&out, v) && !built_in.iter().any(|o| crate::homo::same_reading(o, v)) { out.push(v.clone()) }
             }

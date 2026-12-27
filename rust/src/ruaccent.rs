@@ -47,12 +47,17 @@ const SIDE: usize = 40;
 
 pub struct RuaData {
     omo: HashMap<String, Vec<String>>,
+    bpe: Bpe,
+    token_re: Regex,
+}
+
+/// Byte-level BPE of a tokenizer.json — shared with version 2.0 (rua2.rs).
+pub struct Bpe {
     vocab: HashMap<String, i64>,
     ranks: HashMap<(String, String), usize>,
     added: HashMap<String, i64>,
     added_max: usize,
     b2u: Vec<char>,
-    token_re: Regex,
 }
 
 /// GPT-2's byte → printable character table.
@@ -92,13 +97,14 @@ pub struct RuaCand {
     pub asked: Vec<String>,
 }
 
-impl RuaData {
+pub fn read_json(dir: &Path, name: &str) -> Result<J> {
+    let p = dir.join(name);
+    Ok(serde_json::from_str(&std::fs::read_to_string(&p).with_context(|| format!("read {}", p.display()))?)?)
+}
+
+impl Bpe {
     pub fn load(dir: &Path) -> Result<Self> {
-        let read = |name: &str| -> Result<J> {
-            let p = dir.join(name);
-            Ok(serde_json::from_str(&std::fs::read_to_string(&p).with_context(|| format!("read {}", p.display()))?)?)
-        };
-        let tj = read("tokenizer.json")?;
+        let tj = read_json(dir, "tokenizer.json")?;
         let vocab: HashMap<String, i64> = serde_json::from_value(tj["model"]["vocab"].clone()).context("vocab")?;
         let mut ranks = HashMap::new();
         for (i, m) in tj["model"]["merges"].as_array().context("merges")?.iter().enumerate() {
@@ -115,10 +121,7 @@ impl RuaData {
             if let (Some(c), Some(id)) = (a["content"].as_str(), a["id"].as_i64()) { added.insert(c.to_string(), id); }
         }
         let added_max = added.keys().map(|k| k.chars().count()).max().unwrap_or(0);
-        let mut omo: HashMap<String, Vec<String>> = serde_json::from_value(read("omographs.json")?).context("omographs")?;
-        omo.insert("коса".into(), vec!["к+оса".into(), "кос+а".into()]);
-        for a in crate::homo::ASK_AS { omo.entry(a.word.into()).or_insert_with(|| a.own_vec()); }
-        Ok(RuaData { omo, vocab, ranks, added, added_max, b2u: bytes_to_unicode(), token_re: Regex::new(r"\w+|[^\w\s]+").unwrap() })
+        Ok(Bpe { vocab, ranks, added, added_max, b2u: bytes_to_unicode() })
     }
 
     // ---- tokenizer: added tokens first (leftmost, longest), the rest GPT-2 byte-level BPE ----
@@ -206,12 +209,22 @@ impl RuaData {
         ids
     }
 
+}
+
+impl RuaData {
+    pub fn load(dir: &Path) -> Result<Self> {
+        let mut omo: HashMap<String, Vec<String>> = serde_json::from_value(read_json(dir, "omographs.json")?).context("omographs")?;
+        omo.insert("коса".into(), vec!["к+оса".into(), "кос+а".into()]);
+        for a in crate::homo::ASK_AS { omo.entry(a.word.into()).or_insert_with(|| a.own_vec()); }
+        Ok(RuaData { omo, bpe: Bpe::load(dir)?, token_re: Regex::new(r"\w+|[^\w\s]+").unwrap() })
+    }
+
     /// RobertaProcessing for a pair: <s> A </s></s> B </s>
     pub fn encode_pair(&self, a: &str, b: &str) -> Vec<i64> {
         let mut ids = vec![CLS];
-        ids.extend(self.encode_one(a));
+        ids.extend(self.bpe.encode_one(a));
         ids.extend([SEP, SEP]);
-        ids.extend(self.encode_one(b));
+        ids.extend(self.bpe.encode_one(b));
         ids.push(SEP);
         ids.truncate(512);
         ids
@@ -376,13 +389,29 @@ impl RuaRuntime {
     pub fn data(&self) -> &RuaData { &self.data }
 }
 
+/// The version in the folder: 2.0 brings words.json (rua2.rs), 1.6 — omographs.json.
+pub enum Rua { V1(RuaRuntime), V2(crate::rua2::Rua2) }
+
+impl Rua {
+    pub fn load(dir: &Path, threads: usize) -> Result<Self> {
+        if dir.join("words.json").exists() { Ok(Rua::V2(crate::rua2::Rua2::load(dir, threads)?)) } else { Ok(Rua::V1(RuaRuntime::load(dir, threads)?)) }
+    }
+    /// [yo]: the word's readings differ in «ё» — 1.6 cannot tell them, 2.0 can.
+    pub fn resolve(&mut self, text: &str, yo: impl Fn(&str) -> bool) -> Result<String> {
+        match self { Rua::V1(r) => r.resolve(text, yo), Rua::V2(r) => r.resolve(text) }
+    }
+    pub fn variants(&self, word_lower: &str) -> Option<&Vec<String>> {
+        match self { Rua::V1(r) => r.data().variants(word_lower), Rua::V2(r) => r.variants(word_lower) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn pretok_gpt2() {
-        let p = |s: &str| RuaData::pretok(&s.chars().collect::<Vec<_>>());
+        let p = |s: &str| Bpe::pretok(&s.chars().collect::<Vec<_>>());
         assert_eq!(p("Ржавый   "), vec!["Ржавый", "   "]);
         assert_eq!(p("a  b"), vec!["a", " ", " b"]);
         assert_eq!(p(", 12 - ok"), vec![",", " 12", " -", " ok"]);

@@ -822,6 +822,9 @@
     <string name="ruaccent_title">Омографы по RUAccent</string>
     <string name="ruaccent_desc">Большая нейросеть для ударений в словах вроде «за́мок / замо́к»: ошибается примерно вдвое реже встроенной и знает больше таких слов, но готовит текст медленнее.</string>
     <string name="ruaccent_desc_download">Большая нейросеть для ударений в словах вроде «за́мок / замо́к»: ошибается примерно вдвое реже встроенной, но медленнее. Скачать ≈ 97 МБ.</string>
+    <string name="ruaccent2_title">Омографы по RUAccent 2.0 (новая)</string>
+    <string name="ruaccent2_desc">Новая нейросеть для ударений в словах вроде «за́мок / замо́к»: ошибается реже прежней, сама ставит «ё» и готовит текст быстрее.</string>
+    <string name="ruaccent2_desc_download">Новая нейросеть для ударений в словах вроде «за́мок / замо́к»: ошибается реже прежней, сама ставит «ё» и готовит текст быстрее. Скачать ≈ 40 МБ.</string>
     <string name="ruaccent_downloading">Скачивается RUAccent: %1$d%%</string>
     <string name="ruaccent_delete">Удалить RUAccent (%1$d МБ)</string>
     <!-- 2.00: sleep timer -->

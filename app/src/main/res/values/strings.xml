@@ -822,6 +822,9 @@
     <string name="ruaccent_title">Homographs by RUAccent</string>
     <string name="ruaccent_desc">A larger network for stress in words like «за́мок» / «замо́к»: about half the mistakes of the built-in one, knows more such words, but slower to prepare text.</string>
     <string name="ruaccent_desc_download">A larger network for stress in words like «за́мок» / «замо́к»: about half the mistakes of the built-in one, but slower. Download ≈ 97 MB.</string>
+    <string name="ruaccent2_title">Homographs by RUAccent 2.0 (new)</string>
+    <string name="ruaccent2_desc">A new network for stress in words like «за́мок» / «замо́к»: fewer mistakes than the previous one, writes «ё», faster to prepare text.</string>
+    <string name="ruaccent2_desc_download">A new network for stress in words like «за́мок» / «замо́к»: fewer mistakes than the previous one, writes «ё», faster to prepare text. Download ≈ 40 MB.</string>
     <string name="ruaccent_downloading">Downloading RUAccent: %1$d%%</string>
     <string name="ruaccent_delete">Delete RUAccent (%1$d MB)</string>
     <!-- 2.00: sleep timer -->
