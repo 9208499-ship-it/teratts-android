@@ -186,6 +186,10 @@ internal object BookFont {
     const val DEFAULT = 19f
     /** 3.17: when the screen was last touched (elapsed ms, no oftener than every 5 s). */
     val touched = androidx.compose.runtime.mutableLongStateOf(0L)
+    fun touch() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - touched.longValue > 5_000L) touched.longValue = now
+    }
     val size = androidx.compose.runtime.mutableFloatStateOf(DEFAULT)
     val family = androidx.compose.runtime.mutableStateOf(SERIF)
     /**

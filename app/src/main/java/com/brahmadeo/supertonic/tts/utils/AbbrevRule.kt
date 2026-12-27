@@ -12,11 +12,12 @@ object AbbrevRule {
     private val ABBREV = Regex("(?:\\p{L}{1,5}\\.)+")
     private val LETTERS = Regex("[\\p{L}.]{1,5}")
 
-    fun pattern(term: String, ignoreCase: Boolean): Pattern? {
+    /** «вс.» → «вс+ё» is a real expression (three letters found, three written): only a longer reading is taken for an abbreviation. */
+    fun pattern(term: String, replacement: String, ignoreCase: Boolean): Pattern? {
         val t = term.trim()
-        if (!ABBREV.matches(t)) return null
+        if (!ABBREV.matches(t) || replacement.count { it.isLetter() } <= t.length) return null
         val flags = if (ignoreCase) Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE else 0
-        return Pattern.compile("(?<![\\p{L}\\u0301+])" + Pattern.quote(t), flags)
+        return Pattern.compile("(?<![\\p{L}\\u0301+])" + Pattern.quote(t) + "(?!\\p{L}{1,3}\\.)", flags)   // «т.» is not the start of «т.е.»
     }
 
     /** A regex this short and plain changes the insides of other words: the editor says so. */

@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,7 +38,10 @@ internal fun ListeningPlayer(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false
     )) {
         val name = stringResource(R.string.listen_large)
-        Surface(Modifier.fillMaxSize().semantics { paneTitle = name }) {
+        // the dialog has a window of its own: its touches count too (BookFont.touched)
+        Surface(Modifier.fillMaxSize().semantics { paneTitle = name }.pointerInput(Unit) {
+            awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); BookFont.touch() } }
+        }) {
             BoxWithConstraints(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                 val short = maxHeight < 420.dp
                 val wide = maxWidth >= 560.dp && short
@@ -183,12 +188,12 @@ private fun ListeningOptions(speed: Float, sleepLeft: Int?, onSpeed: (Float) -> 
             if (sleepLeft != null) DropdownMenuItem(text = { Text(stringResource(R.string.listen_timer_off)) },
                 onClick = { sleepMenu = false; onSleep(0) })
             val times = SleepTimer.choices(androidx.compose.ui.platform.LocalContext.current)
-            if (SleepTimer.CHAPTER_END !in times) DropdownMenuItem(text = { Text(stringResource(R.string.sleep_chapter)) },
-                onClick = { sleepMenu = false; onSleep(SleepTimer.CHAPTER_END) })
             for (minutes in times) {
                 DropdownMenuItem(text = { Text(if (minutes == SleepTimer.CHAPTER_END) stringResource(R.string.sleep_chapter) else stringResource(R.string.sleep_minutes_fmt, minutes)) },
                     onClick = { sleepMenu = false; onSleep(minutes) })
             }
+            if (SleepTimer.CHAPTER_END !in times) DropdownMenuItem(text = { Text(stringResource(R.string.sleep_chapter)) },
+                onClick = { sleepMenu = false; onSleep(SleepTimer.CHAPTER_END) })
         }
     }
 }

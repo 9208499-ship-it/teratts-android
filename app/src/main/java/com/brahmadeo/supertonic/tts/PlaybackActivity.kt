@@ -851,9 +851,7 @@ class PlaybackActivity : ComponentActivity() {
     /** 3.17: a touch or a key — the screen stays on for reading by eye (see EYE_MINUTES). */
     override fun onUserInteraction() {
         super.onUserInteraction()
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - com.brahmadeo.supertonic.tts.ui.BookFont.touched.longValue > 5_000L)
-            com.brahmadeo.supertonic.tts.ui.BookFont.touched.longValue = now
+        com.brahmadeo.supertonic.tts.ui.BookFont.touch()
     }
 
     override fun onPause() {

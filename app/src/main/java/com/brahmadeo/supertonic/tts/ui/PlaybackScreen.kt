@@ -573,8 +573,9 @@ fun PlaybackScreen(
     val awake = BookFont.awake.value
     // 3.17: read by eye — while the pages are touched: after a pause or the end of the book the screen
     // stayed on all night. EYE_MINUTES without a touch, and the phone turns it off as it is set to.
-    LaunchedEffect(speaking, awake) {
-        if (speaking) { view.keepScreenOn = awake; return@LaunchedEffect }
+    // (a paused chapter is still «speaking» for half an hour: what counts here is the sound)
+    LaunchedEffect(isPlaying, awake) {
+        if (isPlaying) { view.keepScreenOn = awake; return@LaunchedEffect }
         androidx.compose.runtime.snapshotFlow { BookFont.touched.longValue }.collectLatest {
             view.keepScreenOn = true
             kotlinx.coroutines.delay(EYE_MINUTES * 60_000L)
