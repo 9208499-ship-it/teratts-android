@@ -646,7 +646,7 @@
     <string name="prep_failed_chapter">chapter %1$d: %2$s</string>
     <string name="prep_why_engine">the voice engine could not be loaded</string>
     <string name="prep_why_write">chapter %1$d could not be saved (out of space?)</string>
-    <string name="prep_note_done_except">Ready, except: %1$s. These chapters are read live and prepared again next time.</string>
+    <string name="prep_note_done_except">Ready, except: %1$s. These chapters are read live. To try them again tap «Start now».</string>
     <string name="prep_note_reading">Stopped: the reading started. It goes on after it, if the phone is on the charger.</string>
     <string name="prep_note_hand">Stopped by hand.</string>
     <string name="prep_note_failed">Error: %1$s</string>
@@ -680,6 +680,13 @@
     <string name="folder_watching">Watching folder «%1$s»</string>
     <string name="folder_other">Another folder…</string>
     <string name="folder_stop">Stop watching</string>
+    <string name="prep_save_ready">Save the ready book to the folder</string>
+    <string name="prep_save_ready_hint">When every chapter is voiced, the book is written to files in the audiobook folder (below). Chapters before your place are voiced too. The book takes its space twice: here and in the folder</string>
+    <string name="prep_save_now">Save the book to the folder</string>
+    <string name="prep_save_ask">Chapters ready: %1$d. They are taken as they are; the rest are voiced first, which may take hours. Reading stops meanwhile.</string>
+    <string name="prep_saving">Saving the book: chapter %1$d of %2$d</string>
+    <string name="prep_save_failed">The book is not saved whole: %1$s. Tap «Save the book to the folder» again — what is ready is skipped.</string>
+    <string name="prep_silent">The voice could not say (a short pause instead): %1$s.</string>
     <string name="prep_clean_read">Delete audio of finished books</string>
     <string name="prep_clean_read_hint">Read 90 percent or more and not opened for two weeks</string>
     <string name="update_beta_mark">(beta)</string>

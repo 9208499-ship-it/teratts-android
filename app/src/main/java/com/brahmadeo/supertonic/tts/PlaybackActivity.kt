@@ -349,6 +349,8 @@ class PlaybackActivity : ComponentActivity() {
                 if (isExportingState.value) {
                     exportCurrentState.intValue = current
                     exportTotalState.intValue = total
+                } else if (PlaybackService.exporting) {
+                    // a book being saved by itself or from the settings (3.18): not the reading's place
                 } else if (peekState.value != null) {
                     voiceIndex = current
                     updateIndexState(current)
@@ -1478,14 +1480,7 @@ class PlaybackActivity : ComponentActivity() {
         File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Supertonic Audio")
 
     /** The book's name, fit for a folder name; null if no book is being read. */
-    private fun bookFileName(): String? {
-        val path = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this) ?: return null
-        val utils = com.brahmadeo.supertonic.tts.utils.EbookManager
-        val title = utils.getRecentBooks(this).firstOrNull { it.path == path }?.let { utils.displayTitle(this, it) }
-            ?: utils.readableTitle(utils.originalName(this, path)) ?: getString(R.string.export_book_default_name)
-        return com.brahmadeo.supertonic.tts.utils.AudioPublisher.safeName(title)
-            .ifEmpty { getString(R.string.export_book_default_name) }
-    }
+    private fun bookFileName(): String? = com.brahmadeo.supertonic.tts.utils.BookSession.folderName(this)
 
     /**
      * The text on screen to an audio file. A chapter of a book goes to the book's folder as

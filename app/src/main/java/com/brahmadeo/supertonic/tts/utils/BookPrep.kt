@@ -33,6 +33,8 @@ object BookPrep {
     const val ACTION_STOP = "STOP_PREPARE"
     /** 2.07: the chapter in the player made anew (its prepared audio let go; read live from the phrase heard). */
     const val ACTION_REDO_CHAPTER = "PREP_REDO_CHAPTER"
+    /** 3.18: the open book saved into files now (the settings' button). */
+    const val ACTION_SAVE = "PREP_SAVE_BOOK"
     private const val TAG = "TeraPrep"
     private const val KEY_HOLD = "hold_until"
     private const val HOLD_MS = 3 * 60 * 60_000L
@@ -63,6 +65,58 @@ object BookPrep {
         val own = BookVoice.get(context, File(bookPath).name)?.voice ?: return voicePath(context)
         val f = File(File(context.filesDir, "${AssetManager.MODEL_VERSION}/voice_styles"), own)
         return if (f.exists()) f.absolutePath else voicePath(context)
+    }
+
+    // ---- 3.18: the prepared book saved into files by itself (4PDA: 35 chapters made overnight, and no book in the folder) ----
+    private const val KEY_SAVE = "save_ready"
+    private const val SAVE_TRIES = 3
+    fun saveWhenReady(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SAVE, false)
+    fun setSaveWhenReady(context: Context, on: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SAVE, on).apply()
+
+    /** What was saved (or tried) of each book: its chapters, the voice and the folder in one mark. */
+    private fun saves(c: Context) = c.getSharedPreferences("TeraPrepSaved", Context.MODE_PRIVATE)
+    fun saveMark(context: Context, texts: List<String>, voicePath: String): String =
+        Integer.toHexString((texts.map { textKey(it) } + File(voicePath).name + "${AudioFolder.tree(context)}").hashCode())
+    /** Is there still something to save by itself: not saved so yet, and not failed several times. */
+    fun toSave(context: Context, bookPath: String, mark: String): Boolean {
+        val was = saves(context).getString(bookDir(context, bookPath).name, null) ?: return true
+        return was.substringBefore('|') != mark || (was.substringAfter('|').toIntOrNull() ?: return false) < SAVE_TRIES
+    }
+    fun saved(context: Context, bookPath: String, mark: String, ok: Boolean) {
+        val key = bookDir(context, bookPath).name
+        val was = saves(context).getString(key, null)?.takeIf { it.substringBefore('|') == mark }
+        val tries = (was?.substringAfter('|')?.toIntOrNull() ?: 0) + 1
+        saves(context).edit().putString(key, mark + "|" + if (ok) "saved" else tries).apply()
+    }
+
+    /** The voice each file of a saved book was made in (none written down — before 3.18, taken as it is). */
+    private fun fileVoices(c: Context) = c.getSharedPreferences("TeraSavedVoices", Context.MODE_PRIVATE)
+    fun otherVoice(c: Context, dir: String, name: String, voice: String) =
+        fileVoices(c).getString("$dir/$name", null)?.let { it != voice } ?: false
+    fun setFileVoice(c: Context, dir: String, name: String, voice: String) =
+        fileVoices(c).edit().putString("$dir/$name", voice).apply()
+
+    // ---- 3.18: chapters with a phrase the voice cannot say (made over and over at every start, 4PDA) ----
+    private fun fails(c: Context) = c.getSharedPreferences("TeraPrepFails", Context.MODE_PRIVATE)
+    /** By the chapter's text and today's settings: another voice or a word put in the dictionary — tried afresh. */
+    private fun failKey(c: Context, bookPath: String, text: String, voicePath: String) =
+        bookDir(c, bookPath).name + "|" + textKey(text) + "|" + fingerprint(c, voicePath)
+    /** How many times the chapter could not be made, and which phrase it was; 0 — made, with these phrases left silent. */
+    fun trouble(context: Context, bookPath: String, text: String, voicePath: String): Pair<Int, String>? =
+        fails(context).getString(failKey(context, bookPath, text, voicePath), null)
+            ?.let { (it.substringBefore('|').toIntOrNull() ?: 0) to it.substringAfter('|') }
+    /** The chapter not made ([made] false: once more), or made ([why] — its silent phrases, null — whole). */
+    fun setTrouble(context: Context, bookPath: String, text: String, voicePath: String, made: Boolean, why: String?) {
+        val key = failKey(context, bookPath, text, voicePath)
+        val n = if (made) 0 else (trouble(context, bookPath, text, voicePath)?.first ?: 0) + 1
+        if (why == null) { if (fails(context).contains(key)) fails(context).edit().remove(key).apply() }
+        else fails(context).edit().putString(key, "$n|$why").apply()
+    }
+    private fun forgetTrouble(context: Context, dirName: String?) {
+        val e = fails(context).edit()
+        for (k in fails(context).all.keys) if (dirName == null || k.startsWith("$dirName|")) e.remove(k)
+        e.apply()
     }
 
     /** Stopped from the notification: the system's job does not start it again for a few hours. */
@@ -257,6 +311,15 @@ object BookPrep {
         }
     }
 
+    /** 3.18: the open book into files now; chapters not made yet are voiced first (as «Сохранить» in the player does). */
+    fun saveNow(context: Context) {
+        now.value = context.getString(com.brahmadeo.supertonic.tts.R.string.notif_exporting)
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(context,
+                Intent(context, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java).setAction(ACTION_SAVE))
+        } catch (e: Exception) { Log.w(TAG, "save: ${e.message}"); now.value = null }
+    }
+
     // ---- where and what ----
     fun bookDir(context: Context, bookPath: String): File {
         val base = context.getExternalFilesDir(null) ?: context.filesDir
@@ -399,6 +462,7 @@ object BookPrep {
     /** The prepared audio of one book only (the open one): it is made again with today's settings. */
     fun deleteBook(context: Context, bookPath: String) {
         bookDir(context, bookPath).deleteRecursively()
+        forgetTrouble(context, bookDir(context, bookPath).name)
     }
 
     /**
@@ -604,6 +668,7 @@ object BookPrep {
     /** Frees the space: every prepared chapter of every book. */
     fun deleteAll(context: Context) {
         File(context.getExternalFilesDir(null) ?: context.filesDir, "prepared").deleteRecursively()
+        forgetTrouble(context, null)
     }
 
     /**

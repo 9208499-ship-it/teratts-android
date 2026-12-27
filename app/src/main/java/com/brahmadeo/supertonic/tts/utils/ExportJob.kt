@@ -44,14 +44,14 @@ object ExportJob {
     @Volatile var runningHere = false
 
     class Job(val lang: String, val stylePath: String, val speed: Float, val steps: Int,
-              val outputDir: String, val book: String?)
+              val outputDir: String, val book: String?, val mark: String? = null)
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun start(c: Context, lang: String, stylePath: String, speed: Float, steps: Int, outputDir: String, book: String?) {
+    fun start(c: Context, lang: String, stylePath: String, speed: Float, steps: Int, outputDir: String, book: String?, mark: String? = null) {
         prefs(c).edit().clear()
             .putString("lang", lang).putString("style", stylePath).putFloat("speed", speed)
-            .putInt("steps", steps).putString("dir", outputDir).putString("book", book)
+            .putInt("steps", steps).putString("dir", outputDir).putString("book", book).putString("mark", mark)
             .putInt("saved", 0).putInt("attempts", 0)
             .commit()
         arm(c)
@@ -74,7 +74,7 @@ object ExportJob {
         val p = prefs(c)
         val dir = p.getString("dir", null) ?: return null
         return Job(p.getString("lang", "ru") ?: "ru", p.getString("style", "") ?: "",
-            p.getFloat("speed", 1f), p.getInt("steps", 5), dir, p.getString("book", null))
+            p.getFloat("speed", 1f), p.getInt("steps", 5), dir, p.getString("book", null), p.getString("mark", null))
     }
 
     private fun alarms(c: Context) = c.getSystemService(Context.ALARM_SERVICE) as? AlarmManager

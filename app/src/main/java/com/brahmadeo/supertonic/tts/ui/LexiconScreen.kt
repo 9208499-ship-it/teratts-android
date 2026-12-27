@@ -602,6 +602,35 @@ private fun PrepSection() {
                         Text(stringResource(AppR.string.prep_redo_book_yes)) } },
                     dismissButton = { TextButton(onClick = { askRedo = false }) { Text(stringResource(android.R.string.cancel)) } }
                 )
+                // 3.18: the book ready — into files by itself, or now
+                var saveReady by remember { mutableStateOf(prep.saveWhenReady(context)) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(AppR.string.prep_save_ready), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(AppR.string.prep_save_ready_hint), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = saveReady, onCheckedChange = { v ->
+                        if (!v || canSaveAudio(context)) {
+                            saveReady = v; prep.setSaveWhenReady(context, v)
+                            if (v) prep.kick(context)
+                        }
+                    })
+                }
+                var askSave by remember { mutableStateOf(false) }
+                if (book != null) TextButton(onClick = { askSave = true }, enabled = working == null) {
+                    Text(stringResource(AppR.string.prep_save_now)) }
+                if (askSave) androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { askSave = false },
+                    title = { Text(stringResource(AppR.string.prep_save_now)) },
+                    text = { Text(stringResource(AppR.string.prep_save_ask, status.first)) },
+                    confirmButton = { TextButton(onClick = {
+                        askSave = false
+                        if (canSaveAudio(context)) prep.saveNow(context)
+                        tick++
+                    }) { Text(stringResource(AppR.string.save_button)) } },
+                    dismissButton = { TextButton(onClick = { askSave = false }) { Text(stringResource(android.R.string.cancel)) } }
+                )
                 // the audio of books read (90 % and more, not opened for two weeks) deleted by itself
                 var clean by remember { mutableStateOf(prep.autoClean(context)) }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -619,6 +648,18 @@ private fun PrepSection() {
         }
         RemotePrepRow(book)
     }
+}
+
+/** Before Android 10 files in Music need the permission: asked for here, the action is then repeated by the user. */
+private fun canSaveAudio(context: android.content.Context): Boolean {
+    val perm = android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q ||
+        com.brahmadeo.supertonic.tts.utils.AudioFolder.tree(context) != null ||
+        androidx.core.content.ContextCompat.checkSelfPermission(context, perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) return true
+    val activity = context as? android.app.Activity ?: (context as? android.content.ContextWrapper)?.baseContext as? android.app.Activity
+    if (activity != null) androidx.core.app.ActivityCompat.requestPermissions(activity, arrayOf(perm), 0)
+    android.widget.Toast.makeText(context, AppR.string.export_need_permission, android.widget.Toast.LENGTH_LONG).show()
+    return false
 }
 
 /** New versions: once a day at start (can be turned off), or checked now by hand. */

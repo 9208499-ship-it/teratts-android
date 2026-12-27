@@ -289,6 +289,15 @@ object BookSession {
      * Every chapter of the current book with real text and its title from the table of contents
      * (the first entry pointing to that file), for saving the book to audio files. The session is not moved.
      */
+    /** The open book's name fit for a folder name (its saved audio); null if no book is being read. */
+    fun folderName(context: Context): String? {
+        val path = currentPath(context) ?: return null
+        val name = context.getString(com.brahmadeo.supertonic.tts.R.string.export_book_default_name)
+        val title = EbookManager.getRecentBooks(context).firstOrNull { it.path == path }?.let { EbookManager.displayTitle(context, it) }
+            ?: EbookManager.readableTitle(EbookManager.originalName(context, path)) ?: name
+        return AudioPublisher.safeName(title).ifEmpty { name }
+    }
+
     suspend fun chaptersWithTitles(context: Context, bookPath: String? = null): List<TitledChapter> {
         val path = bookPath ?: currentPath(context) ?: return emptyList()
         val file = File(path)
