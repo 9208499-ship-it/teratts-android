@@ -1057,7 +1057,7 @@ private fun RuAccentRows() {
     val assets = com.brahmadeo.supertonic.tts.utils.AssetManager
     var used by remember { mutableStateOf(assets.ruAccent(context)) }
     Column {
-        assets.Rua.values().forEach { m -> RuAccentRow(m, used == m) { used = assets.ruAccent(context) } }
+        com.brahmadeo.supertonic.tts.utils.AssetManager.Rua.values().forEach { m -> RuAccentRow(m, used == m) { used = assets.ruAccent(context) } }
     }
 }
 
@@ -1066,7 +1066,7 @@ private fun RuAccentRow(m: com.brahmadeo.supertonic.tts.utils.AssetManager.Rua, 
     val context = androidx.compose.ui.platform.LocalContext.current
     val assets = com.brahmadeo.supertonic.tts.utils.AssetManager
     val scope = rememberCoroutineScope()
-    val new = m == assets.Rua.V2
+    val new = m == com.brahmadeo.supertonic.tts.utils.AssetManager.Rua.V2
     var progress by remember { mutableStateOf<Float?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
