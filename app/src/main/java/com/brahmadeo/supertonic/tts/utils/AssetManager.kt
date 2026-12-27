@@ -423,9 +423,17 @@ object AssetManager {
     // Скачивается по включению (≈97 МБ, с проверкой), в памяти — только когда включена. ----
     // 3.20: рядом версия 2.0 («small», сжата до 8 бит, ≈40 МБ): на той же 1741 фразе на пятую часть меньше ошибок,
     // пишет «ё», в 8 раз быстрее (rust/src/rua2.rs). Включена бывает только одна.
-    // 3.22: прежняя (V1) больше не предлагается: работает у тех, у кого скачана, пока не скачают 2.0, — и удаляется.
+    // 3.22: вместо «small» — «medium» (12 слоёв, тоже 8 бит, ≈48 МБ): на той же фразе ошибок 107 против 131, время
+    // вдвое больше, но всё ещё втрое меньше, чем у 1.6. Прежние (S2, V1) больше не предлагаются: работают у тех,
+    // у кого скачаны, пока не скачают новую, — и удаляются.
     enum class Rua(val key: String, val folder: String, val url: String, val files: List<Remote>) {
-        V2("homo_ruaccent2", "rua2", "https://github.com/9208499-ship-it/teratts-android/releases/download/models-ruaccent-v2", listOf(
+        V2("homo_ruaccent2m", "rua2m", "https://github.com/9208499-ship-it/teratts-android/releases/download/models-ruaccent-v2m", listOf(
+            Remote("model.onnx", 35149452L, "5b46e529f2f208c0fef40d09d6b4d8d1f2ab3684e27ab1275a08e5ff6d868804"),
+            Remote("tokenizer.json", 2531615L, "72460665ab83ea8ec205484a7b8b423ca8cee92457c36fa9b6b50637a150e2a1"),
+            Remote("var.bin", 7606308L, "564c3c61d0aedc431a54ef9c82374a9df546c23ab3f084a54d08f232bbb1306a"),
+            Remote("words.json", 2524558L, "b70f033dcaf5fa9b9e97f40b8f446743205a887a318d713c68aa1f86073cc4fa")
+        )),
+        S2("homo_ruaccent2", "rua2", "https://github.com/9208499-ship-it/teratts-android/releases/download/models-ruaccent-v2", listOf(
             Remote("model.onnx", 27374455L, "9ca1026bcbc70bd0dbbad2d62006032e9b99324b88da6e9a6ebf1c741136547f"),
             Remote("tokenizer.json", 2531615L, "72460665ab83ea8ec205484a7b8b423ca8cee92457c36fa9b6b50637a150e2a1"),
             Remote("var.bin", 7606308L, "564c3c61d0aedc431a54ef9c82374a9df546c23ab3f084a54d08f232bbb1306a"),
@@ -475,13 +483,14 @@ object AssetManager {
         retireOldRua(context)
     }
 
-    /** 3.22: версия 2.0 скачана — прежняя уже не нужна (90 МБ): удалить; кто пользовался ею, переходит на 2.0. */
+    /** 3.22: новая модель скачана — прежние уже не нужны: удалить; кто пользовался ими, переходит на неё. */
     fun retireOldRua(context: Context) {
-        val old = ruaDir(context, Rua.V1)
-        if (!old.exists() || !ruAccentReady(context, Rua.V2)) return
+        if (!ruAccentReady(context, Rua.V2)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(Rua.V1.key, false)) prefs.edit().putBoolean(Rua.V1.key, false).putBoolean(Rua.V2.key, true).apply()
-        old.deleteRecursively()
+        for (m in listOf(Rua.S2, Rua.V1)) {
+            if (prefs.getBoolean(m.key, false)) prefs.edit().putBoolean(m.key, false).putBoolean(Rua.V2.key, true).apply()
+            ruaDir(context, m).let { if (it.exists()) it.deleteRecursively() }
+        }
     }
 
     /** Освободить место RUAccent (омографы снова решает встроенная сеть). */

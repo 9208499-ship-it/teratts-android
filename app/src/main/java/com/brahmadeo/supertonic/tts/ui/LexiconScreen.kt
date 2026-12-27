@@ -1076,7 +1076,7 @@ private fun RuAccentRow(m: com.brahmadeo.supertonic.tts.utils.AssetManager.Rua, 
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(if (new) AppR.string.ruaccent2_title else AppR.string.ruaccent_title), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(if (new) AppR.string.ruaccent2_title else if (m == com.brahmadeo.supertonic.tts.utils.AssetManager.Rua.S2) AppR.string.ruaccent2s_title else AppR.string.ruaccent_title), style = MaterialTheme.typography.bodyLarge)
                 Text(stringResource(if (assets.ruAccentReady(context, m)) (if (new) AppR.string.ruaccent2_desc else AppR.string.ruaccent_desc)
                     else AppR.string.ruaccent2_desc_download),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

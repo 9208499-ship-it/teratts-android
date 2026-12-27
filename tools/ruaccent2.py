@@ -4,7 +4,7 @@ import sys,json,gzip,numpy as np,os,shutil
 sys.path.insert(0,'src')
 from ruaccent.v2.homograph import OnePass
 from onnxruntime.quantization import quantize_dynamic, QuantType
-O='out'; os.makedirs(O,exist_ok=True); M='m/homograph_small'
+O='out'; os.makedirs(O,exist_ok=True); M='m/homograph_'+(sys.argv[1] if len(sys.argv)>1 else 'medium')   # 3.20–3.21: small
 if not os.path.exists(O+'/model.onnx'):
     quantize_dynamic(M+'/ctx_multi.onnx',O+'/model.onnx',weight_type=QuantType.QInt8)
 hp=OnePass(M); tags=hp.morph_tags

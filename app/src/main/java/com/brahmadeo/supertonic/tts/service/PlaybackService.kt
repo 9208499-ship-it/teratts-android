@@ -2834,12 +2834,14 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             remoteSwitchToFile(rc.text)
                         }
                         "failed" -> { notReady.add(rc.n); iter.remove(); Log.w(TAG, "Remote: chapter ${rc.n} failed: ${st.optString("error")}") }
-                        "working" -> if (working.isEmpty()) working = "глава ${rc.n}, ${st.optInt("done") * 100 / st.optInt("total", 1).coerceAtLeast(1)} %"
+                        // 3.22: it stood at «готово 0» with nothing said while the server finished another chapter
+                        "queued" -> if (working.isEmpty()) working = "глава ${rc.n} ждёт очереди на сервере"
+                        "working" -> if (working.isEmpty()) working = "сейчас глава ${rc.n}, ${st.optInt("done") * 100 / st.optInt("total", 1).coerceAtLeast(1)} %"
                     }
                 }
                 netErrors = 0
                 val sent = total - todo.size
-                remoteShow("Сервер: готово $ready из $total глав" + (if (working.isNotEmpty()) " · сейчас $working" else "") +
+                remoteShow("Сервер: готово $ready из $total глав" + (if (working.isNotEmpty()) " · $working" else "") +
                     (if (todo.isNotEmpty()) " · отправлено $sent" else ""), ready * 100 / total.coerceAtLeast(1))
                 if (pending.isNotEmpty()) delay(5_000)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e

@@ -820,10 +820,11 @@
     <string name="app_language_system">As the phone</string>
     <!-- 2.00: RUAccent -->
     <string name="ruaccent_title">Homographs by RUAccent 1.6 (previous)</string>
-    <string name="ruaccent_desc">The previous network for stress. Switch on 2.0 above: it is more accurate and faster, and this one deletes itself.</string>
+    <string name="ruaccent_desc">The previous network for stress. Switch on the new one above: it is more accurate, and this one deletes itself.</string>
+    <string name="ruaccent2s_title">Homographs by RUAccent 2.0 (small)</string>
     <string name="ruaccent2_title">Homographs by RUAccent 2.0</string>
     <string name="ruaccent2_desc">A larger network for stress in words like «за́мок» / «замо́к»: far fewer mistakes than the built-in one, writes «ё».</string>
-    <string name="ruaccent2_desc_download">A larger network for stress in words like «за́мок» / «замо́к»: far fewer mistakes than the built-in one, writes «ё». Download ≈ 40 MB.</string>
+    <string name="ruaccent2_desc_download">A larger network for stress in words like «за́мок» / «замо́к»: far fewer mistakes than the built-in one, writes «ё». Download ≈ 48 MB.</string>
     <string name="ruaccent_downloading">Downloading RUAccent: %1$d%%</string>
     <string name="ruaccent_delete">Delete RUAccent (%1$d MB)</string>
     <!-- 2.00: sleep timer -->
