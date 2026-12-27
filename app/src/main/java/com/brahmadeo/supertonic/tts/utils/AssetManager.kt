@@ -423,6 +423,7 @@ object AssetManager {
     // Скачивается по включению (≈97 МБ, с проверкой), в памяти — только когда включена. ----
     // 3.20: рядом версия 2.0 («small», сжата до 8 бит, ≈40 МБ): на той же 1741 фразе на пятую часть меньше ошибок,
     // пишет «ё», в 8 раз быстрее (rust/src/rua2.rs). Включена бывает только одна.
+    // 3.22: прежняя (V1) больше не предлагается: работает у тех, у кого скачана, пока не скачают 2.0, — и удаляется.
     enum class Rua(val key: String, val folder: String, val url: String, val files: List<Remote>) {
         V2("homo_ruaccent2", "rua2", "https://github.com/9208499-ship-it/teratts-android/releases/download/models-ruaccent-v2", listOf(
             Remote("model.onnx", 27374455L, "9ca1026bcbc70bd0dbbad2d62006032e9b99324b88da6e9a6ebf1c741136547f"),
@@ -471,6 +472,16 @@ object AssetManager {
             if (on) Rua.values().forEach { putBoolean(it.key, it == m) } else putBoolean(m.key, false)
         }.apply()
         com.brahmadeo.supertonic.tts.SupertonicTTS.setRuAccent(ruAccentPath(context))
+        retireOldRua(context)
+    }
+
+    /** 3.22: версия 2.0 скачана — прежняя уже не нужна (90 МБ): удалить; кто пользовался ею, переходит на 2.0. */
+    fun retireOldRua(context: Context) {
+        val old = ruaDir(context, Rua.V1)
+        if (!old.exists() || !ruAccentReady(context, Rua.V2)) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(Rua.V1.key, false)) prefs.edit().putBoolean(Rua.V1.key, false).putBoolean(Rua.V2.key, true).apply()
+        old.deleteRecursively()
     }
 
     /** Освободить место RUAccent (омографы снова решает встроенная сеть). */
@@ -665,6 +676,7 @@ object AssetManager {
         val slow = shtorm && shtormVariant(context) == VARIANT_SLOW
         engineKey = if (slow) "shtorm2:" else if (shtorm) "shtorm:" else if (teacherOn(context)) "tt:" else ""
         com.brahmadeo.supertonic.tts.SupertonicTTS.pocketFast = shtorm && shtormFastOn(context)
+        retireOldRua(context)
         com.brahmadeo.supertonic.tts.SupertonicTTS.ruAccentDir = ruAccentPath(context)
         if (slow) { denoiserInto(context, slowDir(context)); return slowDir(context) }
         return if (shtorm) shtormDir(context) else File(context.filesDir, "$MODEL_VERSION/onnx")

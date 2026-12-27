@@ -1050,14 +1050,18 @@ private fun FixTyposRow() {
     )
 }
 
-/** 2.00, 3.20: «Омографы по RUAccent» — новая 2.0 и прежняя; скачиваются по включению. */
+/** 2.00, 3.20: «Омографы по RUAccent» 2.0; скачивается по включению. 3.22: прежняя видна, только пока скачана одна она. */
 @Composable
 private fun RuAccentRows() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val assets = com.brahmadeo.supertonic.tts.utils.AssetManager
     var used by remember { mutableStateOf(assets.ruAccent(context)) }
-    Column {
-        com.brahmadeo.supertonic.tts.utils.AssetManager.Rua.values().forEach { m -> RuAccentRow(m, used == m) { used = assets.ruAccent(context) } }
+    var seen by remember { mutableStateOf(0) }           // a version deleted: its row goes too
+    if (seen >= 0) Column {
+        com.brahmadeo.supertonic.tts.utils.AssetManager.Rua.values().forEach { m ->
+            if (m == com.brahmadeo.supertonic.tts.utils.AssetManager.Rua.V2 || used == m || assets.ruAccentReady(context, m))
+                RuAccentRow(m, used == m) { used = assets.ruAccent(context); seen++ }
+        }
     }
 }
 
@@ -1074,7 +1078,7 @@ private fun RuAccentRow(m: com.brahmadeo.supertonic.tts.utils.AssetManager.Rua, 
             Column(modifier = Modifier.weight(1f)) {
                 Text(stringResource(if (new) AppR.string.ruaccent2_title else AppR.string.ruaccent_title), style = MaterialTheme.typography.bodyLarge)
                 Text(stringResource(if (assets.ruAccentReady(context, m)) (if (new) AppR.string.ruaccent2_desc else AppR.string.ruaccent_desc)
-                    else if (new) AppR.string.ruaccent2_desc_download else AppR.string.ruaccent_desc_download),
+                    else AppR.string.ruaccent2_desc_download),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = on, enabled = progress == null, onCheckedChange = { v ->
