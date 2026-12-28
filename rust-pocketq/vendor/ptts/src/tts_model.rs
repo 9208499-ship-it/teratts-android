@@ -425,6 +425,22 @@ impl<Q: BackendQ> TTSModel<Q> {
         self.flow_lm.prompt_text_and_bos(&text_embeddings, &mut state.flow_lm_state)
     }
 
+    /// TeraTTS 3.24: as [`Self::prompt_text_and_bos`], with the frames already said after the BOS, all but the last
+    /// (it is the input of the first new step). `said` is `[1, frames, ldim]`.
+    pub(crate) fn prompt_text_and_latents(
+        &self,
+        state: &mut TTSState<Q>,
+        text_tokens: &[u32],
+        said: &Tensor<Q::T, Q::B>,
+    ) -> Result<()> {
+        let text_embeddings = self.flow_lm.conditioner.embed_tokens(text_tokens)?;
+        let text_embeddings = match &self.text_sink {
+            Some(sink) => Tensor::cat(&[sink.token(!text_tokens.is_empty()), &text_embeddings], 1)?,
+            None => text_embeddings,
+        };
+        self.flow_lm.prompt_text_and_latents(&text_embeddings, said, &mut state.flow_lm_state)
+    }
+
     /// The CFG null branch's text: nothing with `cfg_null_text_empty`, as training's packed
     /// prefix gives for a dropped transcript, else the text conditioner's learnt padding row.
     pub fn prompt_text_null(&self, state: &mut TTSState<Q>) -> Result<()> {

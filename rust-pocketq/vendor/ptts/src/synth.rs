@@ -849,6 +849,60 @@ impl<Q: BackendQ> SynthApi for SynthOf<Q> {
         self.stream_with_rng(text, opts, rng)
     }
 
+    fn stream_after(
+        &self,
+        text: &str,
+        after: Option<&Said>,
+        opts: &SpeechOptions,
+    ) -> Result<(SpeechStream, Arc<Mutex<Said>>)> {
+        let settings = resolve(&self.defaults, opts)?;
+        if settings.cfg_coef.is_some() {
+            return Err(Error::unsupported("continuing speech does not work with guidance"));
+        }
+        let rng = Box::new(NormalRng::new(settings.temperature, settings.seed)?);
+        let frame_rate = self.cfg.mimi.frame_rate;
+        let mut chunks = plan_chunks(
+            &self.model,
+            frame_rate,
+            text,
+            settings.max_tokens_per_chunk,
+            settings.normalize,
+            Some(plan::MAX_FIT_TOKENS),
+        )?;
+        let ldim = self.model.flow_lm.ldim;
+        let after = after.filter(|a| !a.latents.is_empty() && a.latents.len() % ldim == 0);
+        // Every chunk's tokens hold the previous chunk's text too; the most frames it may be given.
+        let mut forced = Vec::with_capacity(chunks.len());
+        let mut before = after.map(|a| (a.text.clone(), a.latents.len() / ldim));
+        for chunk in chunks.iter_mut() {
+            if let Some((text, _)) = &before {
+                let (joint, _) =
+                    crate::tts_model::prepare_text_prompt(&format!("{text} {}", chunk.text));
+                chunk.tokens = self.model.flow_lm.conditioner.tokenize(&joint)?;
+            }
+            forced.push(before.as_ref().map_or(0, |b| b.1));
+            before = Some((chunk.text.clone(), chunk.frame_budget));
+        }
+        let said = Arc::new(Mutex::new(Said::default()));
+        let relay = Relay {
+            latents: after.map(|a| a.latents.clone()).unwrap_or_default(),
+            forced,
+            out: Arc::clone(&said),
+        };
+        let prompt = match self.voice_for(settings.voice.as_deref())? {
+            Some((_, voice)) => voice.emb.dim(1usize)?,
+            None => 0,
+        };
+        let text = (chunks.iter().zip(&relay.forced))
+            .map(|(c, f)| c.tokens.len() + f + c.frame_budget)
+            .max()
+            .unwrap_or(0);
+        let seq_budget = text + prompt.max(plan::PROMPT_SEQ_HEADROOM);
+        let stream =
+            self.session_at(&settings, seq_budget)?.stream_chunks(chunks, rng, Some(relay))?;
+        Ok((stream, said))
+    }
+
     fn stream_with_rng(
         &self,
         text: &str,
@@ -874,7 +928,7 @@ impl<Q: BackendQ> SynthApi for SynthOf<Q> {
         };
         let text = chunks.iter().map(|c| c.tokens.len() + c.frame_budget).max().unwrap_or(0);
         let seq_budget = text + prompt.max(plan::PROMPT_SEQ_HEADROOM);
-        self.session_at(&settings, seq_budget)?.stream_chunks(chunks, rng)
+        self.session_at(&settings, seq_budget)?.stream_chunks(chunks, rng, None)
     }
 
     fn quant(&self) -> Quant {
@@ -993,7 +1047,7 @@ impl<Q: BackendQ> SessionOf<Q> {
             self.normalize,
             fit_to,
         )?;
-        self.stream_chunks(chunks, rng)
+        self.stream_chunks(chunks, rng, None)
     }
 
     /// Start the two worker threads for an already-planned set of chunks.
@@ -1004,13 +1058,18 @@ impl<Q: BackendQ> SessionOf<Q> {
         &self,
         chunks: Vec<Chunk>,
         rng: Box<dyn crate::flow_lm::Rng + Send>,
+        relay: Option<Relay>,
     ) -> Result<SpeechStream> {
         // `Chunk::seq_budget` reserves PROMPT_SEQ_HEADROOM for a voice prompt whose
         // real length this session knows, so it over-states what is needed for
         // a short prompt and under-states it for a long one.
         let needed = chunks
             .iter()
-            .map(|c| self.prompt_len + c.tokens.len() + c.frame_budget)
+            .enumerate()
+            .map(|(i, c)| {
+                let forced = relay.as_ref().map_or(0, |r| r.forced[i]);
+                self.prompt_len + c.tokens.len() + forced + c.frame_budget
+            })
             .max()
             .unwrap_or(0);
         if needed > self.seq_budget {
@@ -1051,7 +1110,7 @@ impl<Q: BackendQ> SessionOf<Q> {
             tx: pcm_tx.clone(),
         };
 
-        let workers = if self.inline_decode {
+        let workers = if self.inline_decode && relay.is_none() {
             // One shared command queue (Metal): a second thread has no second execution
             // unit to overlap onto, and only adds cross-thread contention for that queue. Decode
             // each frame inline, on the flow-LM's own thread, instead -- see `inline_decode`.
@@ -1092,7 +1151,7 @@ impl<Q: BackendQ> SessionOf<Q> {
                 let _in_flight = in_flight;
                 let result = with_step_graph(&graphs, &base_state, needed, &cfg_base, |graph| {
                     let (base, cfg) = (&base_state, &cfg_base);
-                    run_backbone(&model, graph, chunks, base, cfg, rng, &latent_tx, first_rx)
+                    run_backbone(&model, graph, chunks, base, cfg, rng, &latent_tx, first_rx, relay)
                 });
                 if let Err(e) = result {
                     let _ = pcm_tx.send(Err(e));
@@ -1165,7 +1224,7 @@ impl<Q: BackendQ> SessionApi for SessionOf<Q> {
         }
         let frame_budget = plan::frame_budget(tokens.len(), self.frame_rate);
         let chunk = Chunk { text: String::new(), tokens, frames_after_eos, frame_budget };
-        self.stream_chunks(vec![chunk], rng)
+        self.stream_chunks(vec![chunk], rng, None)
     }
 }
 
@@ -1251,9 +1310,16 @@ impl<B: Backend> Decoder<B> {
     ) -> Result<()> {
         let mut first_tx = Some(first_tx);
         while let Ok(frame) = rx.recv() {
-            let Frame::Latent(first) = frame else {
-                self.restart();
-                continue;
+            let first = match frame {
+                Frame::Latent(first) => first,
+                Frame::Warm(said) => {
+                    let _ = model.decode_latent(&model.mimi_latent(said)?, &mut self.state)?;
+                    continue;
+                }
+                Frame::ChunkEnd => {
+                    self.restart();
+                    continue;
+                }
             };
             // Batch only latents already waiting from this chunk. Never delay a frame
             // to fill a batch, especially the first one.
@@ -1287,9 +1353,33 @@ impl<B: Backend> Decoder<B> {
     }
 }
 
+/// TeraTTS 3.24: speech a next phrase can continue, see [`SynthApi::stream_after`]: the text of its last chunk
+/// and the latents of all that chunk's frames, one after another.
+#[derive(Clone, Debug, Default)]
+pub struct Said {
+    pub text: String,
+    pub latents: Vec<f32>,
+}
+
+/// What a continued generation carries from chunk to chunk.
+struct Relay {
+    /// The frames of the previous chunk; empty: the chunk starts afresh.
+    latents: Vec<f32>,
+    /// The most frames each chunk may be given.
+    forced: Vec<usize>,
+    out: Arc<Mutex<Said>>,
+}
+
+/// Of the frames given, the last ones the codec hears first, so that its sound goes on too (as pocket-tts).
+const DECODER_WARMUP_FRAMES: usize = 12;
+/// A continued chunk may not end before this many new frames (as pocket-tts).
+const MIN_FRAMES_BEFORE_EOS: usize = 6;
+
 /// Messages from the flow-LM thread to the decoder thread.
 enum Frame<Q: BackendQ> {
     Latent(MimiLatent<Q>),
+    /// Frames already said: the decoder only takes them in, their sound is not given out.
+    Warm(MimiLatent<Q>),
     ChunkEnd,
 }
 
@@ -1400,18 +1490,44 @@ fn run_backbone<Q: BackendQ>(
     mut rng: Box<dyn crate::flow_lm::Rng + Send>,
     latent_tx: &std::sync::mpsc::SyncSender<Frame<Q>>,
     first_decoded: std::sync::mpsc::Receiver<()>,
+    mut relay: Option<Relay>,
 ) -> Result<()> {
     // Taken after the first frame: only the stream's first audio is worth the wait.
     let mut first_decoded = Some(first_decoded);
     for chunk in chunks.iter() {
-        let mut flow =
-            Flow::start(model, base_state, cfg_base, graph.as_deref_mut(), &chunk.tokens)?;
         let mut prev: Option<Tensor<Q::T, Q::B>> = None;
+        let given = relay.as_mut().map(|r| std::mem::take(&mut r.latents)).unwrap_or_default();
+        let continued = !given.is_empty();
+        let mut flow = if continued {
+            let ldim = model.flow_lm.ldim;
+            let frames = given.len() / ldim;
+            let given = Tensor::from_vec(
+                given.into_iter().map(<Q::T as xn::WithDTypeF>::from_f32).collect(),
+                (1, frames, ldim),
+                model.device(),
+            )?;
+            let mut state = base_state.clone();
+            model.prompt_text_and_latents(&mut state, &chunk.tokens, &given)?;
+            let from = frames.saturating_sub(DECODER_WARMUP_FRAMES);
+            let warm = given.narrow(1, from..frames)?.contiguous()?;
+            if latent_tx.send(Frame::Warm(model.latent_for_mimi(&warm)?)).is_err() {
+                return Ok(());
+            }
+            prev = Some(given.narrow(1, frames - 1..frames)?.contiguous()?);
+            Flow::Own(state, None)
+        } else {
+            Flow::start(model, base_state, cfg_base, graph.as_deref_mut(), &chunk.tokens)?
+        };
+        let mut said: Vec<f32> = Vec::new();
         let mut eos = EosPolicy::new(chunk.frames_after_eos);
 
-        for _ in 0..chunk.frame_budget {
+        for step in 0..chunk.frame_budget {
             let (next, frame_eos) = flow.step(model, prev.as_ref(), &mut rng)?;
-            let is_eos = frame_eos.resolve(model)?;
+            let is_eos =
+                frame_eos.resolve(model)? && !(continued && step < MIN_FRAMES_BEFORE_EOS);
+            if relay.is_some() {
+                said.extend(next.to_vec()?.into_iter().map(<Q::T as xn::WithDTypeF>::to_f32));
+            }
             // A closed channel means the consumer went away; stop quietly and
             // let the decoder thread report any error of its own.
             if latent_tx.send(Frame::Latent(model.latent_for_mimi(&next)?)).is_err() {
@@ -1427,6 +1543,11 @@ fn run_backbone<Q: BackendQ>(
                 break;
             }
             prev = Some(next);
+        }
+        if let Some(relay) = relay.as_mut() {
+            *relay.out.lock().unwrap_or_else(|e| e.into_inner()) =
+                Said { text: chunk.text.clone(), latents: said.clone() };
+            relay.latents = said;
         }
         if latent_tx.send(Frame::ChunkEnd).is_err() {
             return Ok(());
@@ -2253,6 +2374,17 @@ pub trait SynthApi: sealed::Sealed + Send + Sync {
     /// pauses once the bounded buffers fill if the stream is unread, and resumes
     /// as audio is consumed. Dropping the returned [`SpeechStream`] stops and joins both.
     fn stream_with(&self, text: &str, opts: &SpeechOptions) -> Result<SpeechStream>;
+
+    /// TeraTTS 3.24: as [`Self::stream_with`], continuing the speech `after` (its text and latents) instead of
+    /// starting afresh: the model gets both texts and the frames already said, and goes on from them. Also hands out
+    /// what the next call continues from; it is filled once the stream has ended. (After Kyutai's
+    /// `teacher_force_previous_chunk`, pocket-tts 4.0.2.)
+    fn stream_after(
+        &self,
+        text: &str,
+        after: Option<&Said>,
+        opts: &SpeechOptions,
+    ) -> Result<(SpeechStream, Arc<Mutex<Said>>)>;
 
     /// As [`Self::stream_with`], but with an explicit noise source.
     ///

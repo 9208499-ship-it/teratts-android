@@ -86,6 +86,16 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativeSet
     crate::pocketq::set_enabled(on != 0);
 }
 
+/// 3.24: «Слитное чтение» of Pocket's fast engine — each phrase goes on from the one before (settings switch).
+#[no_mangle]
+pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativeSetPocketLinked(
+    _env: JNIEnv,
+    _class: JClass,
+    on: jni::sys::jboolean,
+) {
+    crate::pocket::set_linked(on != 0);
+}
+
 /// 2.00: homographs by RUAccent (settings switch) and the folder with its files ("" — not downloaded).
 #[no_mangle]
 pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativeSetRuAccent(
@@ -539,6 +549,7 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_reset(
         let engine = unsafe { &mut *(ptr as *mut SupertonicEngine) };
         // Reset thermal state or other buffers if needed
         engine.last_rtf = 1.0;
+        engine.tts.start_afresh();
         log::info!("Engine state reset (JNI Handshake)");
     }
 }

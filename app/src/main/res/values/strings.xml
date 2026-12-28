@@ -765,6 +765,8 @@
     <string name="common_dict_dispute_sent">«%1$s» sent to be checked again</string>
     <string name="common_dict_dispute_local">«%1$s» is no longer used for you; could not send it (no connection)</string>
     <!-- 1.81: Pocket fast engine -->
+    <string name="shtorm_linked_title">Linked reading</string>
+    <string name="shtorm_linked_desc">Each phrase goes on from the one before instead of starting anew; a new paragraph starts afresh. A little slower. Chapters already prepared stay as they are.</string>
     <string name="shtorm_fast_title">Fast engine (q4k)</string>
     <string name="shtorm_fast_desc">The same model, compressed, on a new engine: faster and cooler, sounds almost the same. Only the chosen engine is in memory.</string>
     <string name="shtorm_fast_desc_download">The same model, compressed, on a new engine: faster, sounds almost the same. Download ≈ 179 MB.</string>

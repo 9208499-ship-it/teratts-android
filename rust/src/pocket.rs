@@ -46,6 +46,12 @@ static NEW_TAKE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 
 pub fn set_new_take(on: bool) { NEW_TAKE.store(on, std::sync::atomic::Ordering::Relaxed); }
 
+/// 3.24 «Слитное чтение» (the fast engine): each phrase goes on from the one before — the model gets its text and
+/// sound — instead of starting afresh from the voice. Off: every phrase by itself, as always.
+static LINKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_linked(on: bool) { LINKED.store(on, std::sync::atomic::Ordering::Relaxed); }
+
 /// Steps of the flow head for each 80 ms frame ("Качество" in the settings). The head turns noise
 /// into the frame's latent; one step jumps there at once, more walk there in smaller steps (Kyutai:
 /// "more steps for higher quality", their example is 5). The head is small next to the transformer:
@@ -323,6 +329,10 @@ pub struct Pocket {
     denoiser_failed: bool,
     /// 1.81: the fast engine (pocketq.rs) when switched on in Settings (then the ONNX graphs are not loaded).
     fast: Option<crate::pocketq::Fast>,
+    /// 3.24: the next phrase starts afresh (a new paragraph, a scene break).
+    pub fresh: bool,
+    /// 3.24: how each voice (its recording) usually reads, by its last phrases: see [Usual].
+    usual: HashMap<String, Usual>,
     threads: usize,
 }
 
@@ -331,6 +341,48 @@ pub struct Pocket {
 fn speech_limit_frames(prepared: &str) -> usize {
     let letters = prepared.trim().chars().filter(|&c| c != '\u{301}').count();
     ((letters as f32 / 11.0 + 1.0) * 12.5).ceil() as usize
+}
+
+/// 3.24, linked reading: a voice's usual pace (letters a second) and loudness (dB), from its last phrases. Going on from
+/// the phrase before, the model now and then (about 1 phrase in 250) swallows a few words: the phrase is then too
+/// quick for its letters and is said again by itself. It also drifts in loudness more than phrase by phrase.
+#[derive(Default)]
+struct Usual { pace: std::collections::VecDeque<f32>, level: std::collections::VecDeque<f32> }
+
+impl Usual {
+    const KEPT: usize = 15;
+    /// Of 700 linked phrases the 3 with swallowed words were at 0.68–0.80 of the usual length; 5 % are under 0.84.
+    const TOO_SHORT: f32 = 0.84;
+
+    fn median(v: &std::collections::VecDeque<f32>, least: usize) -> Option<f32> {
+        if v.len() < least { return None; }
+        let mut s: Vec<f32> = v.iter().copied().collect();
+        s.sort_by(|a, b| a.total_cmp(b));
+        Some(s[s.len() / 2])
+    }
+    fn keep(v: &mut std::collections::VecDeque<f32>, x: f32) {
+        if x.is_finite() { v.push_back(x); if v.len() > Self::KEPT { v.pop_front(); } }
+    }
+    /// Too quick for its letters: words may be missing.
+    fn too_quick(&self, pace: f32) -> bool {
+        Self::median(&self.pace, 5).map_or(false, |m| pace * Self::TOO_SHORT > m)
+    }
+    /// The gain that brings a linked phrase of loudness [level] halfway to the voice's usual, at most 2 dB.
+    fn gain(&self, level: f32) -> f32 {
+        let db = Self::median(&self.level, 3).map_or(0.0, |m| ((m - level) * 0.5).clamp(-2.0, 2.0));
+        10f32.powf(db / 20.0)
+    }
+}
+
+/// The seconds from the first to the last audible sample, and the loudness (dB) of the voiced 20 ms between.
+fn speech_of(pcm: &[f32]) -> (f32, f32) {
+    let (Some(a), Some(b)) = (pcm.iter().position(|x| x.abs() > 0.01), pcm.iter().rposition(|x| x.abs() > 0.01)) else {
+        return (0.0, f32::NAN);
+    };
+    let loud: Vec<f32> = pcm[a..=b].chunks(POCKET_RATE as usize / 50)
+        .map(|w| w.iter().map(|x| x * x).sum::<f32>() / w.len() as f32).filter(|&p| p > 3e-5).collect();
+    let level = if loud.is_empty() { f32::NAN } else { 10.0 * (loud.iter().sum::<f32>() / loud.len() as f32).log10() };
+    ((b - a) as f32 / POCKET_RATE as f32, level)
 }
 
 /// Is [dir] a Shtorm model folder?
@@ -345,7 +397,7 @@ const MAIN_INT8: &str = "flow_lm_main_int8";
 impl Pocket {
     pub fn load(dir: &str, threads: usize) -> Result<Self> {
         let mut p = Pocket { g: None, voices: HashMap::new(), temperature: 0.3, eos_threshold: -4.0, decode_steps: 1,
-            dir: dir.to_string(), denoiser: None, denoiser_failed: false, fast: None, threads };
+            dir: dir.to_string(), denoiser: None, denoiser_failed: false, fast: None, fresh: true, usual: HashMap::new(), threads };
         // 1.81: one engine in memory — the one chosen. With the fast one on, the ONNX graphs (≈212 MB) are not loaded
         // at all; if it fails, the user switches it off in Settings (no silent fallback: two engines would sit in memory)
         if !crate::pocketq::enabled() { p.graphs()?; }
@@ -510,11 +562,32 @@ impl Pocket {
         let temperature = self.temperature;
         let fast = self.fast.as_mut().unwrap();
         let mut out = Vec::new();
+        let linked = LINKED.load(std::sync::atomic::Ordering::Relaxed);
+        let go_on = linked && !self.fresh;
+        // (phrases said by themselves are not kept: switched on later, the first one starts afresh)
+        self.fresh = !linked;
         for attempt in 0..2u64 {
             let seed = if attempt == 0 && !NEW_TAKE.load(std::sync::atomic::Ordering::Relaxed) { 0 } else { rand::random::<u64>() | 1 };
-            out = fast.say(prepared.trim_start(), voice, temperature, seed).with_context(|| OFF)?;
+            let went_on;
+            (out, went_on) = fast.say(prepared.trim_start(), voice, temperature, seed, linked.then_some(go_on && attempt == 0)).with_context(|| OFF)?;
             let secs = out.len() as f32 / POCKET_RATE as f32;
-            if secs <= limit_s { break; }
+            if secs <= limit_s {
+                if !linked { break; }
+                let letters = prepared.chars().filter(|c| c.is_alphabetic()).count();
+                let (len, level) = speech_of(&out);
+                let pace = letters as f32 / len.max(0.1);
+                let usual = self.usual.entry(voice.to_string()).or_default();
+                if went_on && letters >= 30 && usual.too_quick(pace) {
+                    log::info!("pocketq: linked phrase too quick ({pace:.1} letters/s), saying it by itself");
+                    continue;
+                }
+                if letters >= 30 { Usual::keep(&mut usual.pace, pace); }
+                if went_on {
+                    let g = usual.gain(level);
+                    if g.is_finite() { for x in out.iter_mut() { *x *= g; } }
+                } else if letters >= 15 { Usual::keep(&mut usual.level, level); }
+                break;
+            }
             if attempt == 0 { log::info!("pocketq: {secs:.1} s for a phrase of ≤{limit_s:.1} s, saying it again"); }
         }
         log::info!("pocketq: {:.2} s of speech in {} ms", out.len() as f32 / POCKET_RATE as f32, t.elapsed().as_millis());
@@ -629,6 +702,21 @@ mod tests {
         assert_eq!(speech_limit_frames("Она открыла окно посмотрела на улицу и тихо вздохнула."), 74);
         assert_eq!(speech_limit_frames("        Ну?"), speech_limit_frames("Ну?"));
         assert_eq!(speech_limit_frames("Он у\u{301}шёл."), speech_limit_frames("Он ушёл."));
+    }
+
+    #[test]
+    fn a_linked_phrase_too_quick_is_told() {
+        let mut u = Usual::default();
+        assert!(!u.too_quick(50.0));                       // nothing known yet
+        for p in [12.0, 12.5, 11.5, 13.0, 12.0] { Usual::keep(&mut u.pace, p); }
+        assert!(!u.too_quick(13.8) && u.too_quick(15.0));
+        for l in [-20.0, -21.0, -20.5] { Usual::keep(&mut u.level, l); }
+        assert!((20.0 * u.gain(-22.5).log10() - 1.0).abs() < 0.01);
+        assert!((20.0 * u.gain(-40.0).log10() - 2.0).abs() < 0.01);
+        let mut pcm = vec![0.0f32; 24000]; for x in &mut pcm[6000..18000] { *x = 0.1; }
+        let (s, l) = speech_of(&pcm);
+        assert!((s - 0.5).abs() < 0.01 && (l + 20.0).abs() < 0.1);
+        assert!(speech_of(&[0.0; 100]).1.is_nan());
     }
 
     #[test]

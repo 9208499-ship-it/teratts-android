@@ -589,7 +589,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
                 fun voice() = SupertonicTTS.generateAudio(
                     toSynthesize, requestedLang, stylePath,
                     (effectiveSpeed * com.brahmadeo.supertonic.tts.utils.VoiceTempo.factor(this, stylePath, stylePath)).coerceAtMost(2.5f), 0.0f,
-                    steps, VOLUME_BOOST_FACTOR, streamingListener
+                    steps, VOLUME_BOOST_FACTOR, streamingListener, this@SupertonicTextToSpeechService
                 )
                 val speakable = com.brahmadeo.supertonic.tts.utils.SpokenProgress.speakable(normalizedText)
                 if (speakable) toSay = true

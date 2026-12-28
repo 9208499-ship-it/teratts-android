@@ -9,7 +9,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use ptts::checkpoint::{Checkpoint, ResolveOptions};
 use ptts::preprocess::Normalize;
-use ptts::synth::{DeviceKind, Quant, SpeechOptions, Synth, SynthApi};
+use ptts::synth::{DeviceKind, Quant, Said, SpeechOptions, Synth, SynthApi};
 
 thread_local! { static ERR: RefCell<CString> = RefCell::new(CString::default()); }
 fn set_err(msg: impl ToString) {
@@ -17,7 +17,9 @@ fn set_err(msg: impl ToString) {
     ERR.with(|e| *e.borrow_mut() = s);
 }
 
-pub struct Pq { synth: Synth, rate: u32, prompt_rate: u32 }
+pub struct Pq { synth: Synth, rate: u32, prompt_rate: u32,
+    /// 3.24: the last phrase pq_say_on said and its voice — the next one continues it
+    said: Option<(String, Said)> }
 
 unsafe fn cstr<'a>(p: *const c_char) -> Option<&'a str> {
     if p.is_null() { None } else { CStr::from_ptr(p).to_str().ok() }
@@ -41,7 +43,7 @@ pub unsafe extern "C" fn pq_new(dir: *const c_char, threads: u32) -> *mut Pq {
             .build().map_err(|e| e.to_string())?;
         art.register_voices(&mut synth);
         let (rate, prompt_rate) = (synth.sample_rate(), synth.voice_prompt_sample_rate());
-        Ok(Pq { synth, rate, prompt_rate })
+        Ok(Pq { synth, rate, prompt_rate, said: None })
     }));
     match r {
         Ok(Ok(p)) => Box::into_raw(Box::new(p)),
@@ -124,6 +126,35 @@ pub unsafe extern "C" fn pq_say(h: *mut Pq, text: *const c_char, voice: *const c
         }
         Ok(Err(e)) => { set_err(e); false }
         Err(_) => { set_err("panic in pq_say"); false }
+    }
+}
+
+/// 3.24: as pq_say; with `on` it goes on from the phrase said before (by pq_say_on, in the same voice) instead of
+/// starting afresh. `*went_on`: whether it did (the caller says an odd take again without it).
+#[no_mangle]
+pub unsafe extern "C" fn pq_say_on(h: *mut Pq, text: *const c_char, voice: *const c_char, temperature: f32, seed: u64,
+                                   on: bool, went_on: *mut bool, out: *mut *mut f32, n: *mut usize) -> bool {
+    let (Some(p), Some(text), Some(voice)) = (h.as_mut(), cstr(text), cstr(voice)) else { set_err("args"); return false };
+    let r = catch_unwind(AssertUnwindSafe(|| -> Result<(Vec<f32>, Said, bool), String> {
+        let mut opts = SpeechOptions::default().voice(voice).temperature(temperature);
+        if seed != 0 { opts.seed = Some(seed); }
+        let after = p.said.as_ref().filter(|(v, _)| on && v == voice).map(|(_, s)| s);
+        let (mut stream, said) = p.synth.stream_after(text, after, &opts).map_err(|e| e.to_string())?;
+        let mut pcm = Vec::new();
+        while let Some(chunk) = stream.next() { pcm.extend(chunk.map_err(|e| e.to_string())?); }
+        drop(stream);
+        let said = said.lock().map_err(|e| e.to_string())?.clone();
+        Ok((pcm, said, after.is_some()))
+    }));
+    match r {
+        Ok(Ok((v, said, went))) => {
+            p.said = Some((voice.to_string(), said));
+            if !went_on.is_null() { *went_on = went; }
+            let mut b = v.into_boxed_slice();
+            *n = b.len(); *out = b.as_mut_ptr(); std::mem::forget(b); true
+        }
+        Ok(Err(e)) => { p.said = None; set_err(e); false }
+        Err(_) => { p.said = None; set_err("panic in pq_say_on"); false }
     }
 }
 

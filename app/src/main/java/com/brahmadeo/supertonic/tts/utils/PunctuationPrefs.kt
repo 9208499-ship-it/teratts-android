@@ -70,6 +70,10 @@ object PunctuationPrefs {
     @Volatile var shtormSteps: Int = 1
         private set
 
+    /** 3.24 «Слитное чтение» (Pocket's fast engine): each phrase goes on from the one before, not by itself. */
+    @Volatile var shtormLinked: Boolean = false
+        private set
+
     /** Shtorm's brightness: dB added above 3 kHz (0 … 12, default 8 — its codec softens the highs). */
     @Volatile var shtormBrightness: Float = 8f
         private set
@@ -103,6 +107,7 @@ object PunctuationPrefs {
         vanyaPitchRange = p.getFloat("vanya_pitch_range", VANYA_PITCH_RANGE_DEFAULT)
         shtormBrightness = p.getFloat("shtorm_brightness", 8f)
         shtormSteps = p.getInt("shtorm_steps", 1).coerceIn(1, 8)
+        shtormLinked = p.getBoolean("shtorm_linked", false)
         shtormDenoise = p.getInt("shtorm_denoise", DENOISE_OFF).coerceIn(DENOISE_OFF, DENOISE_ALWAYS)
         paragraphPause = p.getFloat(KEY_PARAGRAPH_PAUSE, 0.9f)
         // TeraTTS: these three tweaks were tuned for Supertonic and hurt here
@@ -170,6 +175,11 @@ object PunctuationPrefs {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putInt("shtorm_denoise", shtormDenoise)
             .apply()
+    }
+
+    fun setShtormLinked(context: Context, value: Boolean) {
+        shtormLinked = value
+        save(context, "shtorm_linked", value)
     }
 
     fun setShtormSteps(context: Context, value: Int) {

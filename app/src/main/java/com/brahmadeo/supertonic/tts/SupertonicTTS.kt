@@ -36,6 +36,7 @@ object SupertonicTTS {
     private external fun setPocketDenoise(on: Boolean)
     // 1.81: Pocket's fast engine (q4k on ptts, libpocketq.so)
     private external fun nativeSetPocketFast(on: Boolean)
+    private external fun nativeSetPocketLinked(on: Boolean)
     private external fun nativeSetRuAccent(on: Boolean, dir: String)
     private external fun nativePocketFastSupported(): Boolean
 
@@ -289,7 +290,7 @@ object SupertonicTTS {
     }
 
     @Synchronized
-    fun generateAudio(text: String, lang: String, stylePath: String, speed: Float = 1.0f, bufferDuration: Float = 0.0f, steps: Int = 5, gain: Float = 1.0f, listener: ProgressListener? = null): ByteArray? {
+    fun generateAudio(text: String, lang: String, stylePath: String, speed: Float = 1.0f, bufferDuration: Float = 0.0f, steps: Int = 5, gain: Float = 1.0f, listener: ProgressListener? = null, chain: Any? = null): ByteArray? {
         lastUse = System.currentTimeMillis()
         loadAgain()
         if (nativePtr == 0L) {
@@ -313,6 +314,9 @@ object SupertonicTTS {
                 catch (e: UnsatisfiedLinkError) { rhythmAvailable = false }
             }
             try { setPocketSteps(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormSteps) } catch (e: UnsatisfiedLinkError) { }
+            try { nativeSetPocketLinked(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormLinked) } catch (e: UnsatisfiedLinkError) { }
+            if (chain == null || chain !== lastChain) reset(nativePtr)
+            lastChain = chain
             try { setVanyaPitchRange(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.vanyaPitchRange) } catch (e: UnsatisfiedLinkError) { }
             // the cleaning network: always, or only where time does not matter (a book made beforehand,
             // an audiobook being saved)
@@ -360,6 +364,7 @@ object SupertonicTTS {
                 reportHint(audioS, System.nanoTime() - t0)
                 logPhoneState(audioS, (System.nanoTime() - t0) / 1e9f)
             }
+            if (data.isEmpty() || isCancelled) lastChain = null     // (cut off: nothing to go on from)
             return if (data.isNotEmpty()) data else null
         } catch (e: Exception) {
             Log.e("SupertonicTTS", "Native synthesis exception: ${e.message}")
@@ -633,6 +638,12 @@ object SupertonicTTS {
             nativePtr = 0
         }
     }
+
+    /**
+     * 3.24 «Слитное чтение»: whose phrase was said last — one reading of one text (a chapter played, a chapter
+     * prepared). Only a phrase of the same chain may go on from it; null (a sample, the speed test) — by itself.
+     */
+    private var lastChain: Any? = null
 
     @Synchronized
     fun reset() {

@@ -765,6 +765,8 @@
     <string name="common_dict_dispute_sent">«%1$s» отправлено на перепроверку</string>
     <string name="common_dict_dispute_local">«%1$s» у вас больше не применяется; отправить на перепроверку не вышло (нет связи) — не страшно</string>
     <!-- 1.81: быстрый движок Pocket -->
+    <string name="shtorm_linked_title">Слитное чтение</string>
+    <string name="shtorm_linked_desc">Каждая фраза продолжает предыдущую, а не начинается заново; с нового абзаца — заново. Немного медленнее. Уже подготовленные главы остаются как были.</string>
     <string name="shtorm_fast_title">Быстрый движок (q4k)</string>
     <string name="shtorm_fast_desc">Выбранная модель в сжатом виде на новом движке: быстрее и меньше греет телефон, на слух почти то же. В памяти только выбранный движок.</string>
     <string name="shtorm_fast_desc_download">Выбранная модель в сжатом виде на новом движке: быстрее, на слух почти то же. Скачать ≈ 179 МБ.</string>

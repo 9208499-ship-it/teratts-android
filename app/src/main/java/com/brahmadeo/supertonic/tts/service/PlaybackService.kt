@@ -1004,6 +1004,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 val early = ahead?.takeIf { it.text == text && it.style == stylePath &&
                     it.notes == (sentences is NotePhrases) && it.fp == com.brahmadeo.supertonic.tts.utils.BookPrep.fingerprint(this@PlaybackService, stylePath) }
                 if (early == null) { ahead?.stop = true; ahead = null; aheadEpoch++ }
+                // 3.24: this reading's phrases may go on one from another (and from those made ahead)
+                val chain: Any = early ?: Any()
                 // who says each phrase, in which voice, at which pace and loudness (shared with BookPrep)
                 // the role model (if it is on) reads the beginning of this chapter before it is read, the rest of
                 // it and the next chapter — while it is read (1.54; see roleModelFirst, roleModelAhead). A chapter
@@ -1371,7 +1373,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                                     made
                                 } else SupertonicTTS.generateAudio(
                                     if (paraEnd) normalizedText + "\u2029" else normalizedText, effectiveLang, pieceStyle, pieceSpeed, 0.0f, steps,
-                                    pieceGain, streamingListener
+                                    pieceGain, streamingListener, chain
                                 )
                                 if (r != null && r.isNotEmpty()) {
                                     result = r; sentenceBytes += r.size
@@ -1555,23 +1557,27 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         // waited for the role model and worked the plan out a second time (1.56)
         ahead = a
         val plan = a.plan ?: return
+        val paraEnds = paragraphEnds(text, sentences)
         var seconds = 0f
         var first = true
         for (index in 0 until minOf(sentences.size, 8)) {
             val stress = stressOf(text, index, sentences[index], effLang, isAdvancedEnabled)
-            for (pc in plan.pieces(index)) {
+            val pieces = plan.pieces(index)
+            for ((pcAt, pc) in pieces.withIndex()) {
                 val style = plan.style(pc)
                 val sp = plan.speed(pc, style, speed)
                 val gain = plan.gain(pc, style)
                 var subs = com.brahmadeo.supertonic.tts.utils.SpokenProgress.splitSentences(pc.text)
                 if (first) { subs = quickStartSplit(subs); first = false }
-                for (sub in subs) {
+                for ((subAt, sub) in subs.withIndex()) {
+                    // the paragraph's pause, as when it is read live (3.24: it was missing here)
+                    val paraEnd = paraEnds.getOrElse(index) { false } && pcAt == pieces.lastIndex && subAt == subs.lastIndex
                     if (a.stop || ahead !== a || aheadEpoch != epoch || SupertonicTTS.isCancelled()) return
                     val norm = stress.apply(textNormalizer.normalize(sub, effLang, isAdvancedEnabled))
                     val d = kotlinx.coroutines.CompletableDeferred<ByteArray?>()
                     a.pcm[aheadKey(norm, effLang, style, sp, gain, steps)] = d
                     var r: ByteArray? = null
-                    try { r = SupertonicTTS.generateAudio(norm, effLang, style, sp, 0.0f, steps, gain, null) }
+                    try { r = SupertonicTTS.generateAudio(if (paraEnd) norm + "\u2029" else norm, effLang, style, sp, 0.0f, steps, gain, null, a) }
                     finally { d.complete(r) }
                     r?.let { seconds += it.size / 2f / SupertonicTTS.getAudioSampleRate().coerceAtLeast(1) }
                     if (seconds >= 20f) return
@@ -2378,6 +2384,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val dir = prep.bookDir(this, book).apply { mkdirs() }
         val key = prep.textKey(text)
         val (writer, made) = com.brahmadeo.supertonic.tts.utils.AudioFileWriter.open(prep.chapterAudio(this, book, text, madeWith, "m4a"), rate)
+        val chain = Any()     // 3.24: this chapter's phrases may go on one from another
         val starts = ArrayList<Long>()
         val subsAll = ArrayList<List<Pair<Int, Long>>>()
         val silent = ArrayList<String>()
@@ -2417,11 +2424,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         // a piece with no letters or digits («…», «—») may give no sound by right
                         val hasWords = normalized.any { it.isLetterOrDigit() }
                         val toEngine = if (paraEnd) normalized + "\u2029" else normalized
-                        var r = SupertonicTTS.generateAudio(toEngine, lang, pieceStyle, pieceSpeed, 0.0f, steps, pieceGain, null)
+                        var r = SupertonicTTS.generateAudio(toEngine, lang, pieceStyle, pieceSpeed, 0.0f, steps, pieceGain, null, chain)
                         if ((r == null || r.isEmpty()) && hasWords && !SupertonicTTS.isCancelled() && currentCoroutineContext().isActive) {
                             Log.w(TAG, "Prepare: phrase ${index + 1} of ${sentences.size} gave no sound — once more")
                             delay(500)
-                            r = SupertonicTTS.generateAudio(toEngine, lang, pieceStyle, pieceSpeed, 0.0f, steps, pieceGain, null)
+                            r = SupertonicTTS.generateAudio(toEngine, lang, pieceStyle, pieceSpeed, 0.0f, steps, pieceGain, null, chain)
                         }
                         if (r != null && r.isNotEmpty()) { writer.write(r); samples += r.size / 2 }
                         else if (SupertonicTTS.isCancelled() || !currentCoroutineContext().isActive) return PrepEnd.INTERRUPTED
@@ -3553,12 +3560,13 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         // 1.85: «Звучание» — и в файле
         val color = com.brahmadeo.supertonic.tts.utils.SoundColor.stream(this, SupertonicTTS.getAudioSampleRate())
         var complete = false
+        val chain = Any()
         try {
             for ((index, sentence) in sentences.withIndex()) {
                 if (!currentCoroutineContext().isActive || SupertonicTTS.isCancelled()) break
                 progress(index + 1, sentences.size)
                 val normalizedText = textNormalizer.normalize(sentence, lang, isAdvancedEnabled)
-                val audioData = SupertonicTTS.generateAudio(normalizedText, lang, stylePath, voiceSpeed, 0.0f, steps, gain, null)
+                val audioData = SupertonicTTS.generateAudio(normalizedText, lang, stylePath, voiceSpeed, 0.0f, steps, gain, null, chain)
                 if (audioData != null && audioData.isNotEmpty()) {
                     val out = color?.process(audioData) ?: audioData
                     music?.mixInto(out); writer.write(out)

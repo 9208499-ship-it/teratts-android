@@ -41,6 +41,8 @@ type NewFn = unsafe extern "C" fn(*const c_char, u32) -> *mut c_void;
 type RatesFn = unsafe extern "C" fn(*const c_void, *mut u32, *mut u32);
 type VoiceFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const f32, usize) -> bool;
 type SayFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, f32, u64, *mut *mut f32, *mut usize) -> bool;
+/// 3.24: pq_say that can go on from the phrase before
+type SayOnFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, f32, u64, bool, *mut bool, *mut *mut f32, *mut usize) -> bool;
 type FreePcmFn = unsafe extern "C" fn(*mut f32, usize);
 type FreeFn = unsafe extern "C" fn(*mut c_void);
 type ErrFn = unsafe extern "C" fn() -> *const c_char;
@@ -49,7 +51,9 @@ type EmbSetFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const f32, *co
 
 struct Api { _lib: libloading::Library, new: NewFn, rates: RatesFn, voice: VoiceFn, say: SayFn, free_pcm: FreePcmFn, free: FreeFn, err: ErrFn,
     /// 1.88: a voice's embedding out / in (the voice cache on disk); None in an older library
-    emb_get: Option<EmbGetFn>, emb_set: Option<EmbSetFn> }
+    emb_get: Option<EmbGetFn>, emb_set: Option<EmbSetFn>,
+    /// 3.24: a phrase as the continuation of the one before; None in an older library
+    say_on: Option<SayOnFn> }
 
 /// libpocketq.so, loaded once (None: not here or the processor does not fit).
 fn api() -> Option<&'static Api> {
@@ -67,6 +71,7 @@ fn api() -> Option<&'static Api> {
                 err: sym!(b"pq_error", ErrFn),
                 emb_get: lib.get::<EmbGetFn>(b"pq_voice_emb").ok().map(|s| *s),
                 emb_set: lib.get::<EmbSetFn>(b"pq_voice_from_emb").ok().map(|s| *s),
+                say_on: lib.get::<SayOnFn>(b"pq_say_on").ok().map(|s| *s),
                 _lib: lib };
             Some(a)
         }
@@ -176,18 +181,25 @@ impl Fast {
         if let Err(e) = r { log::warn!("pocketq: voice cache not written: {e}") }
     }
 
-    /// Speech (24 kHz) for [text] in the voice of [voice_path]; [seed] 0 — any noise.
-    pub fn say(&mut self, text: &str, voice_path: &str, temperature: f32, seed: u64) -> Result<Vec<f32>> {
+    /// Speech (24 kHz) for [text] in the voice of [voice_path]; [seed] 0 — the fixed noise. [link] (3.24): None — each
+    /// phrase by itself, as always; Some(true) — as the continuation of the phrase before, if the voice is the same;
+    /// Some(false) — afresh, but the next one may continue it. Returned too: whether it did go on from it.
+    pub fn say(&mut self, text: &str, voice_path: &str, temperature: f32, seed: u64, link: Option<bool>) -> Result<(Vec<f32>, bool)> {
         let a = api().ok_or_else(|| anyhow!("no pocketq"))?;
         let v = CString::new(self.voice(voice_path)?)?;
         let t = CString::new(text)?;
         let (mut out, mut n) = (std::ptr::null_mut(), 0usize);
-        if !unsafe { (a.say)(self.h, t.as_ptr(), v.as_ptr(), temperature, seed, &mut out, &mut n) } {
+        let mut went_on = false;
+        let ok = match (link, a.say_on) {
+            (Some(on), Some(say_on)) => unsafe { say_on(self.h, t.as_ptr(), v.as_ptr(), temperature, seed, on, &mut went_on, &mut out, &mut n) },
+            _ => unsafe { (a.say)(self.h, t.as_ptr(), v.as_ptr(), temperature, seed, &mut out, &mut n) },
+        };
+        if !ok {
             return Err(anyhow!("pq_say: {}", last_err(a)));
         }
         let pcm = unsafe { std::slice::from_raw_parts(out, n).to_vec() };
         unsafe { (a.free_pcm)(out, n) };
-        Ok(if self.rate == crate::pocket::POCKET_RATE { pcm } else { crate::pocket::resample(&pcm, self.rate, crate::pocket::POCKET_RATE) })
+        Ok((if self.rate == crate::pocket::POCKET_RATE { pcm } else { crate::pocket::resample(&pcm, self.rate, crate::pocket::POCKET_RATE) }, went_on))
     }
 }
 

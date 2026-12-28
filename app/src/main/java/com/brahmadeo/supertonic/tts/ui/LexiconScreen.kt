@@ -1636,6 +1636,21 @@ private fun EngineSection() {
                         }
                     })
                 }
+                // 3.24: each phrase goes on from the one before (only this engine can)
+                if (fastOn) {
+                    var linked by remember { mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.shtormLinked) }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(AppR.string.shtorm_linked_title), style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(AppR.string.shtorm_linked_desc),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = linked, onCheckedChange = { on ->
+                            linked = on
+                            com.brahmadeo.supertonic.tts.utils.PunctuationPrefs.setShtormLinked(context, on)
+                        })
+                    }
+                }
                 if (!fastOn && assets.shtormFastReady(context) && progress == null) {
                     TextButton(onClick = { assets.deleteShtormFast(context) }) {
                         Text(stringResource(AppR.string.shtorm_fast_delete, assets.shtormFastSizeMb(context)))

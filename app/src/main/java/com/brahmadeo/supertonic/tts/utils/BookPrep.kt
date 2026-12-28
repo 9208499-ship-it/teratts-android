@@ -421,7 +421,7 @@ object BookPrep {
      * chapters already made stay as they are, the rest are made with the new dictionary; to have
      * the whole book made anew — «Озвучить эту книгу заново».
      */
-    private val KEEPS_MADE = setOf("словарь", "свой словарь")
+    private val KEEPS_MADE = setOf("словарь", "свой словарь", "слитное чтение")
 
     /** A chapter's index [o] fits today's settings [now] (dictionary changes aside). */
     private fun fits(o: JSONObject, fps: Set<String>, now: List<Pair<String, String>>): Boolean {
@@ -495,6 +495,9 @@ object BookPrep {
         if (AssetManager.engine(context) == AssetManager.ENGINE_VANYA) list.add("выразительность Ванька" to p.vanyaPitchRange)
         if (AssetManager.engine(context) == AssetManager.ENGINE_SHTORM && AssetManager.shtormVariant(context) != AssetManager.VARIANT_FAST)
             list.add("модель Pocket" to AssetManager.shtormVariant(context))
+        // 3.24: (a chapter made before it was switched on or off stays, see KEEPS_MADE)
+        if (AssetManager.engine(context) == AssetManager.ENGINE_SHTORM && AssetManager.shtormFastOn(context) && p.shtormLinked)
+            list.add("слитное чтение" to "слитно")
         // 1.34: the main hero's / heroine's voices (only when set: chapters made before stay good)
         r.heroVoice(context, false).takeIf { it.isNotEmpty() }?.let { list.add("голос главного героя" to it) }
         r.heroVoice(context, true).takeIf { it.isNotEmpty() }?.let { list.add("голос главной героини" to it) }

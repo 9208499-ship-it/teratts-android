@@ -371,6 +371,26 @@ impl<Q: BackendQ> FlowLM<Q> {
         Ok(())
     }
 
+    /// TeraTTS 3.24: the text, the BOS and all the frames of `said` but the last run at once; nothing is sampled.
+    pub(crate) fn prompt_text_and_latents(
+        &self,
+        text_embeddings: &Tensor<Q::T, Q::B>,
+        said: &Tensor<Q::T, Q::B>,
+        state: &mut FlowLMState<Q>,
+    ) -> Result<()> {
+        let bos = self.step_embedding(StepInput::Bos { batch: 1 })?;
+        let frames = said.dim(1usize)?;
+        let input = if frames > 1 {
+            Tensor::cat(&[&bos, &said.narrow(1, 0..frames - 1)?.contiguous()?], 1)?
+        } else {
+            bos
+        };
+        let input = self.input_linear.forward(&input)?;
+        self.backbone(&input, text_embeddings, 1, state, None)?;
+        state.pending_bos_out = None;
+        Ok(())
+    }
+
     /// The first step's input, `[batch, 1, ldim]`.
     #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
     pub(crate) fn bos(&self, batch: usize) -> Result<Tensor<Q::T, Q::B>> {

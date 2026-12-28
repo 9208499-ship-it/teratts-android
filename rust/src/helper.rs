@@ -767,6 +767,10 @@ impl TextToSpeech {
         source
     }
 
+    /// 3.24: the next phrase does not go on from the last one (another text, another place).
+    #[allow(dead_code)]
+    pub fn start_afresh(&mut self) { if let Some(p) = self.pocket.as_mut() { p.fresh = true; } }
+
     /// 2.07: the stress variants of a word (lowercase, without stress) from the homograph data in
     /// use (silero's and, when on, RUAccent's), each once; fewer than two — not a homograph.
     pub fn homograph_variants(&mut self, word_lower: &str) -> Vec<String> {
@@ -964,6 +968,7 @@ impl TextToSpeech {
 
         // Scene break ornament ("* * *"): just a long stop.
         if tera::is_scene_break(text) {
+            if let Some(p) = self.pocket.as_mut() { p.fresh = true; }
             let pause = vec![0.0f32; (tera::PAUSE_SCENE * scale * sr) as usize];
             if !callback(0, 1, None) || !callback(0, 1, Some(&pause)) {
                 return Err(anyhow::anyhow!("Synthesis cancelled by user"));
@@ -1068,6 +1073,8 @@ impl TextToSpeech {
                 return Err(anyhow::anyhow!("Synthesis cancelled by user"));
             }
         }
+        // 3.24: a new paragraph starts afresh: its first phrase does not go on from the last one's
+        if paragraph_end { if let Some(p) = self.pocket.as_mut() { p.fresh = true; } }
         callback(num_chunks, num_chunks, None);
 
         Ok((wav_cat, dur_cat))
