@@ -507,6 +507,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.RemotePrep.ACTION_STOP) {
             remoteUserStop = true
             // (at once: the phone may be switched off before the voicing has let go)
+            remoteQueueEdit { it.clear() }
             com.brahmadeo.supertonic.tts.utils.RemotePrep.saveQueue(this, emptyList())
             remoteJob?.cancel()
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.BookPrep.ACTION_STOP) {
@@ -2541,9 +2542,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         rp.now.value = "Озвучка на сервере: начинаю…"
         val lock = (getSystemService(POWER_SERVICE) as android.os.PowerManager)
             .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "TeraTTS:remote").apply { setReferenceCounted(false) }
-        // 3.23: the one stopped a moment ago ends first (it clears the queue as it goes: these books are put back)
+        // 3.23: the one stopped a moment ago ends first (the queue is no longer its own)
         val before = remoteJob?.takeIf { !it.isCompleted }
-        val wanted = synchronized(remoteQueue) { remoteQueue.toList() }
         if (before == null) remoteUserStop = false
         var keep: List<Pair<String, Int>>? = null
         remoteJob = serviceScope.launch(Dispatchers.IO) {
@@ -2551,11 +2551,10 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             if (before != null) {
                 before.join()
                 remoteUserStop = false
-                val left = rp.savedQueue(this@PlaybackService)
-                remoteQueueEdit { q -> for (b in wanted + left) if (q.none { it.first == b.first }) q.addLast(b) }
             }
             try {
                 while (true) {
+                    currentCoroutineContext().ensureActive()
                     var next: Pair<String, Int>? = null
                     remoteQueueEdit { q -> next = q.removeFirstOrNull(); remoteNow = next }
                     val (b, f) = next ?: break
@@ -2591,13 +2590,14 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 synchronized(remoteQueue) { remoteQueue.forEach { rp.setNote(this@PlaybackService, it.first, stopped) } }
             } finally {
                 remoteNow = null
-                remoteQueueEdit { it.clear() }
-                keep?.let { rp.saveQueue(this@PlaybackService, it) }
+                val mine = remoteJob == null || remoteJob === me
+                remoteQueueEdit { if (mine) it.clear() }
+                if (mine && !remoteUserStop) keep?.let { rp.saveQueue(this@PlaybackService, it) }
                 try { lock.release() } catch (_: Exception) { }
                 rp.nowBook.value = null
                 rp.now.value = null
                 withContext(Dispatchers.Main + kotlinx.coroutines.NonCancellable) {
-                    if (!isServiceActive() && !preparing && !cardKept && (remoteJob == null || remoteJob === me)) stopForeground(STOP_FOREGROUND_REMOVE)
+                    if (!isServiceActive() && !preparing && !cardKept && mine) stopForeground(STOP_FOREGROUND_REMOVE)
                 }
             }
         }
@@ -2731,8 +2731,9 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     // 3.23: sent before the app was closed: asked for by its number
                     val what = listOf(rp.url(this), book, prep.textKey(text), sentences.size, stylePath, steps, redoSince, variant, rua, settings,
                         com.brahmadeo.supertonic.tts.utils.StressHere.stamp(this),
-                        // the characters' voices as they are now
-                        sentences.indices.joinToString { k -> plan.pieces(k).joinToString("/") { plan.style(it) } }.hashCode(),
+                        // the characters' voices and pace as they are now (the pace drifts a hair as the book is read)
+                        sentences.indices.joinToString { k -> plan.pieces(k).joinToString("/") {
+                            val v = plan.style(it); v + Math.round(plan.speed(it, v, 1f) * 10) } }.hashCode(),
                         madeWith.joinToString(";") { "${it.first}=${it.second}" }).joinToString("|")
                     val was = rp.sent(this, what)
                     if (was != null) {
