@@ -2705,6 +2705,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Exception) { }
                     try {
                     for ((index, chunkText) in sentences.withIndex()) {
+                        currentCoroutineContext().ensureActive()
                         val stress = stressOf(text, index, chunkText, effLang, isAdvancedEnabled)
                         val sentStarts = com.brahmadeo.supertonic.tts.utils.SpokenProgress.sentenceStarts(chunkText)
                         val startLetters = sentStarts.map { p -> chunkText.substring(0, p).count { it.isLetterOrDigit() } }

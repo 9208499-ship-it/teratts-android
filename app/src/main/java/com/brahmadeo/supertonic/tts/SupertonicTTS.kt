@@ -255,11 +255,15 @@ object SupertonicTTS {
         if (!lang.startsWith("ru")) return null
         // 3.23: unloaded while idle: loaded again, as for a phrase to voice — the same text must come out
         // with the same stress every time, not without it because nothing was read for three minutes
+        // (it would not load: not tried again on every phrase of the chapter)
+        if (nativePtr == 0L && System.currentTimeMillis() - stressLoadFailed < 60_000L) return null
         loadAgain()
-        if (nativePtr == 0L) return null
+        if (nativePtr == 0L) { stressLoadFailed = System.currentTimeMillis(); return null }
         lastUse = System.currentTimeMillis()
         return try { nativeStress(nativePtr, text, lang) } catch (e: Throwable) { Log.w("SupertonicTTS", "stress: ${e.message}"); null }
     }
+
+    @Volatile private var stressLoadFailed = 0L
 
     /** Unloaded while idle (EngineIdle): load again (the first phrase waits a couple of seconds). */
     @Synchronized
@@ -433,11 +437,11 @@ object SupertonicTTS {
     @Volatile private var initModelPath: String? = null
     @Volatile private var initLibPath: String? = null
 
-    /** Unload the models if nothing has been synthesized for [minIdleMs]. */
-    @Synchronized
     /** How long no phrase has been made (by anyone: the reading, BookPrep, a reader app). */
     fun idleMs(): Long = System.currentTimeMillis() - lastUse
 
+    /** Unload the models if nothing has been synthesized for [minIdleMs]. */
+    @Synchronized
     fun releaseIfIdle(minIdleMs: Long): Boolean {
         if (nativePtr == 0L || System.currentTimeMillis() - lastUse < minIdleMs) return false
         release()
