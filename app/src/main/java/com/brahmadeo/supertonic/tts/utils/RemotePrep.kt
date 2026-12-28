@@ -76,6 +76,36 @@ object RemotePrep {
         (0 until a.length()).map { a.getJSONArray(it).let { e -> e.getString(0) to e.getInt(1) } }.filter { File(it.first).exists() }
     } catch (e: Exception) { emptyList() }
 
+    /**
+     * 3.23: the chapter the server is making, kept over the app being closed or the phone switched off: at the
+     * next start it is asked for by its number, not sent anew (prepared again, its text could come out a hair
+     * different — another stress, a fresh dictionary — and the server made the same chapter a second time).
+     * [what]: all that must be the same for the chapter to be taken (book, text, voice, settings).
+     */
+    class Sent(val what: String, val id: String, val pieceOf: IntArray, val marks: IntArray) {
+        fun json(): String = JSONObject().put("what", what).put("id", id)
+            .put("pieceOf", org.json.JSONArray(pieceOf.toList())).put("marks", org.json.JSONArray(marks.toList())).toString()
+
+        companion object {
+            /** null — not one (nothing kept, a damaged record). */
+            fun of(s: String?): Sent? = try {
+                val o = JSONObject(s ?: "")
+                fun ints(k: String) = o.getJSONArray(k).let { a -> IntArray(a.length()) { a.getInt(it) } }
+                Sent(o.getString("what"), o.getString("id"), ints("pieceOf"), ints("marks"))
+                    .takeIf { it.id.isNotEmpty() && it.pieceOf.isNotEmpty() && it.pieceOf.size == it.marks.size }
+            } catch (e: Exception) { null }
+        }
+    }
+
+    fun saveSent(c: Context, s: Sent?) {
+        val e = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (s == null) e.remove("sent") else e.putString("sent", s.json())
+        e.commit()
+    }
+
+    fun sent(c: Context, what: String): Sent? =
+        Sent.of(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("sent", null))?.takeIf { it.what == what }
+
     /** At the app's start: the books left unfinished when it was closed go on (what is done is not redone). */
     fun resume(c: Context) {
         if (!configured(c) || nowBook.value != null || savedQueue(c).isEmpty()) return

@@ -2521,7 +2521,13 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
             } catch (e: Exception) {
                 Log.w(TAG, "remote fg: ${e.message}")
-                if (remoteJob?.isActive != true) { remoteQueueEdit { it.clear() }; return }
+                if (remoteJob?.isActive != true) {
+                    // 3.23: Android did not let it start now: the books stay for the next start
+                    val left = synchronized(remoteQueue) { remoteQueue.toList() }
+                    remoteQueueEdit { it.clear() }
+                    rp.saveQueue(this, left)
+                    return
+                }
             }
         }
         if (remoteJob?.isActive == true) return
@@ -2542,6 +2548,19 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     try {
                         if (!remotePrepareBook(b, f)) break
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                    } catch (e: java.io.IOException) {
+                        // 3.23: no connection for an hour (or the server is down): the books stay in the queue
+                        // for the app's next start (they were dropped, and the finished chapter never came)
+                        Log.w(TAG, "Remote: no connection", e)
+                        val http = e as? com.brahmadeo.supertonic.tts.utils.RemotePrep.HttpError
+                        if (http != null && http.code < 500) {
+                            rp.setNote(this@PlaybackService, b, "Озвучка на сервере прервалась: ${e.message}")
+                            continue
+                        }
+                        synchronized(remoteQueue) { keep = listOfNotNull(remoteNow) + remoteQueue }
+                        keep?.forEach { rp.setNote(this@PlaybackService, it.first,
+                            "Нет связи с сервером. Озвучка продолжится, когда приложение откроют снова.") }
+                        break
                     } catch (e: Throwable) {
                         Log.e(TAG, "Remote: failed", e)
                         rp.setNote(this@PlaybackService, b, "Озвучка на сервере прервалась: ${e.message ?: e.javaClass.simpleName}")
@@ -2691,6 +2710,18 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     // 2.10: what is already back is shown while sending too (it looked as if nothing was voiced yet)
                     remoteShow("Сервер: готово $ready из $total · отправляю главу $n из ${order.size}", -1)
                     val madeWith = prep.settings(this, stylePath, sentences is NotePhrases)
+                    // 3.23: sent before the app was closed: asked for by its number
+                    val what = listOf(rp.url(this), book, prep.textKey(text), sentences.size, stylePath, steps, redoSince, variant, rua, settings,
+                        com.brahmadeo.supertonic.tts.utils.StressHere.stamp(this),
+                        madeWith.joinToString(";") { "${it.first}=${it.second}" }).joinToString("|")
+                    val was = rp.sent(this, what)
+                    if (was != null) {
+                        pending.add(RemoteChapter(n, text, sentences.size, madeWith, was.pieceOf, was.marks, was.id, src = c))
+                        todo.removeFirst()
+                        Log.i(TAG, "Remote: chapter $n was sent before, asked for by its number")
+                        com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "server: chapter $n was sent before the restart, taken up again")
+                        continue
+                    }
                     val plan = voicePlan(text, sentences, stylePath, scope, 2) { false }
                     val paraEnds = paragraphEnds(text, sentences)
                     val pieces = org.json.JSONArray()
@@ -2743,6 +2774,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         .put("settings", settings).put("pieces", pieces).toString().toByteArray()
                     val r = rp.call(this, "POST", "/v1/job", body)
                     pending.add(RemoteChapter(n, text, sentences.size, madeWith, pieceOf.toIntArray(), marks.toIntArray(), r.getString("id"), src = c))
+                    rp.saveSent(this, com.brahmadeo.supertonic.tts.utils.RemotePrep.Sent(what, r.getString("id"), pieceOf.toIntArray(), marks.toIntArray()))
                     todo.removeFirst()
                     Log.i(TAG, "Remote: chapter $n sent (${pieces.length()} pieces): ${r.optString("state")}")
                 }
@@ -2846,6 +2878,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     }
                 }
                 netErrors = 0
+                if (pending.isEmpty()) rp.saveSent(this, null)
                 val sent = total - todo.size
                 remoteShow("Сервер: готово $ready из $total глав" + (if (working.isNotEmpty()) " · $working" else "") +
                     (if (todo.isNotEmpty()) " · отправлено $sent" else ""), ready * 100 / total.coerceAtLeast(1))

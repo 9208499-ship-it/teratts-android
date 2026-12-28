@@ -67,6 +67,9 @@ object StressHere {
         p.apply()
     }
 
+    /** Changes when any choice does. */
+    fun stamp(c: Context): Int = java.util.TreeMap(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all).toString().hashCode()
+
     fun has(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all.isNotEmpty()
 
     /** [marked] (the phrase [key] with the program's stress) with the reader's choices put in. */
