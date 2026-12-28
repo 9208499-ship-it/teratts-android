@@ -252,8 +252,23 @@ object SupertonicTTS {
      */
     @Synchronized
     fun stressHomographs(text: String, lang: String): String? {
-        if (nativePtr == 0L || !lang.startsWith("ru")) return null
+        if (!lang.startsWith("ru")) return null
+        // 3.23: unloaded while idle: loaded again, as for a phrase to voice — the same text must come out
+        // with the same stress every time, not without it because nothing was read for three minutes
+        loadAgain()
+        if (nativePtr == 0L) return null
+        lastUse = System.currentTimeMillis()
         return try { nativeStress(nativePtr, text, lang) } catch (e: Throwable) { Log.w("SupertonicTTS", "stress: ${e.message}"); null }
+    }
+
+    /** Unloaded while idle (EngineIdle): load again (the first phrase waits a couple of seconds). */
+    @Synchronized
+    private fun loadAgain() {
+        if (nativePtr != 0L) return
+        val m = initModelPath ?: return
+        val l = initLibPath ?: return
+        Log.i("SupertonicTTS", "Engine was unloaded while idle: loading it again")
+        initialize(m, l)
     }
 
     private val variantsCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
@@ -272,15 +287,7 @@ object SupertonicTTS {
     @Synchronized
     fun generateAudio(text: String, lang: String, stylePath: String, speed: Float = 1.0f, bufferDuration: Float = 0.0f, steps: Int = 5, gain: Float = 1.0f, listener: ProgressListener? = null): ByteArray? {
         lastUse = System.currentTimeMillis()
-        if (nativePtr == 0L) {
-            // unloaded while idle: load again (the first phrase waits a couple of seconds)
-            val m = initModelPath
-            val l = initLibPath
-            if (m != null && l != null) {
-                Log.i("SupertonicTTS", "Engine was unloaded while idle: loading it again")
-                initialize(m, l)
-            }
-        }
+        loadAgain()
         if (nativePtr == 0L) {
             Log.e("SupertonicTTS", "Engine not initialized")
             return null

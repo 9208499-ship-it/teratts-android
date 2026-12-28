@@ -2695,6 +2695,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     val paraEnds = paragraphEnds(text, sentences)
                     val pieces = org.json.JSONArray()
                     val pieceOf = ArrayList<Int>(); val marks = ArrayList<Int>()
+                    // 3.23: the stress of the phrases needs the engine: just started, it may still be loading
+                    engineReady?.join()
                     val voices = HashMap<String, String>()
                     // 2.10: getting a chapter ready to send (stress of every phrase) at a background priority:
                     // at full speed beside the reading it made the voice wait — pauses between phrases
@@ -2732,7 +2734,10 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                             }
                         }
                     }
-                    } finally { try { android.os.Process.setThreadPriority(tid, wasPriority) } catch (_: Exception) { } }
+                    } finally {
+                        try { android.os.Process.setThreadPriority(tid, wasPriority) } catch (_: Exception) { }
+                        com.brahmadeo.supertonic.tts.utils.EngineIdle.schedule(this)
+                    }
                     val body = org.json.JSONObject().put("variant", variant).put("rua", rua).put("lang", effLang)
                         .put("settings", settings).put("pieces", pieces).toString().toByteArray()
                     val r = rp.call(this, "POST", "/v1/job", body)
