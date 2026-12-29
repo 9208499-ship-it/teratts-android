@@ -79,7 +79,7 @@ fun HomographDialog(chapterText: String, sentences: List<String>, only: Int?, on
             val found = withContext(Dispatchers.IO) {
                 val n = norm.normalize(sentences[i], "ru", adv)
                 val auto = SupertonicTTS.stressHomographs(n, "ru") ?: n
-                val key = StressHere.keyFor(context, chapterText, i, n)
+                val key = StressHere.keyFor(context, chapterText, i, norm.normalize(sentences[i], "ru", adv, net = false))
                 val mine = StressHere.get(context, key)
                 val out = ArrayList<HomographItem>()
                 val seen = HashMap<String, Int>()

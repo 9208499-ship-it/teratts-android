@@ -2630,7 +2630,10 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val marked = SupertonicTTS.stressHomographs(n, lang) ?: n
         // «Исправить только здесь»: the reader's choice for this phrase over the program's
         val sh = com.brahmadeo.supertonic.tts.utils.StressHere
-        return com.brahmadeo.supertonic.tts.utils.StressContext.of(sh.applyTo(this, sh.keyFor(this, chapterText, at, n), marked))
+        // (its places are kept by the phrase without the network's stress: choices made before 3.25 stay)
+        val mine = if (!sh.has(this)) marked
+            else sh.applyTo(this, sh.keyFor(this, chapterText, at, textNormalizer.normalize(chunkText, lang, advanced, net = false)), marked)
+        return com.brahmadeo.supertonic.tts.utils.StressContext.of(mine)
     }
 
     /** A chapter sent to the server: what is needed to keep it as BookPrep keeps its own. */

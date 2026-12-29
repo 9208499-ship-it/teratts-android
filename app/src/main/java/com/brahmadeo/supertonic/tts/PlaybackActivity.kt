@@ -656,6 +656,10 @@ class PlaybackActivity : ComponentActivity() {
                         saveState()
                         startActivity(android.content.Intent(this@PlaybackActivity, CharactersActivity::class.java))
                     },
+                    onWordsClick = if (isBookState.value) ({
+                        saveState()
+                        startActivity(android.content.Intent(this@PlaybackActivity, UnknownWordsActivity::class.java))
+                    }) else null,
                     onPrevClick = { if (currentIndexState.intValue > 0) playFromIndex(currentIndexState.intValue - 1) },
                     onNextClick = {
                         if (currentIndexState.intValue < sentencesState.value.size - 1) playFromIndex(currentIndexState.intValue + 1)

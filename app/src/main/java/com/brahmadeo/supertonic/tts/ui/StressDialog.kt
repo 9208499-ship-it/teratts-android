@@ -59,13 +59,15 @@ fun StressDialog(
     said: String? = null,
     /** 3.16: the user has offline dictionaries: the window opens at the word's meaning, the stress is the second tab */
     meaning: Boolean = false,
+    /** 3.25: the letters of [word] said as «ё» now (its stress comes from the network) */
+    initialYo: Set<Int> = emptySet(),
     onListen: (String) -> Unit,
     onSave: (term: String, stressed: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     // positions are counted from the start of the tapped word (the word before gives negatives)
     var at by remember(word) { mutableIntStateOf(if (initial in word.indices && isVowel(word[initial])) initial else Int.MIN_VALUE) }
-    var yo by remember(word) { mutableStateOf(setOf<Int>()) }
+    var yo by remember(word) { mutableStateOf(initialYo) }
     // 1.91: which words around it are taken in (index: 0 = the nearest); a word left out between two taken
     // in (or between the word and one taken in) becomes «…» — any words there, within the sentence
     var selBefore by remember(word) { mutableStateOf(setOf<Int>()) }

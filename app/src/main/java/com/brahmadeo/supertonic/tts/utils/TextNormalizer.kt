@@ -338,7 +338,8 @@ class TextNormalizer {
         return t
     }
 
-    fun normalize(text: String, lang: String = "en", isAdvancedEnabled: Boolean = false): String {
+    /** [net] false: as before 3.25, words no dictionary has are left without a stress (StressHere keeps its places by such a text). */
+    fun normalize(text: String, lang: String = "en", isAdvancedEnabled: Boolean = false, net: Boolean = true): String {
         val lowerLang = lang.lowercase()
 
         // Pre-pass for user-controlled punctuation tweaks. Done before Lexicon
@@ -377,7 +378,7 @@ class TextNormalizer {
                 t = RussianCaps.fix(t) { AccentDictionaryManager.has(it) }
                 t = russianNumbers.normalize(t)
             }
-            t = AccentDictionaryManager.apply(t, lowerLang)
+            t = AccentDictionaryManager.apply(t, lowerLang, net)
             // «каф[э]», «от[э]ль»: after the accent dictionary (it looks the words up as they are written)
             if (lowerLang.startsWith("ru")) t = HardE.apply(t)
             // capitalised words inside a sentence ("Тень", "Тени") are read as foreign names

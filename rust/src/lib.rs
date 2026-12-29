@@ -212,6 +212,7 @@ mod tera;
 mod homo;
 mod ruaccent;
 mod rua2;
+mod stressnet;
 mod stretch;
 mod pocket;
 mod pocketq;
@@ -521,6 +522,27 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativeStr
         engine.tts.stress_text(&text, &lang)
     };
     env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+/// 3.25: the stress of words the dictionary does not have (stressnet.rs); needs no voice engine. [words]: lowercase,
+/// one per line; the answer: a line for each, "сл+ово<tab>0.97", an empty one — nothing for it. null — failed.
+#[no_mangle]
+pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativeNetStress<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    words: JString<'local>,
+) -> jni::sys::jstring {
+    let words: String = env.get_string(&words).map(|s| s.into()).unwrap_or_default();
+    // the voice may not have been started yet (a book's word list): ONNX Runtime is the same one
+    let _ = ort::init().with_name("supertonic-tts").commit();
+    let list: Vec<&str> = words.split('\n').collect();
+    match stressnet::stress(&list) {
+        Ok(r) => {
+            let out: Vec<String> = r.iter().map(|m| m.as_ref().map_or(String::new(), |m| format!("{}\t{:.3}", m.word, m.sure))).collect();
+            env.new_string(out.join("\n")).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+        }
+        Err(e) => { log::warn!("stress network: {e:#}"); std::ptr::null_mut() }
+    }
 }
 
 /// 2.07: a word's stress variants as a homograph ('+' marked, one per line); "" — not a homograph.

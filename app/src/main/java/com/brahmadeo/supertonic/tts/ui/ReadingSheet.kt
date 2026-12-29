@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Subject
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Toc
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.LinearScale
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -88,6 +89,8 @@ internal fun ReadingSheet(
     onTimeline: (() -> Unit)? = null,
     onCharacters: () -> Unit,
     onStress: (() -> Unit)? = null,
+    // 3.25: a book's names and rare words
+    onWords: (() -> Unit)? = null,
     showList: Boolean,
     onToggleList: () -> Unit,
     onSettings: () -> Unit,
@@ -146,6 +149,7 @@ internal fun ReadingSheet(
                 if (onSearch != null) SheetAction(Icons.Default.Search, stringResource(AppR.string.sheet_search)) { onDismiss(); onSearch() }
                 SheetAction(Icons.Default.People, stringResource(AppR.string.characters_title)) { onDismiss(); onCharacters() }
                 if (onStress != null) SheetAction(Icons.Default.Spellcheck, stringResource(AppR.string.stress_chapter_short)) { onDismiss(); onStress() }
+                if (onWords != null) SheetAction(Icons.Default.Translate, stringResource(AppR.string.words_short)) { onDismiss(); onWords() }
                 SheetAction(Icons.Default.Subject, stringResource(if (showList) AppR.string.sheet_view_phrase else AppR.string.sheet_view_page)) {
                     onDismiss(); onToggleList()
                 }

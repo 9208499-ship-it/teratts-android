@@ -897,4 +897,17 @@
     <string name="dict_err_big">Словарь слишком велик для памяти этого телефона.</string>
     <string name="dict_err_unknown">В файле не нашлось словаря StarDict, DSL или MDX.</string>
     <string name="dict_err_broken">Не удалось прочитать словарь: возможно, файл повреждён.</string>
+    <string name="words_title">Незнакомые слова книги</string>
+    <string name="words_short">Имена и слова</string>
+    <string name="words_hint">Имена и редкие слова, которых нет в словарях. Ударение подобрала программа. Послушайте слово; если оно звучит неверно, нажмите на него и выберите нужную гласную: дальше оно будет читаться верно, во всех формах из списка. Уже озвученные главы не меняются.</string>
+    <string name="words_doubtful">Проверьте в первую очередь: %1$d</string>
+    <string name="words_rest">Остальные: %1$d</string>
+    <string name="words_count">в книге: %1$d</string>
+    <string name="words_fixed">исправлено</string>
+    <string name="words_progress">Просматриваю книгу: %1$d из %2$d</string>
+    <string name="words_empty">Незнакомых слов в этой книге нет.</string>
+    <string name="words_no_book">Сначала откройте книгу для чтения.</string>
+    <string name="words_no_voice">Сначала начните чтение: голос ещё не выбран.</string>
+    <string name="net_stress_title">Ударения в незнакомых словах</string>
+    <string name="net_stress_desc">Имена, названия и редкие слова, которых нет в словарях, получают ударение от небольшой нейросети</string>
 </resources>

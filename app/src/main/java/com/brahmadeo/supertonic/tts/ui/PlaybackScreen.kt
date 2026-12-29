@@ -222,6 +222,7 @@ fun PlaybackScreen(
     onPrevClick: () -> Unit = {},
     onNextClick: () -> Unit = {},
     onCharactersClick: () -> Unit = {},
+    onWordsClick: (() -> Unit)? = null,
     onSentenceLongClick: (Int) -> Unit = {},
     currentFraction: Float = -1f,     // share of the current phrase heard; < 0 = no word highlight
     text: String = "",                // the whole chapter, for the book page
@@ -661,6 +662,7 @@ fun PlaybackScreen(
             onTimeline = onTimeline,
             onCharacters = onCharactersClick,
             onStress = { stressFor = -1 },
+            onWords = onWordsClick,
             showList = showList,
             onToggleList = { showList = !showList },
             onSettings = onSettings,

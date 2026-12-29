@@ -137,6 +137,10 @@
             android:parentActivityName=".PlaybackActivity"
             android:exported="false" />
 
+        <activity android:name=".UnknownWordsActivity"
+            android:parentActivityName=".PlaybackActivity"
+            android:exported="false" />
+
         <activity android:name=".LexiconActivity"
             android:parentActivityName=".MainActivity"
             android:label="Pronunciation Dictionary" />

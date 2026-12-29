@@ -346,6 +346,7 @@ fun LexiconScreen(
             item { DictHelpRow() }
             // 2.00: омографы по RUAccent (скачивается по включению)
             // 3.20: рядом новая версия 2.0; включена бывает только одна из двух
+            item { NetStressRows() }
             item { RuAccentRows() }
             // (1.78) народный словарь: делиться своими ударениями и пользоваться общими
             item { CommonDictCard() }
@@ -1051,6 +1052,27 @@ private fun FixTyposRow() {
 }
 
 /** 2.00, 3.20: «Омографы по RUAccent» 2.0; скачивается по включению. 3.22: прежняя видна, только пока скачана одна она. */
+/** 3.25: the stress of words no dictionary has (NetStress), and the open book's list of them. */
+@Composable
+private fun NetStressRows() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var on by remember { com.brahmadeo.supertonic.tts.utils.NetStress.load(context); mutableStateOf(com.brahmadeo.supertonic.tts.utils.NetStress.on) }
+    Column {
+        PunctuationToggleRow(
+            title = stringResource(AppR.string.net_stress_title),
+            description = stringResource(AppR.string.net_stress_desc),
+            checked = on,
+            onToggle = { on = it; com.brahmadeo.supertonic.tts.utils.NetStress.set(context, it) }
+        )
+        TextButton(
+            onClick = {
+                context.startActivity(android.content.Intent(context, com.brahmadeo.supertonic.tts.UnknownWordsActivity::class.java))
+            },
+            modifier = Modifier.padding(horizontal = 16.dp)
+        ) { Text(stringResource(AppR.string.words_title)) }
+    }
+}
+
 @Composable
 private fun RuAccentRows() {
     val context = androidx.compose.ui.platform.LocalContext.current

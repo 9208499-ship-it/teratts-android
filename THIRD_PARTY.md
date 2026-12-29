@@ -9,6 +9,9 @@
 - Разрешатель омографов RUAccent turbo3.1 (ruaccent/accentuator, Den4ikAI, MIT) — по желанию
   (настройка «Омографы по RUAccent»), скачивается с выпуска models-ruaccent-v1 этого репозитория;
   модель сжата до 8 бит, словарь омографов и токенизатор — из пакета RUAccent.
+- Ударения в словах, которых нет в словарях (с 3.25): сеть stress_small из RUAccent 2.0
+  (ruaccent/accentuator-v2, Den4ikAI, MIT) — rust/models, внутри библиотеки; список слов с двумя чтениями
+  (app/src/main/assets/stress/leave.txt) — из словарей RUAccent и silero-stress.
 - Словари ударений автора форка — на основе RUAccent (MIT) / словаря Зализняка.
 - Голос «Малёк Ванёк» (Tiny Vanya, region23/tiny-vanya v0.4.12; основан на tiny-voca, n4ze3m) — не входит
   в APK, скачивается при выборе с выпуска models-vanya-v1 этого репозитория (графы ONNX сжаты до 8 бит,

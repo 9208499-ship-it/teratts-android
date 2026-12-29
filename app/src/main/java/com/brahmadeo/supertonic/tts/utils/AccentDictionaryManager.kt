@@ -258,6 +258,7 @@ object AccentDictionaryManager {
 
     fun load(context: Context) {
         loadHomographs(context)
+        NetStress.load(context)
         // (1.78) народный словарь — небольшой файл, читается сразу
         CommonDictionary.load(context)
         if (isLoaded) return
@@ -393,6 +394,10 @@ object AccentDictionaryManager {
         return if (bin != null) bin.lookup(lower.toByteArray(Charsets.UTF_8)) != null else entries.containsKey(lower)
     }
 
+    /** 3.25: a stress is known for [lower]: from the common dictionary, the built-in one or the sentence (a homograph). */
+    fun knows(lower: String): Boolean = lower in homographs || lower in DICT_FIXES || CommonDictionary.lookup(lower) != null ||
+        YoMono.lookup(lower) != null || has(lower)
+
     /**
      * Only the letter ё from the dictionary, no stress marks: «веселыми» → «весёлыми».
      */
@@ -420,14 +425,17 @@ object AccentDictionaryManager {
         return sb.toString()
     }
 
-    fun apply(text: String, lang: String = ""): String {
+    /** [net]: words no dictionary has get their stress from [NetStress]. */
+    fun apply(text: String, lang: String = "", net: Boolean = true): String {
         // Snapshot the backends once per call so concurrent reload doesn't
         // flip us mid-iteration.
         val bin = binaryDict
         val map = entries
         val ru = lang.isEmpty() || lang.startsWith("ru")
         // (1.78) народный словарь работает и без встроенного
-        if (bin == null && map.isEmpty() && !(ru && CommonDictionary.size() > 0)) return text
+        // (3.25) и сеть: без словаря она ставит ударение во всех словах, кроме омографов
+        val byNet = net && ru && NetStress.on
+        if (bin == null && map.isEmpty() && !byNet && !(ru && CommonDictionary.size() > 0)) return text
         val homo = homographs
 
         val matcher = wordPattern.matcher(text)
@@ -453,6 +461,7 @@ object AccentDictionaryManager {
                 ?: (if (bin != null) bin.lookup(lower.toByteArray(Charsets.UTF_8)) else map[lower])
                 // one-syllable words are not in the dictionary — and with them the ё («рев» → «рёв»)
                 ?: (if (lang.isEmpty() || lang.startsWith("ru")) YoMono.lookup(lower) else null)
+                ?: (if (byNet) NetStress.lookup(lower) else null)
                 ?: continue
             val cased = applyCasing(original, dictHit)
             // appendReplacement treats $ and \ specially — quoteReplacement

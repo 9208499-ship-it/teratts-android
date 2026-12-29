@@ -897,4 +897,17 @@
     <string name="dict_err_big">The dictionary is too big for this phone’s memory.</string>
     <string name="dict_err_unknown">No StarDict, DSL or MDX dictionary was found in the file.</string>
     <string name="dict_err_broken">The dictionary could not be read: the file may be damaged.</string>
+    <string name="words_title">Unknown words of the book</string>
+    <string name="words_short">Names, words</string>
+    <string name="words_hint">Names and rare words the dictionaries do not have, with the stress the program chose. Listen; if a word sounds wrong, tap it and choose the right vowel: it is then read right, in all the forms listed. Chapters already made do not change.</string>
+    <string name="words_doubtful">Check these first: %1$d</string>
+    <string name="words_rest">The rest: %1$d</string>
+    <string name="words_count">in the book: %1$d</string>
+    <string name="words_fixed">corrected</string>
+    <string name="words_progress">Looking through the book: %1$d of %2$d</string>
+    <string name="words_empty">No unknown words in this book.</string>
+    <string name="words_no_book">Open a book for reading first.</string>
+    <string name="words_no_voice">Start reading first: no voice is chosen yet.</string>
+    <string name="net_stress_title">Stress in unknown words</string>
+    <string name="net_stress_desc">Names and rare words the dictionaries do not have get their stress from a small neural network</string>
 </resources>

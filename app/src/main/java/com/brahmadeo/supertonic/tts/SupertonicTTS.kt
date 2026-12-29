@@ -27,6 +27,7 @@ object SupertonicTTS {
     private external fun reset(ptr: Long)
     private external fun nativeStress(ptr: Long, text: String, lang: String): String?
     private external fun nativeVariants(ptr: Long, word: String): String?
+    private external fun nativeNetStress(words: String): String?
     private external fun setPauseScale(scale: Float)
     private external fun setNoiseScale(scale: Float)
     private external fun setPocketTemperature(value: Float)
@@ -275,6 +276,13 @@ object SupertonicTTS {
         Log.i("SupertonicTTS", "Engine was unloaded while idle: loading it again")
         initialize(m, l)
     }
+
+    /**
+     * 3.25: the stress of words the dictionaries do not have (see NetStress): lowercase, one per line. Needs no voice
+     * engine and does not wait for it (no lock: a phrase being voiced holds it for seconds).
+     */
+    fun netStress(words: String): String? =
+        try { nativeNetStress(words) } catch (e: Throwable) { Log.w("SupertonicTTS", "net stress: ${e.message}"); null }
 
     private val variantsCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
 

@@ -430,9 +430,15 @@ object LexiconManager {
      * one rule per word or phrase, the old one replaced.
      */
     @Synchronized fun putStress(context: Context, word: String, stressed: String) {
-        val term = word.trim().replace(Regex("\\s+"), " ")
-        val items = load(context).filterNot { !it.isRegex && it.term.trim().replace(Regex("\\s+"), " ").equals(term, ignoreCase = true) }.toMutableList()
-        items.add(LexiconItem(term = term.lowercase(), replacement = stressed, ignoreCase = true, isRegex = false))
+        putStresses(context, mapOf(word to stressed))
+    }
+
+    /** 3.25: several at once — a name in all its forms (word → how it is said). */
+    @Synchronized fun putStresses(context: Context, words: Map<String, String>) {
+        fun term(s: String) = s.trim().replace(Regex("\\s+"), " ").lowercase()
+        val new = words.entries.associate { term(it.key) to it.value }
+        val items = load(context).filterNot { !it.isRegex && term(it.term) in new }.toMutableList()
+        for ((t, r) in new) items.add(LexiconItem(term = t, replacement = r, ignoreCase = true, isRegex = false))
         save(context, items)
     }
 
