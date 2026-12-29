@@ -91,6 +91,12 @@ class LexiconActivity : ComponentActivity() {
         uri?.let { performImportAccentDict(it) }
     }
 
+    /** 3.25: words may have been put right in the book's list meanwhile. */
+    override fun onRestart() {
+        super.onRestart()
+        refreshRules()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

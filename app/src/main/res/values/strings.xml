@@ -910,4 +910,8 @@
     <string name="words_no_voice">Start reading first: no voice is chosen yet.</string>
     <string name="net_stress_title">Stress in unknown words</string>
     <string name="net_stress_desc">Names and rare words the dictionaries do not have get their stress from a small neural network</string>
+    <string name="words_failed">Could not look through the book.</string>
+    <string name="words_not_saved">Could not save the word.</string>
+    <string name="words_off">Stress in unknown words is off in the settings: the voice chooses it itself. Words corrected here are read right.</string>
+    <string name="words_own_off">Your own dictionary is off in the settings: corrections are saved but work only when it is on.</string>
 </resources>

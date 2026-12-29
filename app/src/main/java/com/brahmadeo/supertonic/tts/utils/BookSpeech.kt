@@ -30,6 +30,13 @@ internal object BookSpeech {
     fun hasNotes(c: Context, book: String, text: String) =
         ReadingTools.footnotes(c) && prefs(c, book).contains(key(text))
 
+    /** 3.25: the footnotes read with the chapter [text] of [book]. */
+    fun notes(c: Context, book: String, text: String): List<String> {
+        if (!ReadingTools.footnotes(c)) return emptyList()
+        val data = JSONArray(prefs(c, book).getString(key(text), null) ?: return emptyList())
+        return List(data.length()) { data.getJSONArray(it).getString(1) }
+    }
+
     fun split(c: Context, normalizer: TextNormalizer, text: String, lang: String,
               book: String? = null): List<String> {
         fun chunk(s: String) = normalizer.splitIntoSentences(s, lang)

@@ -23,6 +23,17 @@ class BookWordsTest {
         assertTrue(!l[0].doubt)
     }
 
+    @Test fun anotherWordBetweenDoesNotPartTheForms() {
+        val l = items("Тармулева Тармулевский Тармулевых", "тарм+улева" to .9f, "тарм+улевский" to .9f, "тарм+улевых" to .9f)
+        assertEquals(listOf(listOf("тармулева", "тармулевых"), listOf("тармулевский")), l.map { i -> i.forms.map { it.word } }.sortedBy { -it.size })
+    }
+
+    @Test fun aPlaceIsKeptWhenANameGetsItsStress() {
+        assertEquals(StressHere.unmarked("Тармулев запер замок."), StressHere.unmarked("Тармул+ев запер замок."))
+        assertEquals(listOf("Са\u0301вина", "вина"), StressHere.WORD.findAll("Са\u0301вина, вина").map { it.value }.toList())
+        assertEquals("Са\u0301вина в+ина", StressContext.of("Са\u0301вина в+ина").apply("Са\u0301вина вина"))
+    }
+
     @Test fun anotherStressOrWordStaysApart() {
         assertEquals(2, items("Крумза Крумзой", "кр+умза" to .9f, "крумз+ой" to .9f).size)
         assertEquals(2, items("Барлинка Барлинский", "б+арлинка" to .9f, "б+арлинский" to .9f).size)
@@ -53,7 +64,7 @@ class BookWordsTest {
         val was = NetStress.net
         try {
             NetStress.leaveForTest(setOf("замок"))
-            NetStress.net = { w -> w.split('\n').joinToString("\n") { if (it == "бертов") "б+ёртов\t0.9" else if (it == "кривда") "чуж+ое\t0.9" else "" } }
+            NetStress.net = { w -> w.split('\n').joinToString("\n") { if (it == "бертов") "б+ёртов\t0.9" else if (it == "кривда") "чуж+ое\t0.9" else if (it == "замок") "зам+ок\t0.9" else "" } }
             assertEquals("бё\u0301ртов", NetStress.lookup("бертов"))
             assertNull(NetStress.lookup("замок"))
             assertNull(NetStress.lookup("дом"))

@@ -56,33 +56,29 @@ object BookWords {
      * stress in it — two words alike or a form stressed otherwise stay apart.
      */
     internal fun group(forms: List<Form>, stress: Map<String, NetStress.Hit>): List<Item> {
-        val out = ArrayList<Item>()
-        var now = ArrayList<Form>()
-        var start = 0
-        fun flush() {
-            if (now.isEmpty()) return
-            val f = now.sortedWith(compareByDescending<Form> { it.count }.thenBy { it.word.length })
-            // the stress of the group is as doubtful as that of its least sure form
-            out += Item(f, stress.getValue(f[0].word).word, f.minOf { stress.getValue(it.word).sure })
-            now = ArrayList()
-        }
+        class Group(val forms: ArrayList<Form>, var start: Int)
+        val byStart = LinkedHashMap<String, ArrayList<Group>>()
         for (f in forms.filter { it.word in stress }.sortedBy { it.word }) {
             val mark = stress.getValue(f.word).word
-            if (now.isNotEmpty()) {
-                val n = minOf(start, shared(now[0].word, f.word))
-                val at = mark.indexOf('+')
-                val same = stress.getValue(now[0].word).word
-                if (n >= 4 && now.all { it.word.substring(n) in ENDINGS } && f.word.substring(n) in ENDINGS &&
-                    now.all { it.capital == f.capital } && at in 0 until n && same.take(n + 1) == mark.take(n + 1)) {
-                    now += f; start = n
-                    continue
+            val at = mark.indexOf('+')
+            val near = byStart.getOrPut(f.word.take(4)) { ArrayList() }
+            var home: Group? = null
+            for (g in near) {
+                val first = g.forms[0]
+                val n = minOf(g.start, shared(first.word, f.word))
+                if (n >= 4 && first.capital == f.capital && at in 0 until n && f.word.substring(n) in ENDINGS &&
+                    stress.getValue(first.word).word.take(n + 1) == mark.take(n + 1) && g.forms.all { it.word.substring(n) in ENDINGS }) {
+                    g.start = n; home = g
+                    break
                 }
-                flush()
             }
-            now = arrayListOf(f); start = f.word.length
+            if (home != null) home.forms += f else near += Group(arrayListOf(f), f.word.length)
         }
-        flush()
-        return out
+        return byStart.values.flatten().map { g ->
+            val f = g.forms.sortedWith(compareByDescending<Form> { it.count }.thenBy { it.word.length })
+            // as doubtful as its least sure form
+            Item(f, stress.getValue(f[0].word).word, f.minOf { stress.getValue(it.word).sure })
+        }
     }
 
     /** Doubtful ones first, then by how often they are met. */
@@ -118,9 +114,10 @@ object BookWords {
         return LexiconManager.apply(w) != w || ChurchSlavonic.apply(w) != w || SshWords.apply(w) != w
     }
 
-    /** The book's unknown words; null — the book does not open. [progress]: chapters read, of how many. */
+    /** The book's unknown words; null — the book does not open; throws when the network does not answer. [progress]: chapters read, of how many. */
     suspend fun of(context: Context, path: String, progress: (Int, Int) -> Unit): List<Item>? {
-        LexiconManager.load(context)
+        // put right already — also while the own dictionary is switched off
+        val own = LexiconManager.load(context).filter { !it.isRegex }.map { it.term.trim().lowercase() }.toHashSet()
         AccentDictionaryManager.load(context)
         for (i in 0 until 100) { if (!AccentDictionaryManager.isLoading()) break; kotlinx.coroutines.delay(100) }
         val parser = EbookParser(context)
@@ -130,11 +127,24 @@ object BookWords {
             val order = publication.readingOrder
             for ((i, link) in order.withIndex()) {
                 kotlinx.coroutines.yield()
-                parser.extractText(publication, link).getOrNull()?.let { count(it, tally) }
+                parser.extractText(publication, link).getOrNull()?.let { text ->
+                    count(text, tally)
+                    BookSpeech.notes(context, File(path).name, text).forEach { count(it, tally) }
+                }
                 progress(i + 1, order.size)
             }
         } finally { try { publication.close() } catch (_: Exception) { } }
-        val forms = tally.map { (w, t) -> Form(w, t.all, t.capital * 2 > t.all) }.filter { !known(it.word, it.capital) }
-        return order(group(forms, NetStress.stress(forms.map { it.word })))
+        val forms = ArrayList<Form>()
+        for ((w, t) in tally) {
+            kotlinx.coroutines.yield()
+            val f = Form(w, t.all, t.capital * 2 > t.all)
+            if (w !in own && !known(w, f.capital)) forms += f
+        }
+        val stress = HashMap<String, NetStress.Hit>()
+        for (part in forms.map { it.word }.chunked(64)) {
+            kotlinx.coroutines.yield()
+            stress += NetStress.stress(part, must = true)
+        }
+        return order(group(forms, stress))
     }
 }

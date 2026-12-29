@@ -28,7 +28,7 @@ class StressContext private constructor(private val words: List<String>) {
             if (j >= until) continue
             cursor = j + 1
             val decided = words[j]
-            if ('+' in w || '+' !in decided) continue
+            if ('+' in w || '\u0301' in w || '+' !in decided) continue
             out.append(normalized, pos, m.range.first)
             out.append(withStressOf(w, decided))
             pos = m.range.last + 1
@@ -39,11 +39,12 @@ class StressContext private constructor(private val words: List<String>) {
     }
 
     companion object {
-        private val WORD = Regex("[\\p{L}+]+")
+        // (3.25: with its accent mark — «Са́вина» is not «Са» and «вина»)
+        private val WORD = Regex("[\\p{L}\\p{M}+]+")
         private const val LOOK_AHEAD = 40
         val NONE = StressContext(emptyList())
 
-        private fun key(w: String) = w.replace("+", "").lowercase().replace('ё', 'е')
+        private fun key(w: String) = w.replace("+", "").replace("\u0301", "").lowercase().replace('ё', 'е')
 
         /** [marked]: the sentence as the engine gave it back (null — nothing decided). */
         fun of(marked: String?): StressContext =

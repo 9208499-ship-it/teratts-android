@@ -26,16 +26,18 @@ object StressHere {
      * so a repeat of the same phrase later does not take it.
      */
     fun keyFor(c: Context, chapterText: String, phrase: Int, normalizedPhrase: String): String {
-        val k = key(place(c, chapterText), phrase, normalizedPhrase)
+        // 3.25: without the stress marks: a name put into the dictionary does not lose the choices of its phrases
+        val k = key(place(c, chapterText), phrase, unmarked(normalizedPhrase))
         val sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (sp.contains(k) || sp.all.isEmpty()) return k
         val start = chapterText.trim().take(160)
         val s08 = BookSession.scopeFor(c, chapterText) + "|" + Integer.toHexString(start.hashCode()) + "\n" + normalizedPhrase
         val k08 = Integer.toHexString(s08.hashCode()) + "_" + s08.length
+        val k24 = key(place(c, chapterText), phrase, normalizedPhrase)
         val k07 = Integer.toHexString(normalizedPhrase.hashCode()) + "_" + normalizedPhrase.length
         synchronized(this) {
             if (sp.contains(k)) return k
-            for (old in listOf(k08, k07)) {
+            for (old in listOf(k24, k08, k07)) {
                 val v = sp.getString(old, null) ?: continue
                 sp.edit().putString(k, v).remove(old).apply()
                 break
@@ -48,6 +50,8 @@ object StressHere {
         val s = place + "#" + phrase + "\n" + normalizedPhrase
         return Integer.toHexString(s.hashCode()) + "_" + s.length
     }
+
+    internal fun unmarked(s: String) = s.replace("+", "").replace("\u0301", "").replace('ё', 'е').replace('Ё', 'Е')
 
     private fun base(w: String) = w.replace("+", "").replace("́", "").lowercase().replace('ё', 'е')
 
@@ -81,9 +85,9 @@ object StressHere {
             val b = base(m.value)
             val n = seen.getOrDefault(b, 0)
             seen[b] = n + 1
-            chosen["$b|$n"]?.let { StressContext.withStressOf(m.value.replace("+", ""), it) } ?: m.value
+            chosen["$b|$n"]?.let { StressContext.withStressOf(m.value.replace("+", "").replace("\u0301", ""), it) } ?: m.value
         }
     }
 
-    val WORD = Regex("[\\p{L}+]+")
+    val WORD = Regex("[\\p{L}\\p{M}+]+")
 }

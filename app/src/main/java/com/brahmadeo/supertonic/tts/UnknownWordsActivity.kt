@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import com.brahmadeo.supertonic.tts.utils.BookWords
 import com.brahmadeo.supertonic.tts.utils.LexiconManager
 import com.brahmadeo.supertonic.tts.utils.NetStress
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.brahmadeo.supertonic.tts.R as AppR
 
@@ -74,6 +76,7 @@ private fun UnknownWordsScreen(onBack: () -> Unit) {
     // words put right here: the first form → how it is said now
     val fixed = remember { mutableStateMapOf<String, String>() }
     var open by remember { mutableStateOf<BookWords.Item?>(null) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(path) {
         if (path == null) return@LaunchedEffect
@@ -106,7 +109,7 @@ private fun UnknownWordsScreen(onBack: () -> Unit) {
         val l = list
         val message = when {
             path == null -> stringResource(AppR.string.words_no_book)
-            failed -> stringResource(AppR.string.book_open_failed)
+            failed -> stringResource(AppR.string.words_failed)
             l != null && l.isEmpty() -> stringResource(AppR.string.words_empty)
             else -> null
         }
@@ -127,6 +130,14 @@ private fun UnknownWordsScreen(onBack: () -> Unit) {
                     item {
                         Text(stringResource(AppR.string.words_hint), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 8.dp))
+                    }
+                    if (!NetStress.on) item {
+                        Text(stringResource(AppR.string.words_off), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp, 4.dp))
+                    }
+                    if (!LexiconManager.isEnabled()) item {
+                        Text(stringResource(AppR.string.words_own_off), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp, 4.dp))
                     }
                     for ((title, part) in listOf(AppR.string.words_doubtful to doubtful, AppR.string.words_rest to rest)) {
                         if (part.isEmpty()) continue
@@ -157,14 +168,17 @@ private fun UnknownWordsScreen(onBack: () -> Unit) {
             initialYo = if (said != null) emptySet() else letters.indices.filter { letters[it] == 'ё' && word[it] == 'е' }.toSet(),
             onListen = { listen(it) },
             onSave = { term, stressed ->
-                try {
-                    LexiconManager.putStresses(context, BookWords.spread(term, stressed, item.forms.drop(1).map { it.word }))
-                    fixed[word] = stressed
-                    Toast.makeText(context, context.getString(AppR.string.stress_saved, shown(stressed)), Toast.LENGTH_SHORT).show()
-                    open = null
-                } catch (e: Exception) {
-                    android.util.Log.e("Lexicon", "Could not save stress", e)
-                    Toast.makeText(context, AppR.string.import_error, Toast.LENGTH_LONG).show()
+                open = null
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                        try {
+                            LexiconManager.putStresses(context, BookWords.spread(term, stressed, item.forms.drop(1).map { it.word }))
+                            true
+                        } catch (e: Exception) { android.util.Log.e("Lexicon", "Could not save stress", e); false }
+                    }
+                    if (saved) fixed[word] = stressed
+                    Toast.makeText(context, if (saved) context.getString(AppR.string.stress_saved, shown(stressed))
+                        else context.getString(AppR.string.words_not_saved), Toast.LENGTH_SHORT).show()
                 }
             },
             onDismiss = { open = null }

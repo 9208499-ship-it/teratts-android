@@ -85,7 +85,7 @@ fun HomographDialog(chapterText: String, sentences: List<String>, only: Int?, on
                 val seen = HashMap<String, Int>()
                 val words = StressHere.WORD.findAll(auto).toList()
                 for ((wi, m) in words.withIndex()) {
-                    val base = m.value.replace("+", "").lowercase().replace('ё', 'е')
+                    val base = m.value.replace("+", "").replace("\u0301", "").lowercase().replace('ё', 'е')
                     val nth = seen.getOrDefault(base, 0).also { seen[base] = it + 1 }
                     val vars = SupertonicTTS.homographVariants(base)
                     if (vars.size < 2) continue

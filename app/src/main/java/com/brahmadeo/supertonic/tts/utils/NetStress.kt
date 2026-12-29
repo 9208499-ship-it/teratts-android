@@ -64,14 +64,14 @@ object NetStress {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Hit>?) = size > 6000
     }
 
-    /** The stress of each of [words] (lowercase) the network has an answer for. */
-    fun stress(words: Collection<String>): Map<String, Hit> {
+    /** The stress of each of [words] (lowercase) the network has an answer for; [must]: its failure is an error, not silence. */
+    fun stress(words: Collection<String>, must: Boolean = false): Map<String, Hit> {
         val out = HashMap<String, Hit>()
         val ask = ArrayList<String>()
         synchronized(cache) { for (w in words) { val h = cache[w]; if (h != null) out[w] = h else if (fits(w) && !isHomograph(w)) ask += w } }
-        for (part in ask.distinct().chunked(256)) {
-            val lines = try { net(part.joinToString("\n"))?.split('\n') } catch (e: Throwable) { null } ?: break
-            if (lines.size != part.size) break
+        for (part in ask.distinct().chunked(64)) {
+            val lines = try { net(part.joinToString("\n"))?.split('\n') } catch (e: Throwable) { null }
+            if (lines == null || lines.size != part.size) { if (must) error("the stress network does not answer"); break }
             for ((w, l) in part.zip(lines)) {
                 val t = l.indexOf('\t'); if (t < 2) continue
                 val h = Hit(l.substring(0, t), l.substring(t + 1).toFloatOrNull() ?: 0f)
