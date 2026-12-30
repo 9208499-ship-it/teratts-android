@@ -140,6 +140,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     }
 
     private lateinit var mediaSession: MediaSessionCompat
+    private val headsetKeys = com.brahmadeo.supertonic.tts.utils.HeadsetKeys()
+    @Volatile private var sessionState = PlaybackStateCompat.STATE_NONE
+
+    /** 3.26: what came to the media session (headphones, the lock screen, a car) — into the book's journal. */
+    private fun headsetLog(what: String) = com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "session: $what")
     private var audioTrack: AudioTrack? = null
     private var lastTrackRate: Int = -1
     @Volatile private var isPlaying = false
@@ -430,13 +435,36 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         
         mediaSession = MediaSessionCompat(attributionContext, "SupertonicMediaSession").apply {
             setCallback(object : MediaSessionCompat.Callback() {
+                // 3.26: what the headphones really send, for the journal; their «play» while the book is read — a pause
+                override fun onMediaButtonEvent(mediaButtonEvent: Intent?): Boolean {
+                    val key = mediaButtonEvent?.let {
+                        androidx.core.content.IntentCompat.getParcelableExtra(it, Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java) }
+                    if (key?.action == android.view.KeyEvent.ACTION_DOWN) {
+                        val reading = isPlaying || starting
+                        val state = sessionState
+                        val act = when (key.keyCode) {
+                            android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> headsetKeys.play(reading, key.repeatCount, android.os.SystemClock.elapsedRealtime())
+                            // the first phrase is heard while the session still says "buffering": the system takes
+                            // the one key for both as "play" then
+                            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ->
+                                if (reading && state != PlaybackStateCompat.STATE_PLAYING && key.repeatCount == 0)
+                                    com.brahmadeo.supertonic.tts.utils.HeadsetKeys.Act.PAUSE else null
+                            else -> null
+                        }
+                        headsetLog("${android.view.KeyEvent.keyCodeToString(key.keyCode)} x${key.repeatCount}, reading=$reading, session=$state" +
+                            if (act == null) "" else " → $act")
+                        if (act == com.brahmadeo.supertonic.tts.utils.HeadsetKeys.Act.PAUSE) { this@PlaybackService.pause(); return true }
+                        if (act == com.brahmadeo.supertonic.tts.utils.HeadsetKeys.Act.IGNORE) return true
+                    }
+                    return super.onMediaButtonEvent(mediaButtonEvent)
+                }
                 // the lock screen / always-on display / headset: play also after a stop
-                override fun onPlay() { this@PlaybackService.playOrResume() }
-                override fun onPause() { this@PlaybackService.pause() }
-                override fun onStop() { this@PlaybackService.stopServicePlayback() }
+                override fun onPlay() { headsetLog("play"); this@PlaybackService.playOrResume() }
+                override fun onPause() { headsetLog("pause, reading=${isPlaying || starting}"); this@PlaybackService.pause() }
+                override fun onStop() { headsetLog("stop"); this@PlaybackService.stopServicePlayback() }
                 // 2.09: the headphones' and the lock screen's ⏮ ⏭ — a step in time, as in audiobook players
-                override fun onSkipToNext() { this@PlaybackService.skipTime(1) }
-                override fun onSkipToPrevious() { this@PlaybackService.skipTime(-1) }
+                override fun onSkipToNext() { headsetLog("next"); this@PlaybackService.skipTime(1) }
+                override fun onSkipToPrevious() { headsetLog("previous"); this@PlaybackService.skipTime(-1) }
             })
             isActive = true
         }
@@ -889,6 +917,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
 
             if (!requestAudioFocus()) {
                 Log.w(TAG, "Audio Focus denied")
+                headsetLog("audio focus denied")
             }
 
             // When pre-roll is OFF (default) we kick AudioTrack into PLAYING
@@ -3484,6 +3513,13 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
 
     /** During a call the system does not say "noisy": the headphones gone then must not end in reading aloud after it. */
     private val headphonesWatch = object : android.media.AudioDeviceCallback() {
+        private var told = false
+        override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>?) {
+            // (the first call lists what was connected long ago)
+            if (!told) { told = true; return }
+            if (added?.any { it.isSink && it.type in HEADPHONES } == true)
+                headsetKeys.connected(android.os.SystemClock.elapsedRealtime())
+        }
         override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>?) {
             if (removed?.any { it.isSink && it.type in HEADPHONES } != true) return
             // (others still on the ears: the reading is heard there)
@@ -3902,6 +3938,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS)
             .setState(state, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1.0f)
             .build()
+        sessionState = state
         mediaSession.setPlaybackState(playbackState)
     }
 
