@@ -914,4 +914,9 @@
     <string name="words_not_saved">Could not save the word.</string>
     <string name="words_off">Stress in unknown words is off in the settings: the voice chooses it itself. Words corrected here are read right.</string>
     <string name="words_own_off">Your own dictionary is off in the settings: corrections are saved but work only when it is on.</string>
+    <string name="library_voice">Make audio ahead</string>
+    <string name="library_voice_stop">Do not make audio ahead</string>
+    <string name="library_voice_started">Making the audio in the background. Ready chapters play without pauses.</string>
+    <string name="library_voice_waits">The book is in the queue. It cannot start now: %1$s. It will start by itself.</string>
+    <string name="library_voice_queued">Waiting for its audio to be made</string>
 </resources>

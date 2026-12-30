@@ -232,7 +232,17 @@ class EbookLibraryActivity : ComponentActivity() {
         var recentBooks by remember { mutableStateOf(EbookManager.getRecentBooks(this@EbookLibraryActivity)) }
         // back in the library (from a book, the contents, a new book): the list and places as they are now
         val tick = resumeTick.intValue
-        LaunchedEffect(tick) { recentBooks = EbookManager.getRecentBooks(this@EbookLibraryActivity) }
+        // 3.27: books finished this year, for the line above the list
+        var readThisYear by remember { mutableStateOf(0) }
+        LaunchedEffect(tick) {
+            recentBooks = EbookManager.getRecentBooks(this@EbookLibraryActivity)
+            val paths = recentBooks.map { it.path }
+            readThisYear = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val rt = com.brahmadeo.supertonic.tts.utils.ReadingTools
+                rt.catchUp(applicationContext, paths)
+                rt.periods(rt.all(applicationContext), java.time.LocalDate.now())[3].books.size
+            }
+        }
         // the book whose menu is open, the one being renamed, the one asked about deleting
         var menuFor by remember { mutableStateOf<String?>(null) }
         var renaming by remember { mutableStateOf<RecentBook?>(null) }
@@ -495,7 +505,9 @@ class EbookLibraryActivity : ComponentActivity() {
                     onResume = { if (last != null) onBookClick(last) },
                     onOpen = onOpenNew,
                     onPaste = { setResult(RESULT_CANCELED); finish() },
-                    onVoice = { startActivity(Intent(ctx, LexiconActivity::class.java).putExtra("page", "voice")) }
+                    onVoice = { startActivity(Intent(ctx, LexiconActivity::class.java).putExtra("page", "voice")) },
+                    read = if (readThisYear == 0) null else "Прочитано в этом году: " + com.brahmadeo.supertonic.tts.utils.ReadingTools.books(readThisYear),
+                    onRead = { extra = "Статистика" }
                 )
             })
             if (recentBooks.isEmpty() && home != null) {
@@ -553,6 +565,10 @@ class EbookLibraryActivity : ComponentActivity() {
                                          else EbookManager.readableTitle(EbookManager.originalName(this@EbookLibraryActivity, book.path))
                                             ?: book.path.substringAfterLast('/'),
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    com.brahmadeo.supertonic.tts.ui.voiceAheadStatus(book.path)?.let {
+                                        Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary)
+                                    }
                                     share?.let { s ->
                                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                                             LinearProgressIndicator(progress = { s }, modifier = Modifier.weight(1f).height(3.dp))
@@ -585,6 +601,7 @@ class EbookLibraryActivity : ComponentActivity() {
                                             Icon(Icons.Default.MoreVert, contentDescription = getString(R.string.library_actions))
                                         }
                                         DropdownMenu(expanded = menuFor == book.path, onDismissRequest = { menuFor = null }) {
+                                            com.brahmadeo.supertonic.tts.ui.VoiceAheadItem(book.path) { menuFor = null }
                                             DropdownMenuItem(text = { Text(getString(R.string.library_rename)) },
                                                 onClick = { menuFor = null; renaming = book })
                                             DropdownMenuItem(text = { Text(getString(R.string.delete)) },

@@ -59,8 +59,9 @@ object RemotePrep {
         e.apply()
     }
 
-    fun start(c: Context) {
-        val i = Intent(c, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java).setAction(ACTION)
+    /** [book]: the one asked for in the library; null — the open one. */
+    fun start(c: Context, book: String? = null) {
+        val i = Intent(c, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java).setAction(ACTION).putExtra("book", book)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(i) else c.startService(i)
     }
 

@@ -16,7 +16,8 @@ import com.brahmadeo.supertonic.tts.R
 @Composable
 internal fun LibraryActions(
     empty: Boolean, title: String?,
-    onResume: () -> Unit, onOpen: () -> Unit, onPaste: () -> Unit, onVoice: () -> Unit
+    onResume: () -> Unit, onOpen: () -> Unit, onPaste: () -> Unit, onVoice: () -> Unit,
+    read: String? = null, onRead: () -> Unit = {}
 ) {
     Surface(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -58,6 +59,7 @@ internal fun LibraryActions(
             TextButton(onClick = onVoice, modifier = full.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.home_voice))
             }
+            if (read != null) TextButton(onClick = onRead, modifier = full.heightIn(min = 48.dp)) { Text(read) }
         }
     }
 }

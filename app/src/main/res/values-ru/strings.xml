@@ -914,4 +914,9 @@
     <string name="words_not_saved">Не удалось сохранить слово.</string>
     <string name="words_off">Ударения в незнакомых словах выключены в настройках: при чтении голос ставит их сам. Исправленные здесь слова читаются верно.</string>
     <string name="words_own_off">Личный словарь выключен в настройках: исправления сохранятся, но подействуют после его включения.</string>
+    <string name="library_voice">Сделать аудио заранее</string>
+    <string name="library_voice_stop">Не делать аудио заранее</string>
+    <string name="library_voice_started">Озвучиваю в фоне. Готовые главы будут играть без пауз.</string>
+    <string name="library_voice_waits">Книга в очереди на озвучку. Сейчас начать нельзя: %1$s. Начнётся само.</string>
+    <string name="library_voice_queued">Ждёт озвучки</string>
 </resources>

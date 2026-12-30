@@ -70,9 +70,31 @@ internal fun ReaderExtras(page: String, titles: Map<String, String>, refreshed: 
                     }
                 }
             }
-            "Статистика" -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                for (line in remember { ReadingTools.totals(c) }) Text(line, Modifier.padding(bottom = 14.dp))
-                Text("Считаем время звучания с момента обновления. Книга учитывается один раз за период, когда голос дошёл до конца.", style = MaterialTheme.typography.bodySmall)
+            "Статистика" -> {
+                val all = remember { ReadingTools.all(c) }
+                val today = remember { java.time.LocalDate.now() }
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Прочитано книг", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+                    for (p in ReadingTools.periods(all, today)) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(p.label)
+                                Text("звучало ${p.seconds / 3600} ч ${p.seconds / 60 % 60} мин", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("${p.books.size}", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    val done = remember { ReadingTools.finished(all) }
+                    if (done.isNotEmpty()) {
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        for (d in done.take(100)) Text("%02d.%02d.%d  ".format(d.day.dayOfMonth, d.day.monthValue, d.day.year) +
+                            (titles[d.book] ?: "книга, которой уже нет в библиотеке"),
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 3.dp))
+                    }
+                    Text("Книга считается прочитанной, когда вы дошли до её конца, за каждый срок один раз. Время — это звучание голоса.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
+                }
             }
             "Что пропускать" -> Column(Modifier.verticalScroll(rememberScrollState())) {
                 FilterRow("Ссылки и адреса почты", ReadingTools.links) { ReadingTools.set(c, "links", it) }

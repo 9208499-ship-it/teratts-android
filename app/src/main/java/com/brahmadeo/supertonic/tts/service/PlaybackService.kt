@@ -527,7 +527,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.BookPrep.ACTION_SAVE) {
             saveBook(null)
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.RemotePrep.ACTION) {
-            startRemotePrepare(intent.getBooleanExtra("resume", false))
+            startRemotePrepare(intent.getBooleanExtra("resume", false), intent.getStringExtra("book"))
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.BookPrep.ACTION_REDO_CHAPTER) {
             redoChapter()
         } else if (intent?.action == com.brahmadeo.supertonic.tts.utils.RemotePrep.ACTION_DEQUEUE) {
@@ -2033,7 +2033,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     private fun prepAlongside() {
         val prep = com.brahmadeo.supertonic.tts.utils.BookPrep
         if (preparing || !fromFile || starting || com.brahmadeo.supertonic.tts.utils.ExportJob.runningHere) return
-        if (!prep.enabled(this) || prep.held(this) || !prep.conditionsOk(this)) return
+        if (!prep.active(this) || prep.held(this) || !prep.conditionsOk(this)) return
         Log.i(TAG, "Prepare: the chapter plays from its file — preparing goes on alongside")
         startPrepare(false)
     }
@@ -2119,7 +2119,14 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 // the engine sees the charger itself (started by the system's job, no screen was opened)
                 SupertonicTTS.appContext = applicationContext
                 engineReady?.join()
-                toSave = prepareBook(byHand)
+                // 3.27: the books asked for in the library first, then the open one (if the switch is on)
+                while (true) {
+                    val asked = prep.asked(this@PlaybackService).firstOrNull() ?: break
+                    prepareBook(byHand, asked)
+                    if (!prepWhole) break
+                    prep.ask(this@PlaybackService, asked, false)
+                }
+                if (prep.enabled(this@PlaybackService) && prep.asked(this@PlaybackService).isEmpty()) toSave = prepareBook(byHand)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 Log.i(TAG, "Prepare: stopped (by hand, or the reading started)")
                 prep.setNote(this@PlaybackService, getString(if (prepByHandStop) R.string.prep_note_hand else R.string.prep_note_reading))
@@ -2131,6 +2138,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 preparing = false
                 com.brahmadeo.supertonic.tts.utils.BookPrep.making = false
                 com.brahmadeo.supertonic.tts.utils.BookPrep.now.value = null
+                prep.nowBook.value = null
                 SupertonicTTS.onEngineWanted = null
                 com.brahmadeo.supertonic.tts.utils.EngineIdle.schedule(this@PlaybackService)
                 try { if (wakeLock?.isHeld == true && !isServiceActive()) wakeLock?.release() } catch (_: Exception) { }
@@ -2185,6 +2193,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         }
     }
 
+    /** 3.27: the last [prepareBook] came to the book's end (not stopped on the way). */
+    @Volatile private var prepWhole = false
     /** A stop by hand (not the reading): told as such in the settings. */
     @Volatile private var prepByHandStop = false
     /** Preparing has stopped its phrase for another user of the engine and waits for it to finish. */
@@ -2196,7 +2206,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
      */
     private fun prepareLater() {
         val prep = com.brahmadeo.supertonic.tts.utils.BookPrep
-        if (!prep.enabled(this)) return
+        if (!prep.active(this)) return
         serviceScope.launch {
             delay(15_000L)
             if (!isServiceActive() && !preparing && !starting && !com.brahmadeo.supertonic.tts.utils.ExportJob.runningHere &&
@@ -2257,9 +2267,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     }
 
     /** Returns the book and the mark to save it with, if it is whole and is to be saved by itself (3.18). */
-    private suspend fun prepareBook(byHand: Boolean): Pair<String, String>? {
+    private suspend fun prepareBook(byHand: Boolean, asked: String? = null): Pair<String, String>? {
         val prep = com.brahmadeo.supertonic.tts.utils.BookPrep
-        val book = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this) ?: run {
+        prepWhole = false
+        val open = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this)
+        val book = asked ?: open ?: run {
             Log.i(TAG, "Prepare: no book open"); prep.setNote(this, getString(R.string.prep_no_book)); return null
         }
         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
@@ -2268,9 +2280,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         // the voice the book is read in (as the player has it): the reading finds the chapter by it
         val stylePath = prep.voicePathFor(this, book)
         val scope = File(book).name
-        val all = com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(this)
+        prep.nowBook.value = book
+        val all = com.brahmadeo.supertonic.tts.utils.BookSession.chaptersWithTitles(this, book)
         val saved = com.brahmadeo.supertonic.tts.utils.BookPositions.get(this, scope)
-        val current = com.brahmadeo.supertonic.tts.utils.BookSession.currentIndex(this).takeIf { it >= 0 } ?: saved?.chapter ?: -1
+        val current = if (asked != null) prep.startAt(this, book)
+            else com.brahmadeo.supertonic.tts.utils.BookSession.currentIndex(this).takeIf { it >= 0 } ?: saved?.chapter ?: -1
         // what is ahead of the place the book is read at: the chapters after it; the chapter being
         // read first only if hardly begun — read further, it goes last (its read part would be voiced
         // for nothing, its rest is read live anyway). Chapters before it are not prepared at all —
@@ -2278,7 +2292,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val here = all.firstOrNull { it.index == current }
         val ahead = all.filter { it.index > current }
         val begun = (saved?.takeIf { it.chapter == current }?.progression ?: 0f) >= 0.3f
-        val save = prep.saveWhenReady(this)
+        val save = book == open && prep.saveWhenReady(this)      // (only the open book is saved into files)
         val chapters = (when {
             here == null -> ahead
             begun -> ahead + listOfNotNull(here)
@@ -2347,6 +2361,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 }
             }
         }
+        prepWhole = true
         val quiet = if (silent.isEmpty()) "" else " " + getString(R.string.prep_silent, silent.joinToString("; "))
         if (failed.isEmpty()) {
             Log.i(TAG, "Prepare: the book is ready from the current chapter on")
@@ -2537,7 +2552,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
      * The open book to the server: voiced now, or (2.05) put in the queue if another book is being
      * voiced — the books go one after another, each into its own folder.
      */
-    private fun startRemotePrepare(resume: Boolean = false) {
+    private fun startRemotePrepare(resume: Boolean = false, asked: String? = null) {
         val rp = com.brahmadeo.supertonic.tts.utils.RemotePrep
         // the book voiced now (one just stopped, its work still ending, does not count: it may be asked for again)
         val nowOn = if (remoteJob?.isActive == true) rp.nowBook.value else null
@@ -2546,9 +2561,10 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             val saved = rp.savedQueue(this)
             remoteQueueEdit { q -> for (b in saved) if (nowOn != b.first && q.none { it.first == b.first }) q.addLast(b) }
         } else {
-            val book = com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this) ?: return
+            // (3.27: or the one asked for in the library)
+            val book = asked ?: com.brahmadeo.supertonic.tts.utils.BookSession.currentPath(this) ?: return
             // from the chapter being read on (as it is now: the book may be left before its turn comes)
-            val from = com.brahmadeo.supertonic.tts.utils.BookSession.currentIndex(this).takeIf { it >= 0 }
+            val from = if (asked != null) com.brahmadeo.supertonic.tts.utils.BookPrep.startAt(this, asked) else com.brahmadeo.supertonic.tts.utils.BookSession.currentIndex(this).takeIf { it >= 0 }
                 ?: com.brahmadeo.supertonic.tts.utils.BookPositions.get(this, File(book).name)?.chapter ?: -1
             var added = false
             // 3.23: books kept from a time without a connection go after this one
@@ -3233,7 +3249,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             // the engine go and preparing starts ("play" goes on from the phrase being heard). The CPU
             // is kept awake for that while only if preparing may run now (tolyos, 4PDA)
             val prep = com.brahmadeo.supertonic.tts.utils.BookPrep
-            if (prep.enabled(this) && prep.conditionsOk(this)) {
+            if (prep.active(this) && prep.conditionsOk(this)) {
                 val keep = try {
                     (getSystemService(POWER_SERVICE) as android.os.PowerManager)
                         .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "TeraTTS:pausePrep")
@@ -3243,7 +3259,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     try {
                         delay(PAUSE_PREP_MS)
                         if (tok != pauseSeq || isPlaying || preparing || starting) return@launch
-                        if (!prep.enabled(this@PlaybackService) || !prep.conditionsOk(this@PlaybackService)) return@launch
+                        if (!prep.active(this@PlaybackService) || !prep.conditionsOk(this@PlaybackService)) return@launch
                         Log.i(TAG, "Prepare: paused for ${PAUSE_PREP_MS / 60000} min — preparing the book")
                         letGo("preparing")?.join()
                         delay(2000)

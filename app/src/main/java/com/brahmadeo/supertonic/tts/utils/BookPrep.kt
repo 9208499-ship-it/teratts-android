@@ -128,6 +128,35 @@ object BookPrep {
 
     fun enabled(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON, false)
 
+    // ---- 3.27: books asked for in the library's menu, one after another, with the switch off too ----
+    private const val KEY_ASKED = "asked"
+    /** Changed with the list below: the library looks at it again. */
+    val askedTick = androidx.compose.runtime.mutableIntStateOf(0)
+    /** The book (its path) being made now; null — none. */
+    val nowBook = androidx.compose.runtime.mutableStateOf<String?>(null)
+
+    @Synchronized fun asked(context: Context): List<String> = try {
+        val a = JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_ASKED, "[]"))
+        (0 until a.length()).map { a.getString(it) }.filter { File(it).exists() }
+    } catch (e: Exception) { emptyList() }
+
+    @Synchronized fun ask(context: Context, book: String, on: Boolean) {
+        val list = (asked(context) - book) + if (on) listOf(book) else emptyList()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ASKED, JSONArray(list).toString()).apply()
+        askedTick.intValue++
+        schedule(context)
+    }
+
+    /** Is there anything to make: the open book (the switch) or the ones asked for. */
+    fun active(context: Context) = enabled(context) || asked(context).isNotEmpty()
+
+    /** The chapter to begin with: the one being read; -1 — the whole book (not begun, or read already). */
+    fun startAt(chapter: Int?, share: Float?): Int = if (chapter == null || (share ?: 0f) >= READ_SHARE) -1 else chapter
+    fun startAt(context: Context, book: String): Int {
+        val here = BookSession.currentIndex(context).takeIf { it >= 0 && BookSession.currentPath(context) == book }
+        return startAt(here ?: BookPositions.get(context, File(book).name)?.chapter, BookProgress.savedShare(context, book))
+    }
+
     // ---- the audio of books read: deleted by itself (dullish, 4PDA) ----
     private const val KEY_CLEAN = "clean_read"
     /** A book read this far, and not opened for [CLEAN_DAYS] days, is done with: its audio goes. */
@@ -232,7 +261,7 @@ object BookPrep {
 
     /** Why the phone may not make audio now (for the settings), or null if it may. */
     fun why(context: Context): String? {
-        if (!enabled(context)) return context.getString(com.brahmadeo.supertonic.tts.R.string.prep_why_off)
+        if (!active(context)) return context.getString(com.brahmadeo.supertonic.tts.R.string.prep_why_off)
         if (inCall(context)) return context.getString(com.brahmadeo.supertonic.tts.R.string.prep_why_call)
         if (plugged(context)) return null
         if (mode(context) != MODE_HALF) return context.getString(com.brahmadeo.supertonic.tts.R.string.prep_why_unplugged)
@@ -281,7 +310,7 @@ object BookPrep {
     fun schedule(context: Context) {
         val js = context.getSystemService(android.app.job.JobScheduler::class.java) ?: return
         js.cancel(JOB_ID)
-        if (!enabled(context)) return
+        if (!active(context)) return
         val b = android.app.job.JobInfo.Builder(JOB_ID,
             android.content.ComponentName(context, com.brahmadeo.supertonic.tts.service.PrepJobService::class.java))
             .setPeriodic(15 * 60_000L)
