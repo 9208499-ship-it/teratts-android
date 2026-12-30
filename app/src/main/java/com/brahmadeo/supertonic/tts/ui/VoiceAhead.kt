@@ -46,7 +46,7 @@ internal fun VoiceAheadItem(book: String, close: () -> Unit) {
         close()
         if (asked) {
             BookPrep.ask(c, book, false)
-            if (BookPrep.nowBook.value == book) BookPrep.stop(c)
+            if (BookPrep.nowBook.value == book) BookPrep.stop(c, next = true)
         } else {
             BookPrep.ask(c, book, true)
             val why = BookPrep.why(c)

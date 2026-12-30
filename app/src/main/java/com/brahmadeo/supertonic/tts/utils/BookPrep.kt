@@ -180,17 +180,20 @@ object BookPrep {
         if (books.isEmpty()) return 0L
         val current = BookSession.currentPath(context)
         val on = autoClean(context)
+        val wanted = asked(context)
         val now = System.currentTimeMillis()
         var freed = 0L
         for (d in dirs) {
             val book = books[d.name]
             val gone = when {
                 book == null -> true
-                !on || book.path == current -> false
+                !on || book.path == current || book.path in wanted -> false
                 else -> {
                     val pos = BookPositions.get(context, File(book.path).name)
                     val share = BookProgress.savedShare(context, book.path)
-                    pos != null && share != null && share >= READ_SHARE && now - pos.time > CLEAN_DAYS * 24L * 3600_000L
+                    pos != null && share != null && share >= READ_SHARE && now - pos.time > CLEAN_DAYS * 24L * 3600_000L &&
+                        // (3.27: a book read long ago, its audio asked for lately)
+                        now - (d.listFiles()?.maxOfOrNull { it.lastModified() } ?: 0L) > CLEAN_DAYS * 24L * 3600_000L
                 }
             }
             if (gone) {
@@ -218,15 +221,15 @@ object BookPrep {
     fun setEnabled(context: Context, on: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ON, on).apply()
         schedule(context)
-        if (on) kick(context, byHand = true) else stop(context)
+        if (on) kick(context, byHand = true) else stop(context, next = true)
     }
 
-    /** Stops what is being made now (and a start waiting for the reading to stop). */
-    fun stop(context: Context) {
+    /** Stops what is being made now (and a start waiting for the reading to stop). [next]: then goes on to the books asked for. */
+    fun stop(context: Context, next: Boolean = false) {
         wanted = false
         if (now.value == null) return
         try {
-            context.startService(Intent(context, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java).setAction(ACTION_STOP))
+            context.startService(Intent(context, com.brahmadeo.supertonic.tts.service.PlaybackService::class.java).setAction(ACTION_STOP).putExtra("next", next))
         } catch (e: Exception) { Log.w(TAG, "stop: ${e.message}"); now.value = null }
     }
 

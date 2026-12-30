@@ -84,8 +84,9 @@ object BookRoster {
     suspend fun build(context: Context, scope: String) {
         if (scope.isEmpty() || !building.add(scope)) return
         try {
-            val path = BookSession.currentPath(context) ?: return
-            if (File(path).name != scope) return
+            // (3.27: a book voiced from the library is not the open one)
+            val path = BookSession.currentPath(context)?.takeIf { File(it).name == scope }
+                ?: EbookManager.getRecentBooks(context).firstOrNull { File(it.path).name == scope }?.path ?: return
             val parser = EbookParser(context)
             val publication = parser.openPublication(File(path)).getOrNull() ?: return
             val texts = publication.readingOrder.mapNotNull { parser.extractText(publication, it).getOrNull() }
