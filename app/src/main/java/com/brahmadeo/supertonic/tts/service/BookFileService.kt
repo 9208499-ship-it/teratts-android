@@ -58,13 +58,14 @@ class BookFileService : Service() {
             lock.acquire(6 * 60 * 60_000L)
             val t0 = System.currentTimeMillis()
             var shownAt = 0L
-            val where = runBlocking {
-                BookFile.make(applicationContext, book, { go.get() }) { n, of, share ->
-                    val line = getString(R.string.book_file_progress, n, of, (share * 100).toInt().coerceIn(0, 100))
-                    BookFile.now.value = line
-                    val t = System.currentTimeMillis()
-                    if (t - shownAt > 1500) { shownAt = t; notify(line, (share * 100).toInt()) }
-                }
+            val (plan, info) = runBlocking {
+                BookFile.plan(applicationContext, book) to com.brahmadeo.supertonic.tts.utils.BookInfo.load(applicationContext, book)
+            }
+            val where = BookFile.make(applicationContext, book, plan, info, { go.get() }) { n, of, share ->
+                val line = getString(R.string.book_file_progress, n, of, (share * 100).toInt().coerceIn(0, 100))
+                BookFile.now.value = line
+                val t = System.currentTimeMillis()
+                if (t - shownAt > 1500) { shownAt = t; notify(line, (share * 100).toInt()) }
             }
             if (where != null) {
                 text = getString(R.string.export_job_done, where)
