@@ -71,6 +71,11 @@ object BookFile {
         }
     }
 
+    /** What a saving cut short (the app killed) left in the cache: hundreds of megabytes for a long book. */
+    fun tidy(c: Context) {
+        if (nowBook.value == null) File(c.cacheDir, "bookfile").listFiles()?.forEach { it.delete() }
+    }
+
     fun stop(c: Context) {
         try { c.startService(Intent(c, BookFileService::class.java).setAction(BookFileService.ACTION_STOP)) }
         catch (e: Exception) { Log.w(TAG, "stop: ${e.message}") }
