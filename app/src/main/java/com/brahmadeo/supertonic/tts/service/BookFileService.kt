@@ -40,8 +40,16 @@ class BookFileService : Service() {
             return START_NOT_STICKY
         }
         // (started with startForegroundService: in the foreground at once, whatever follows)
-        try { foreground(getString(R.string.prep_starting), 0) } catch (e: Exception) { Log.w(TAG, "foreground: ${e.message}") }
         val book = intent?.getStringExtra("book")
+        try { foreground(getString(R.string.prep_starting), 0) } catch (e: Exception) {
+            // (the system refuses: the day's 6 hours of Android 15 are over, for one — without it the work would be killed midway)
+            Log.w(TAG, "foreground: ${e.message}")
+            if (worker == null) {
+                if (book != null) BookFile.done(applicationContext, book, getString(R.string.book_file_refused), true)
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
         if (book == null) { if (worker == null) end(); return START_NOT_STICKY }
         if (worker != null) return START_NOT_STICKY
         go.set(true)

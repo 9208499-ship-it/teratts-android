@@ -774,7 +774,8 @@ object BookPrep {
                 return
             }
             val t0 = android.os.SystemClock.elapsedRealtime()
-            val e = MediaExtractor().also { it.setDataSource(index.file.path) }
+            // (kept at once: an error below leaves nothing open)
+            val e = MediaExtractor().also { ex = it; it.setDataSource(index.file.path) }
             e.selectTrack(0)
             val wantUs = sample * 1_000_000L / index.rate
             e.seekTo(wantUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
@@ -782,9 +783,8 @@ object BookPrep {
             val fmt = e.getTrackFormat(0)
             val fileRate = if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) else index.rate
             setOutRate(fileRate)
-            val c = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
+            val c = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!).also { codec = it }
             c.configure(fmt, null, null, 0); c.start()
-            ex = e; codec = c
             pos = -1L
             firstPts = -1L
             // decode up to [sample]: what lies before it is dropped

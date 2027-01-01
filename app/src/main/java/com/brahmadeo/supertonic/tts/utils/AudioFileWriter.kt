@@ -4,6 +4,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.os.SystemClock
 import android.util.Log
 import java.io.BufferedOutputStream
 import java.io.File
@@ -57,6 +58,10 @@ class AacWriter(file: File, private val sampleRate: Int, bitRate: Int = 64_000) 
     private var samples = 0L
     private var released = false
     private val info = MediaCodec.BufferInfo()
+    private var packets = 0L
+    private var ended = false
+    /** Samples given to the encoder. */
+    val written get() = samples
 
     init {
         try {
@@ -94,8 +99,11 @@ class AacWriter(file: File, private val sampleRate: Int, bitRate: Int = 64_000) 
     override fun write(pcm: ByteArray) {
         val size = pcm.size and 1.inv()   // whole 16-bit samples
         var off = 0
+        // 3.28: an encoder that takes nothing any more is given up, not waited for without end
+        var until = SystemClock.elapsedRealtime() + STUCK_MS
         while (off < size) {
             val idx = codec.dequeueInputBuffer(10_000)
+            if (idx < 0 && SystemClock.elapsedRealtime() > until) throw java.io.IOException("the encoder takes no sound")
             if (idx >= 0) {
                 val buf = codec.getInputBuffer(idx) ?: continue
                 buf.clear()
@@ -104,6 +112,7 @@ class AacWriter(file: File, private val sampleRate: Int, bitRate: Int = 64_000) 
                 codec.queueInputBuffer(idx, 0, n, timeUs(), 0)
                 samples += n / 2
                 off += n
+                until = SystemClock.elapsedRealtime() + STUCK_MS
             }
             drain(false)
         }
@@ -111,24 +120,26 @@ class AacWriter(file: File, private val sampleRate: Int, bitRate: Int = 64_000) 
 
     /** Takes what the encoder has made into the file; [end]: until the end of the stream. */
     private fun drain(end: Boolean) {
-        var idle = 0
+        var until = SystemClock.elapsedRealtime() + STUCK_MS
         while (true) {
             val i = codec.dequeueOutputBuffer(info, if (end) 10_000 else 0)
             when {
-                i == MediaCodec.INFO_TRY_AGAIN_LATER -> { if (!end || ++idle > 300) return }
+                i == MediaCodec.INFO_TRY_AGAIN_LATER -> { if (!end || SystemClock.elapsedRealtime() > until) return }
                 i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     if (!muxing) { track = muxer.addTrack(codec.outputFormat); muxer.start(); muxing = true }
                 }
                 i >= 0 -> {
+                    until = SystemClock.elapsedRealtime() + STUCK_MS
                     val out = codec.getOutputBuffer(i)
                     if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
                     if (out != null && info.size > 0 && muxing) {
                         out.position(info.offset)
                         out.limit(info.offset + info.size)
                         muxer.writeSampleData(track, out, info)
+                        packets++
                     }
                     codec.releaseOutputBuffer(i, false)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) { ended = true; return }
                 }
             }
         }
@@ -145,7 +156,9 @@ class AacWriter(file: File, private val sampleRate: Int, bitRate: Int = 64_000) 
             }
             if (idx >= 0) codec.queueInputBuffer(idx, 0, 0, timeUs(), MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)
-            ok = muxing && samples > 0
+            // 3.28: whole only if the encoder said it is done, or has given packets (1024 samples each) for all the sound
+            ok = muxing && samples > 0 && (ended || packets * 1024 >= samples)
+            if (!ok) Log.e("TeraExport", "AAC cut short: $packets packets of $samples samples")
         } catch (e: Throwable) {
             Log.e("TeraExport", "AAC finish failed", e)
         } finally {
@@ -155,6 +168,8 @@ class AacWriter(file: File, private val sampleRate: Int, bitRate: Int = 64_000) 
     }
 
     override fun abort() { release() }
+
+    private companion object { const val STUCK_MS = 15_000L }
 
     private fun release(): Boolean {
         if (released) return false

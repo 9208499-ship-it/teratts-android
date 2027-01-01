@@ -117,12 +117,11 @@ object AudioFolder {
      * saved ([hidden]), else the book's own. Returns what to show, or null (the reason in the log).
      * 3.5: written under a temporary name (a copy cut short is never taken for a chapter); the file saved
      * before — here, as .wav, in the other folder — goes only when the new one is whole.
-     * 3.28: no [book] — into the chosen folder itself (a whole book in one file).
      */
-    fun publish(c: Context, tmp: File, book: String?, name: String, hidden: Boolean): String? {
+    fun publish(c: Context, tmp: File, book: String, name: String, hidden: Boolean): String? {
         val t = tree(c) ?: return null
         return try {
-            val d = (if (book == null) root(t) else dir(c, t, if (hidden) ".$book" else book, true)) ?: throw IllegalStateException("no folder")
+            val d = dir(c, t, if (hidden) ".$book" else book, true) ?: throw IllegalStateException("no folder")
             if (hidden && child(c, t, d, NOMEDIA) == null)
                 try { DocumentsContract.createDocument(c.contentResolver, d, "application/octet-stream", NOMEDIA) } catch (_: Exception) { }
             val temp = AudioPublisher.tempName(name)
@@ -132,7 +131,7 @@ object AudioFolder {
             val variants = AudioPublisher.variants(name)
             for (n in variants) child(c, t, d, n)?.let { delete(c, it) }
             // the new one is whole: the same chapter in the book's other folder is out of date
-            if (!hidden && book != null) dir(c, t, ".$book", false)?.let { o -> for (n in variants) child(c, t, o, n)?.let { delete(c, it) } }
+            if (!hidden) dir(c, t, ".$book", false)?.let { o -> for (n in variants) child(c, t, o, n)?.let { delete(c, it) } }
             val renamed = try { DocumentsContract.renameDocument(c.contentResolver, f, name) } catch (e: Exception) { null }
             // a storage that cannot rename: copied once more under its own name (the first copy goes only then)
             if (renamed == null) {
@@ -146,6 +145,50 @@ object AudioFolder {
             null
         }
     }
+
+    /** The size and the name of [doc] if it is there, else null. */
+    private fun look(c: Context, doc: Uri): Pair<Long, String>? = try {
+        c.contentResolver.query(doc, arrayOf(DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getLong(0) to (it.getString(1) ?: "") else null }
+    } catch (e: Exception) { null }
+
+    /**
+     * 3.28: a whole book in one file ([BookFile]) into the chosen folder itself. Nobody else's file is touched: only the one
+     * this book was saved as before ([keep]) gives way, and only when the new one is there whole; any other file of
+     * that name stays, and the new one is called «… (2)».
+     */
+    fun publishBook(c: Context, tmp: File, stem: String, keep: BookFile.Kept, go: () -> Boolean): String? {
+        val t = tree(c) ?: return null
+        var made: Uri? = null
+        return try {
+            val d = root(t)
+            val old = keep.saved()?.let { (u, size) -> look(c, u)?.takeIf { it.first == size }?.let { u to it.second } }
+                ?.takeIf { (u, _) -> u.authority == d.authority && children(c, t, d).any { it.first == u } }
+            val taken = children(c, t, d).map { it.second.lowercase() }.toSet()
+            val name = old?.second?.takeIf { it.isNotEmpty() } ?: BookFile.freeName(stem) { it.lowercase() in taken }
+            val f = DocumentsContract.createDocument(c.contentResolver, d, mimeOf(name), BookFile.partName(name)) ?: throw IllegalStateException("no file")
+            made = f
+            keep.writing(f)
+            val n = (c.contentResolver.openOutputStream(f, "w") ?: throw java.io.IOException("no output stream")).use { o -> BookFile.copy(tmp, o, go) }
+            if (n < 0 || !go()) { delete(c, f); made = null; keep.writing(null); return null }
+            val size = look(c, f)?.first
+            if (n != tmp.length() || (size != null && size > 0 && size != n)) throw java.io.IOException("$n bytes ($size) of ${tmp.length()}")
+            keep.writing(null)     // (whole: it stays whatever happens next)
+            if (old != null) delete(c, old.first)
+            // (a storage that cannot rename: it stays, whole, under the name it has)
+            val u = try { DocumentsContract.renameDocument(c.contentResolver, f, name) } catch (e: Exception) { Log.w(TAG, "not renamed: ${e.message}"); null } ?: f
+            made = null
+            keep.done(u, n)
+            shown(c, null, look(c, u)?.second?.takeIf { it.isNotEmpty() } ?: name)
+        } catch (e: Throwable) {
+            Log.e(TAG, "cannot save the book $stem", e)
+            made?.let { delete(c, it); keep.writing(null) }
+            null
+        }
+    }
+
+    /** What a copying cut short by the app's end left ([doc], written by [publishBook]). */
+    fun drop(c: Context, doc: Uri) { if (look(c, doc) != null) delete(c, doc) }
 
     /**
      * The whole book is saved: «.book» becomes «book» (renamed; if «book» is there already, from

@@ -235,7 +235,7 @@ class EbookLibraryActivity : ComponentActivity() {
         // 3.27: books finished this year, for the line above the list
         var readThisYear by remember { mutableStateOf(0) }
         LaunchedEffect(tick) {
-            com.brahmadeo.supertonic.tts.utils.BookFile.tidy(applicationContext)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.brahmadeo.supertonic.tts.utils.BookFile.tidy(applicationContext) }
             recentBooks = EbookManager.getRecentBooks(this@EbookLibraryActivity)
             val paths = recentBooks.map { it.path }
             readThisYear = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

@@ -861,9 +861,9 @@ object DialogueAnalyzer2 {
                 thoughtOwner = thoughtOf
                 // a name as the subject ("— рапортовала Лиза … в голосе …") is stronger than "a voice"
                 speaker = h?.name?.let { canon(it) ?: it }?.takeIf { authors.isNotEmpty() } ?: intro ?: thoughtOf ?: bySubject
-                // 3.28: a thought right after somebody's line (splitThought): «– Ах ты …! «А ведь может, – подумал прапорщик» —
+                // 3.28: a thought right after somebody's line (splitThought): «– Отстань! «Вот привязалась, – подумал мичман» —
                 // it is the other one of the two talking, whatever he is called here
-                if (pi > 0 && parsed[pi - 1].end == p.start && h != null && !h.hero && h.name == null && (speaker == null || speaker !in run)) {
+                if (pi > 0 && parsed[pi - 1].end == p.start && h != null && !h.hero && h.name == null && h.noun == null && speaker == null) {
                     val g = h.verbGender ?: h.pronoun ?: genderOf(speaker)
                     val other = run.takeLast(5).filter { it != run.last() && g != null && genderOf(it) == g && (it == HERO || isHuman(it)) }.distinct()
                     if (other.size == 1) speaker = other[0]
@@ -2241,11 +2241,15 @@ object DialogueAnalyzer2 {
         return joinQuoteParagraphs(text, res).flatMap { (s, e) -> splitThought(text, s, e) }
     }
 
-    /** The author's words of a thought: «…, – подумал прапорщик». */
+    /** The author's words of a thought: «…, – подумал мичман». */
     private val THOUGHT_VERB = Regex("""(?iu)^(?:[а-яё-]+\s+){0,2}?(?:подума\p{L}+|реши(?:л|ла|ли)|сообрази(?:л|ла)|промелькнул\p{L}+|мелькнул\p{L}+|пронес\p{L}+|мысленно|про\s+себя)(?![а-яё])""")
 
+    private val SAYS_I = Regex("""(?iu)(?<![а-яё])(?:я|мне|меня|мной|мною)(?![а-яё])""")
+    /** Words beside the verb of a thought that name nobody. */
+    private val THOUGHT_SELF = setOf("про", "себя", "себе", "в", "уме", "тут", "тогда", "вдруг", "невольно", "сразу", "ещё", "еще", "и", "с", "тоской", "горечью", "ужасом", "испугом")
+
     /**
-     * 3.28 (owner: «– Ах ты …! «А ведь может, – подумал прапорщик. – Плеснёт…» Но через время…»): a line, and after it, in
+     * 3.28 («– Отстань! «Вот привязалась, – подумал мичман. – Уйти бы…» Он вышел»): a line, and after it, in
      * the same paragraph, somebody's thought in quotes with its own author words. Cut as one line, the thought went to
      * the voice of the line (a woman's), the words after it too. The thought begins a paragraph of its own here.
      * Not «…, – подумал я»: a person telling a story quotes himself so.
@@ -2265,7 +2269,10 @@ object DialogueAnalyzer2 {
                 // the author's words: inside the quote between dashes, or right after it
                 val own = quoteInserts(text, i, close + 1).filter { !it.third }.map { (a, b, _) -> text.substring(a, b) } +
                     listOfNotNull(Regex("""^[,.!?…]?[\s\u00A0\u202F]*[—–―-][\s\u00A0\u202F]*([^.!?…]+)""").find(text.substring(close + 1, end))?.groupValues?.get(1))
-                if (own.any { w -> THOUGHT_VERB.containsMatchIn(w.trim()) && !Regex("""(?iu)(^|[^а-яё])я([^а-яё]|$)""").containsMatchIn(w) })
+                // (no «я»: and where nobody is named — «…, – подумала про себя» — the story after it must not go on in the first person)
+                val goesOn = SAYS_I.containsMatchIn(text.substring(close + 1, end))
+                if (own.any { w -> THOUGHT_VERB.containsMatchIn(w.trim()) && !SAYS_I.containsMatchIn(w) &&
+                        (!goesOn || WORD.findAll(w).any { it.value.lowercase() !in THOUGHT_SELF && !THOUGHT_VERB.containsMatchIn(it.value) }) })
                     return listOf(start to i, i to end)
             }
             i = close + 1

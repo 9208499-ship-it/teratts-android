@@ -304,6 +304,7 @@ object BookSession {
         if (!file.exists()) return emptyList()
         val parser = EbookParser(context)
         val publication = parser.openPublication(file).getOrNull() ?: return emptyList()
+        try {
         val order = publication.readingOrder
         // the contents and the reading order may spell one file differently (as in the outline)
         fun same(a: String, b: String) = a == b || a.endsWith("/$b") || b.endsWith("/$a") ||
@@ -328,6 +329,7 @@ object BookSession {
             out.add(TitledChapter(i, titles[i] ?: order[i].title?.trim()?.takeIf { it.isNotEmpty() }, text))
         }
         return out
+        } finally { try { publication.close() } catch (_: Exception) { } }
     }
 
     /** Text of the next chapter with real text (the session moves on to it), or null at the end. */

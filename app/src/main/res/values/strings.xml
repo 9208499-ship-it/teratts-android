@@ -942,4 +942,6 @@
     <string name="book_file_bad_chapter">The audiobook was not saved: the file of chapter “%1$s” cannot be read whole. Make this chapter again.</string>
     <string name="book_file_not_written">The audiobook was not saved: the phone could not write the file.</string>
     <string name="book_file_not_put">The audiobook was not saved: the file could not be written into the folder %1$s.</string>
+    <string name="book_file_refused">The audiobook was not saved: the phone does not allow long work in the background now. Try later.</string>
+    <string name="book_file_changed">The audiobook was not saved: chapter “%1$s” was being voiced anew meanwhile. Wait until it is done and try again.</string>
 </resources>

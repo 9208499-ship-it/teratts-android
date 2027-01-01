@@ -2,6 +2,7 @@ package com.brahmadeo.supertonic.tts.utils
 
 import com.brahmadeo.supertonic.tts.utils.DialogueAnalyzer2.Role
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Lines and remarks in one paragraph (тест, 11.2026). Run: ./gradlew testDebugUnitTest */
@@ -138,27 +139,39 @@ class DialogueAnalyzer2Test {
         assertEquals(Role.MALE, roleAt(t, "Ты меня"))
     }
 
+    private fun speakerAt(text: String, word: String) =
+        DialogueAnalyzer2.analyze(text).spans.first { text.indexOf(word) in it.start until it.end }.speaker
+
     @Test fun aThoughtAfterALineIsNotTheLines() {
-        val lead = "– Есть одна тайна, – сказал Егор.\n– Какая тайна? – насторожилась Полина.\n– Про нас. Вот всё ему и расскажу!\n"
-        val t = lead + "– Ах ты негодяй! Да я тебя в реке утоплю! «А ведь и вправду может, – подумал мичман. – Толкнёт с мостика, и всё! " +
-            "Лучше не связываться… Куда она денется…» Но через некоторое время Егор вспомнил её слова."
-        assertEquals(Role.FEMALE, roleAt(t, "Ах ты"))
-        assertEquals(Role.MALE, roleAt(t, "А ведь"))
+        val lead = "– Пора чинить крышу, – сказал Егор.\n– Какую крышу? – насторожилась Полина.\n– Над сараем. Завтра и начнём!\n"
+        val t = lead + "– Сам чини свою крышу! «Вот ведь упрямая, – подумал мичман. – Опять всё лето просидит на веранде! " +
+            "Позвать, что ли, соседа…» Но к вечеру Егор принёс доски."
+        assertEquals(Role.FEMALE, roleAt(t, "Сам чини"))
+        assertEquals(Role.MALE, roleAt(t, "Вот ведь"))
+        assertEquals("Егор", speakerAt(t, "Вот ведь"))
         assertEquals(Role.NARRATOR, roleAt(t, "подумал"))
-        assertEquals(Role.MALE, roleAt(t, "Толкнёт"))
-        assertEquals(Role.MALE, roleAt(t, "Куда она"))
-        assertEquals(Role.NARRATOR, roleAt(t, "Но через"))
-        assertEquals("Егор", DialogueAnalyzer2.analyze(t).spans.first { t.indexOf("А ведь") in it.start until it.end }.speaker)
+        assertEquals(Role.MALE, roleAt(t, "Опять"))
+        assertEquals(Role.MALE, roleAt(t, "Позвать"))
+        assertEquals(Role.NARRATOR, roleAt(t, "Но к вечеру"))
         // the author's words after the quote
-        val u = lead + "– Ах ты негодяй! «А ведь может», – подумал мичман. Он отошёл."
-        assertEquals(Role.FEMALE, roleAt(u, "Ах ты"))
-        assertEquals(Role.MALE, roleAt(u, "А ведь"))
+        val u = lead + "– Сам чини свою крышу! «Вот ведь упрямая», – подумал мичман. Он отошёл."
+        assertEquals(Role.FEMALE, roleAt(u, "Сам чини"))
+        assertEquals(Role.MALE, roleAt(u, "Вот ведь"))
         assertEquals(Role.NARRATOR, roleAt(u, "Он отошёл"))
     }
 
+    @Test fun aThirdOnesThoughtIsNotTheOthers() {
+        val t = "– Пора чинить крышу, – сказал Егор.\n– Какую крышу? – насторожилась Полина.\n– Над сараем. Завтра и начнём!\n" +
+            "– Сам чини! «Пора вмешаться», – подумал старик."
+        assertEquals(Role.MALE, roleAt(t, "Пора вмешаться"))
+        assertTrue(speakerAt(t, "Пора вмешаться") != "Егор")
+    }
+
     @Test fun aStoryWithAQuoteStaysTheSpeakers() {
-        val own = "– Иду я вчера домой, – сказала Полина. – Темно. «Всё, – подумала я. – Конец». И тут свет."
-        assertEquals(Role.FEMALE, roleAt(own, "Темно"))
-        assertEquals(Role.FEMALE, roleAt(own, "И тут"))
+        for (w in listOf("подумала я", "подумала про себя")) {
+            val t = "– Иду я вчера домой, – сказала Полина. – Темно. «Всё, – $w. – Конец». И тут я услышала шаги."
+            assertEquals(Role.FEMALE, roleAt(t, "Темно"))
+            assertEquals(Role.FEMALE, roleAt(t, "И тут"))
+        }
     }
 }
