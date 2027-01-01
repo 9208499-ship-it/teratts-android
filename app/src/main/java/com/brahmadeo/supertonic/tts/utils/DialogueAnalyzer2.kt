@@ -2245,8 +2245,16 @@ object DialogueAnalyzer2 {
     private val THOUGHT_VERB = Regex("""(?iu)^(?:[а-яё-]+\s+){0,2}?(?:подума\p{L}+|реши(?:л|ла|ли)|сообрази(?:л|ла)|промелькнул\p{L}+|мелькнул\p{L}+|пронес\p{L}+|мысленно|про\s+себя)(?![а-яё])""")
 
     private val SAYS_I = Regex("""(?iu)(?<![а-яё])(?:я|мне|меня|мной|мною)(?![а-яё])""")
-    /** Words beside the verb of a thought that name nobody. */
-    private val THOUGHT_SELF = setOf("про", "себя", "себе", "в", "уме", "тут", "тогда", "вдруг", "невольно", "сразу", "ещё", "еще", "и", "с", "тоской", "горечью", "ужасом", "испугом")
+    /** «подумал мичман, глядя на меня» — yes; «подумала про себя с тревогой» — no: besides the verb, adverbs and what goes with a preposition. */
+    private fun namesThinker(w: String): Boolean {
+        val ws = WORD.findAll(w.substringBefore(',')).map { it.value }.toList()
+        return ws.withIndex().any { (i, x) ->
+            val l = x.lowercase()
+            l !in prepositions && ws.getOrNull(i - 1)?.lowercase() !in prepositions && !THOUGHT_VERB.containsMatchIn(l) &&
+                l !in setOf("и", "тут", "тогда", "вдруг", "сразу", "ещё", "еще", "уже", "потом", "опять", "снова", "себе", "сама", "сам") &&
+                (x.first().isUpperCase() || !l.endsWith("о"))
+        }
+    }
 
     /**
      * 3.28 («– Отстань! «Вот привязалась, – подумал мичман. – Уйти бы…» Он вышел»): a line, and after it, in
@@ -2269,10 +2277,9 @@ object DialogueAnalyzer2 {
                 // the author's words: inside the quote between dashes, or right after it
                 val own = quoteInserts(text, i, close + 1).filter { !it.third }.map { (a, b, _) -> text.substring(a, b) } +
                     listOfNotNull(Regex("""^[,.!?…]?[\s\u00A0\u202F]*[—–―-][\s\u00A0\u202F]*([^.!?…]+)""").find(text.substring(close + 1, end))?.groupValues?.get(1))
-                // (no «я»: and where nobody is named — «…, – подумала про себя» — the story after it must not go on in the first person)
+                // (not «подумала я»; and where nobody is named — «…, – подумала про себя» — the story after it must not go on in the first person)
                 val goesOn = SAYS_I.containsMatchIn(text.substring(close + 1, end))
-                if (own.any { w -> THOUGHT_VERB.containsMatchIn(w.trim()) && !SAYS_I.containsMatchIn(w) &&
-                        (!goesOn || WORD.findAll(w).any { it.value.lowercase() !in THOUGHT_SELF && !THOUGHT_VERB.containsMatchIn(it.value) }) })
+                if (own.any { w -> THOUGHT_VERB.containsMatchIn(w.trim()) && !Regex("""(?iu)(?<![а-яё])я(?![а-яё])""").containsMatchIn(w) && (!goesOn || namesThinker(w)) })
                     return listOf(start to i, i to end)
             }
             i = close + 1

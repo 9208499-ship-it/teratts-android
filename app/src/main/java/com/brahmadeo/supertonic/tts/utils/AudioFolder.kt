@@ -171,8 +171,11 @@ object AudioFolder {
             keep.writing(f)
             val n = (c.contentResolver.openOutputStream(f, "w") ?: throw java.io.IOException("no output stream")).use { o -> BookFile.copy(tmp, o, go) }
             if (n < 0 || !go()) { delete(c, f); made = null; keep.writing(null); return null }
-            val size = look(c, f)?.first
-            if (n != tmp.length() || (size != null && size > 0 && size != n)) throw java.io.IOException("$n bytes ($size) of ${tmp.length()}")
+            // (a storage that tells no size, or another one: the file is read back)
+            val size = look(c, f)?.first?.takeIf { it == n }
+                ?: c.contentResolver.openInputStream(f)?.use { i -> val b = ByteArray(1 shl 16); var all = 0L; while (go()) { val r = i.read(b); if (r < 0) break; all += r }; all }
+            if (!go()) { delete(c, f); made = null; keep.writing(null); return null }
+            if (n != tmp.length() || size != n) throw java.io.IOException("$n bytes ($size) of ${tmp.length()}")
             keep.writing(null)     // (whole: it stays whatever happens next)
             if (old != null) delete(c, old.first)
             // (a storage that cannot rename: it stays, whole, under the name it has)

@@ -165,10 +165,11 @@ class DialogueAnalyzer2Test {
             "– Сам чини! «Пора вмешаться», – подумал старик."
         assertEquals(Role.MALE, roleAt(t, "Пора вмешаться"))
         assertTrue(speakerAt(t, "Пора вмешаться") != "Егор")
+        assertEquals(Role.MALE, roleAt(t.dropLast(1) + ", глядя на меня.", "Пора вмешаться"))
     }
 
     @Test fun aStoryWithAQuoteStaysTheSpeakers() {
-        for (w in listOf("подумала я", "подумала про себя")) {
+        for (w in listOf("подумала я", "подумала про себя", "подумала про себя с тревогой", "невольно подумала")) {
             val t = "– Иду я вчера домой, – сказала Полина. – Темно. «Всё, – $w. – Конец». И тут я услышала шаги."
             assertEquals(Role.FEMALE, roleAt(t, "Темно"))
             assertEquals(Role.FEMALE, roleAt(t, "И тут"))

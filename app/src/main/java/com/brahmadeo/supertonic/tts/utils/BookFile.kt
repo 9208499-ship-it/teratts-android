@@ -36,6 +36,8 @@ object BookFile {
     private const val PREFS = "TeraBookFile"
     private const val BIT_RATE = 64_000
     private const val GAP_MS = 800
+    /** Silence after a chapter's sound, for the encoder (samples). */
+    private const val TAIL = 3 * 1024
     /** Left free on the phone beside the file. */
     private const val SPARE_SPACE = 50_000_000L
 
@@ -134,7 +136,7 @@ object BookFile {
         // (and the copy in the user's folder it was writing then)
         prefs(c).getString(WRITING, null)?.let { v ->
             val u = Uri.parse(v)
-            if (u.authority == null || u.authority == "media") AudioPublisher.drop(c, u) else AudioFolder.drop(c, u)
+            if (u.scheme == "file" || u.authority == "media") AudioPublisher.drop(c, u) else AudioFolder.drop(c, u)
             Kept(c, "").writing(null)
         }
     }
@@ -170,7 +172,8 @@ object BookFile {
         val ahead = workers * 2
         // in the cache first, with a few chapters beside it, then a copy in its place (the card: only the first is in the phone's memory)
         val copies = if (AudioFolder.tree(c) == null || AudioFolder.label(c)?.contains(':') != true) 2 else 1
-        val need = plan.bytes * copies + plan.longest(ahead + 1) + SPARE_SPACE
+        // (the chapters are gone by the time of the copy: the greater of the two moments)
+        val need = maxOf(plan.bytes * copies, plan.bytes + plan.longest(ahead + 1)) + SPARE_SPACE
         if (StatFs(dir.path).availableBytes < need) throw Trouble(c.getString(R.string.book_file_no_space, need / 1_000_000))
         val made = File(dir, "book.m4b")
         val alive = AtomicBoolean(true)
@@ -219,12 +222,14 @@ object BookFile {
                 marks.add(M4bChapters.Chapter(titleOf(c, plan, k), join.ms))
                 // every packet of it, or no book at all: a chapter cut short would not be noticed until it is listened to
                 val got = join.add(p.file, go) ?: return null
-                if (got * 1024 < p.samples - p.slack)
+                if (got * 1024 < p.samples - p.slack) {
+                    Log.w(TAG, "chapter ${k + 1}: ${got * 1024} samples of ${p.samples}")
                     throw Trouble(c.getString(if (plan.same(k)) R.string.book_file_bad_chapter else R.string.book_file_changed, titleOf(c, plan, k)))
+                }
                 if (!plan.same(k)) throw Trouble(c.getString(R.string.book_file_changed, titleOf(c, plan, k)))
                 if (p.file.parentFile == dir) p.file.delete()
                 val rest = join.add(silence, go) ?: return null
-                if (rest * 1024 < gap) throw Trouble(c.getString(R.string.book_file_not_written))
+                if (rest * 1024 < gap - TAIL) throw Trouble(c.getString(R.string.book_file_not_written))
             }
             val lengthMs = join.ms
             joiner = null
@@ -271,6 +276,7 @@ object BookFile {
         val t0 = System.nanoTime()
         val writer = AacWriter(target, rate, BIT_RATE)
         var whole = false
+        var sound = 0L
         try {
             val to = if (index.pcmRate != rate) PcmResampler(index.pcmRate, rate) else null
             val phrases = index.starts.size - 1
@@ -292,13 +298,17 @@ object BookFile {
                     did((index.starts[i + 1] - index.starts[i]).toDouble() / index.pcmRate)
                 }
             } finally { reader.close() }
+            sound = writer.written
+            // (an encoder gives the sound out late and may drop the last packet if it is not full:
+            // what it drops is this silence, not the end of the last word)
+            writer.write(ByteArray((TAIL + (1024 - (sound % 1024).toInt()) % 1024) * 2))
             whole = true
         } finally {
             if (!whole) writer.abort()
         }
         if (!writer.finish()) throw Trouble(c.getString(R.string.book_file_not_written))
         Log.i(TAG, "chapter ${k + 1}: ${seconds.toInt()} s of sound in ${(System.nanoTime() - t0) / 1_000_000} ms")
-        return Piece(target, writer.written, 0)
+        return Piece(target, sound, 0)
     }
 
     /** What [f] says of its AAC (the rate, the channels, the codec's own description), or null: files of one kind may be joined. */
