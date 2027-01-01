@@ -137,4 +137,28 @@ class DialogueAnalyzer2Test {
             "«Ты меня удивил. Но завтра поговорим иначе!»"
         assertEquals(Role.MALE, roleAt(t, "Ты меня"))
     }
+
+    @Test fun aThoughtAfterALineIsNotTheLines() {
+        val lead = "– Есть одна тайна, – сказал Егор.\n– Какая тайна? – насторожилась Полина.\n– Про нас. Вот всё ему и расскажу!\n"
+        val t = lead + "– Ах ты негодяй! Да я тебя в реке утоплю! «А ведь и вправду может, – подумал мичман. – Толкнёт с мостика, и всё! " +
+            "Лучше не связываться… Куда она денется…» Но через некоторое время Егор вспомнил её слова."
+        assertEquals(Role.FEMALE, roleAt(t, "Ах ты"))
+        assertEquals(Role.MALE, roleAt(t, "А ведь"))
+        assertEquals(Role.NARRATOR, roleAt(t, "подумал"))
+        assertEquals(Role.MALE, roleAt(t, "Толкнёт"))
+        assertEquals(Role.MALE, roleAt(t, "Куда она"))
+        assertEquals(Role.NARRATOR, roleAt(t, "Но через"))
+        assertEquals("Егор", DialogueAnalyzer2.analyze(t).spans.first { t.indexOf("А ведь") in it.start until it.end }.speaker)
+        // the author's words after the quote
+        val u = lead + "– Ах ты негодяй! «А ведь может», – подумал мичман. Он отошёл."
+        assertEquals(Role.FEMALE, roleAt(u, "Ах ты"))
+        assertEquals(Role.MALE, roleAt(u, "А ведь"))
+        assertEquals(Role.NARRATOR, roleAt(u, "Он отошёл"))
+    }
+
+    @Test fun aStoryWithAQuoteStaysTheSpeakers() {
+        val own = "– Иду я вчера домой, – сказала Полина. – Темно. «Всё, – подумала я. – Конец». И тут свет."
+        assertEquals(Role.FEMALE, roleAt(own, "Темно"))
+        assertEquals(Role.FEMALE, roleAt(own, "И тут"))
+    }
 }
