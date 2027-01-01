@@ -460,8 +460,23 @@ object BookPrep {
         "голос главного героя", "голос главной героини", "повествование от первого лица", "только два голоса")
     internal fun sameVoices(was: Map<String, String>, now: Map<String, String>): Boolean {
         if (was["роли"] != now["роли"]) return false
-        return now["роли"] != "true" || WHO.all { was[it] == now[it] }
+        return now["роли"] != "true" || WHO.all { whoReads(it, was) == whoReads(it, now) }
     }
+
+    /**
+     * 3.31: the setting [k] of [s] as it is heard: the narrator's voice chosen by name and the same voice as «как на
+     * главном экране» (empty) are one. A chapter made with the one was not taken with the other: the narrator changed
+     * for another voice and back (by its name), and the book was voiced live though it lay ready.
+     */
+    internal fun whoReads(k: String, s: Map<String, String>): String? {
+        val v = s[k]
+        if (k != "голос рассказчика" || v.isNullOrEmpty()) return v
+        return if (v.substringBeforeLast('.') == s["голос"]?.substringBeforeLast('.')) "" else v
+    }
+
+    /** 3.31: who reads now: the player's screen, come back from the settings, goes on in the voices chosen there. */
+    fun readers(context: Context, voicePath: String): String =
+        settings(context, voicePath).toMap().let { s -> (WHO + "роли").joinToString("|") { k -> whoReads(k, s) ?: "" } }
 
     /** A chapter's index [o] fits today's settings [now] (dictionary changes aside). */
     private fun fits(o: JSONObject, fps: Set<String>, now: List<Pair<String, String>>): Boolean {
@@ -469,7 +484,9 @@ object BookPrep {
         val was = o.optJSONObject("settings") ?: return false
         val wasKeys = was.keys().asSequence().filter { it !in KEEPS_MADE }.toSet()
         val cur = now.filter { it.first !in KEEPS_MADE }
-        return wasKeys == cur.map { it.first }.toSet() && cur.all { (k, v) -> was.optString(k, "\u0000") == v }
+        val before = wasKeys.associateWith { was.optString(it, "\u0000") }
+        val today = cur.toMap()
+        return wasKeys == today.keys && today.keys.all { whoReads(it, before) == whoReads(it, today) }
     }
 
     /**

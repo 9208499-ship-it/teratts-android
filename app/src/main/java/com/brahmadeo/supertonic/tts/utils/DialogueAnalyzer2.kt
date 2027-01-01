@@ -2421,6 +2421,34 @@ object DialogueAnalyzer2 {
         return text.indexOf(close, i + 1).let { if (it < 0 || it >= end) -1 else it }
     }
 
+    /** A verb of saying or thinking, whole («сказал», «возразила», «раздалось»; not «прошла», «реку», «голосование»). */
+    private val SAYS = Regex("""(?iu)(?<![а-яё])(?:(?:сказа|ответи|отвеча|спроси|спрашива|произн|добави|крикну|крича|крика|закрича|вскрича|прошепт|шепта|шепну|бормо|пробормо|воскли|заяви|проговори|продолжи|повтори|попроси|возрази|буркн|бурча|огрыз|отреза|сообщи|объясни|предложи|велел|приказа|подума|думал|решил|бросил[аи]?\s+(?:он|она)|усмехн|хмыкн|прохрипе|прорыча|процеди|рявкн|выдохну|позва|окликну|пообеща|согласи|призна|удиви|прозвуча|раздал|раздаё|донес|донёс|послыша)[а-яё]*|говор(?:ю|ит|ят|ил[аи]?)|шепчет|думаю|думает|мол)(?![а-яё])""")
+
+    /**
+     * 3.31: a name in quotes, not speech: «Москвич» свернул на бульвар; «Заря», старый пароход, отчалила — the
+     * narrator's sentence simply goes on after it. A line in quotes ends with a mark of its own (!?…), or has a dash
+     * after it («Иду», – сказал он), or is the whole paragraph. The quote is text[open..close].
+     */
+    private fun nameInQuotes(text: String, start: Int, open: Int, close: Int, end: Int): Boolean {
+        val body = text.substring(open + 1, close).trim()
+        if (body.isEmpty() || body.last() in ".!?…" || body.any { it == '\n' } || Regex("[.!?…]\\s").containsMatchIn(body)) return false
+        val rest = text.substring(close + 1, end)
+        val next = rest.trimStart(' ', '\u00A0', '\u202F', ',', ';')
+        val c = next.firstOrNull() ?: return false
+        val comma = rest.trimStart().firstOrNull().let { it == ',' || it == ';' }
+        // introduced: «Глеб подумал: «Пора», и встал» — speech; «две машины: «Лада» и «Победа» — names
+        val lead = text.substring(start, open).trimEnd()
+        if (lead.endsWith(":") && (comma && c !in quotePairs.keys || (SAYS.containsMatchIn(lead.takeLast(80)) || lead.takeLast(40).contains("голос") || lead.takeLast(40).contains("мысль")))) return false
+        return when {
+            // «Иду», говорю я; «Иду» сказал он: the dash forgotten — still speech
+            SAYS.containsMatchIn(next.substringBefore('.').split(' ').take(if (c in dashes) 8 else 3).joinToString(" ")) -> false
+            // «Заря» — старый пароход: a dash without a comma, and no author's words after it
+            c in dashes -> !comma && body.split(' ').size <= 4
+            c in quotePairs.keys -> comma && body.split(' ').size <= 4   // «Волга», «Победа» и …: a list of names
+            else -> c.isLetterOrDigit() || c == '('
+        }
+    }
+
     private fun parseQuotes(text: String, start: Int, end: Int): Parsed {
         val pieces = ArrayList<Triple<Int, Int, Boolean>>()
         var pos = start
@@ -2436,7 +2464,7 @@ object DialogueAnalyzer2 {
                 val gap = if (lastSpeechEnd >= 0) text.substring(lastSpeechEnd, i).trim() else ""
                 val continued = lastSpeechEnd >= 0 && gap.length < 160 &&
                     gap.trimStart(',', '.', '!', '?', '…', ' ').firstOrNull()?.let { it in dashes } == true
-                if (before.isEmpty() || before.endsWith(":") || continued) {
+                if ((before.isEmpty() || before.endsWith(":") || continued) && !nameInQuotes(text, start, i, at, end)) {
                     if (i > pos) pieces.add(Triple(pos, i, false))
                     pieces.addAll(quoteInserts(text, i, at + 1))
                     pos = at + 1

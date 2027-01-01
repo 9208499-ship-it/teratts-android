@@ -803,6 +803,7 @@ class PlaybackActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         val prefs0 = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
+        var again = false
         // the main voice changed in Settings → «Голос и модель»: read on in it
         val chosen = prefs0.getString("selected_voice", null)
         if (!chosen.isNullOrEmpty() && currentVoicePath.isNotEmpty() && !currentVoicePath.contains(";") &&
@@ -810,8 +811,14 @@ class PlaybackActivity : ComponentActivity() {
             currentVoicePath = File(File(currentVoicePath).parentFile, chosen).absolutePath
             prefs0.edit().putString("last_voice_path", currentVoicePath).apply()
             bookVoiceKeep()
-            try { if (isPlayingState.value && currentIndexState.intValue >= 0) playFromIndex(currentIndexState.intValue) } catch (_: Exception) { }
+            again = true
+        } else if (readersLeft != null && readersLeft != readersNow()) {
+            // 3.31: the narrator's voice, a role's voice… changed in the settings: read on with them (with the narrator
+            // put back, the chapter goes on from its ready file, not by the voicing begun meanwhile)
+            com.brahmadeo.supertonic.tts.utils.BookSession.log(this, "voices changed in the settings: the phrase begun again")
+            again = true
         }
+        readersLeft = null
         followService(prefs0)
 
         if (isBound && playbackService != null) {
@@ -826,6 +833,8 @@ class PlaybackActivity : ComponentActivity() {
                 e.printStackTrace()
             }
         }
+        // (only now, the screen being with the voice again: another chapter looked at must not be read instead of its own)
+        if (again) { endPeek(show = true); restartReading() }
         // 2.25: while the screen is shown, it checks every two seconds that it is with the voice: a new chapter
         // begun by the voice, or the reading going on, whose news the screen missed (the old chapter stayed on
         // the screen with ▶ while the voice read the next one) — caught up with
@@ -860,9 +869,15 @@ class PlaybackActivity : ComponentActivity() {
         com.brahmadeo.supertonic.tts.ui.BookFont.touch()
     }
 
+    /** 3.31: who read when this screen was left (BookPrep.readers). */
+    private var readersLeft: String? = null
+    private fun readersNow(): String? =
+        if (currentVoicePath.isEmpty()) null else try { com.brahmadeo.supertonic.tts.utils.BookPrep.readers(this, currentVoicePath) } catch (_: Exception) { null }
+
     override fun onPause() {
         super.onPause()
         watch?.cancel(); watch = null
+        readersLeft = readersNow()
         PlayerWidget.refresh(this)     // (another book or chapter may have been opened)
     }
 
