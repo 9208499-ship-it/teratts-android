@@ -59,7 +59,7 @@ class BookFileService : Service() {
         var end: Pair<String?, Boolean> = null to false
         SilentKeepAlive.start()
         try {
-            end = runBlocking { BookFile.work(applicationContext, book, today = false, active = { alive.get() }) { line, percent -> notify(line, percent) } }
+            end = runBlocking { BookFile.work(applicationContext, book, plan = null, active = { alive.get() }) { line, percent -> notify(line, percent) } }
         } finally {
             SilentKeepAlive.stop()
             // (on the main thread, in one go: another book's start comes after this stop, never under it)

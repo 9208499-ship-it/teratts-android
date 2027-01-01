@@ -641,27 +641,28 @@ object BookPrep {
         val dir = bookDir(context, bookPath)
         // chapter → voice → its index (a chapter's notes read aloud: «n» before the voice's tag, the same voice)
         val files = HashMap<String, HashMap<String, File>>()
+        val every = HashMap<Pair<String, String>, ArrayList<File>>()     // (with notes and without)
         dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }?.sortedBy { it.name }?.forEach { f ->
             val parts = f.name.split('.')
             val tag = if (parts.size >= 3) parts[1]
                 else try { voiceTag(JSONObject(f.readText()).optJSONObject("settings")) } catch (e: Exception) { return@forEach }
             val of = files.getOrPut(parts[0]) { HashMap() }
             val voice = tag.removePrefix("n")
+            every.getOrPut(parts[0] to voice) { ArrayList() }.add(f)
             // (one from before 2.16 only if there is no newer one)
             if (parts.size >= 3 || voice !in of) of[voice] = f
         }
         val keys = raws.map { raw -> raw.trim().let { t -> textKey(if (t.endsWith(" .")) t else "$t .") } }
         val nowSet = settings(context, voicePath)
         val today = voiceTag(nowSet)
-        fun of(voice: String) = keys.map { k ->
-            files[k]?.get(voice)?.let { f -> try {
-                val o = JSONObject(f.readText())
-                val was = if (onlyToday) o.optJSONObject("settings") else null
-                if (was != null && !sameVoices(was.keys().asSequence().associateWith { was.optString(it) }, nowSet.toMap())) null
-                else open(dir, o, anyFile = true)
-            } catch (e: Exception) { null } }
-        }
-        if (onlyToday) return Ready(of(today), false)
+        fun index(f: File, mine: Boolean): Index? = try {
+            val o = JSONObject(f.readText())
+            val was = if (mine) o.optJSONObject("settings") else null
+            if (was != null && !sameVoices(was.keys().asSequence().associateWith { was.optString(it) }, nowSet.toMap())) null
+            else open(dir, o, anyFile = true)
+        } catch (e: Exception) { null }
+        if (onlyToday) return Ready(keys.map { k -> every[k to today]?.asReversed()?.firstNotNullOfOrNull { index(it, true) } }, false)
+        fun of(voice: String) = keys.map { k -> files[k]?.get(voice)?.let { index(it, false) } }
         val voices = keys.flatMap { files[it]?.keys.orEmpty() }.toSet()
         val best = voices.map { v -> v to of(v) }
             .maxWithOrNull(compareBy({ (_, l) -> l.count { it != null } }, { (v, _) -> if (v == today) 1 else 0 }))

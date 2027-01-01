@@ -151,16 +151,17 @@ object BookFile {
      */
     suspend fun saveVoiced(c: Context, book: String, active: () -> Boolean, show: (String, Int) -> Unit): Boolean {
         if (!waits(c, book)) return false
+        // (another book is being saved now)
+        while (nowBook.value != null) { if (!active() || !waits(c, book)) return false; kotlinx.coroutines.delay(1000) }
         val p = plan(c, book, today = true)
         if (p.missing > 0 || p.chapters.isEmpty()) {
             if (waiting(c).optInt(book) == 0) { setWaiting(c, book, 1); return true }
             notVoiced(c, book, c.getString(R.string.book_file_some_left, p.ready.count, p.chapters.size))
             return false
         }
-        while (nowBook.value != null) { if (!active() || !waits(c, book)) return false; kotlinx.coroutines.delay(1000) }
         if (!active() || !waits(c, book)) return false
         begin(c, book)
-        val (text, failed) = work(c, book, today = true, active, show)
+        val (text, failed) = work(c, book, p, active, show)
         // (cut short by the reading or by the system: stays waited for, and is saved when the voicing is looked at again)
         if (active() || text != null) setWaiting(c, book, null)
         done(c, book, text, failed)
@@ -175,8 +176,8 @@ object BookFile {
         ExportJob.notifyText(c, why)
     }
 
-    /** The saving itself, in the caller's thread: what to say of it (null — stopped), and whether it failed. */
-    suspend fun work(c: Context, book: String, today: Boolean, active: () -> Boolean, show: (String, Int) -> Unit): Pair<String?, Boolean> {
+    /** The saving itself, in the caller's thread ([plan]: what was looked at already, null — what there is now): what to say of it (null — stopped), and whether it failed. */
+    suspend fun work(c: Context, book: String, plan: Plan?, active: () -> Boolean, show: (String, Int) -> Unit): Pair<String?, Boolean> {
         val lock = (c.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
             .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "TeraTTS:bookfile").apply { setReferenceCounted(false) }
         var failed = false
@@ -184,10 +185,8 @@ object BookFile {
             lock.acquire(6 * 60 * 60_000L)
             val t0 = System.currentTimeMillis()
             var shownAt = 0L
-            val plan = plan(c, book, today)
-            // (the voice changed or a chapter deleted a moment ago: a part of the book does not take the whole one's place)
-            if (today && plan.missing > 0) throw Trouble(c.getString(R.string.book_file_some_left, plan.ready.count, plan.chapters.size))
-            val where = make(c, book, plan, BookInfo.load(c, book), { go.get() && active() }) { n, of, share ->
+            val p = plan ?: plan(c, book)
+            val where = make(c, book, p, BookInfo.load(c, book), { go.get() && active() }) { n, of, share ->
                 val percent = (share * 100).toInt().coerceIn(0, 100)
                 val line = c.getString(R.string.book_file_progress, n, of, percent)
                 now.value = line
