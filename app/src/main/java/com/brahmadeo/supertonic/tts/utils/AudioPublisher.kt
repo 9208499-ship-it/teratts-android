@@ -31,7 +31,44 @@ object AudioPublisher {
         return if (dir.startsWith("$music/")) dir.removePrefix("$music/") else "Supertonic Audio"
     }
 
-    private fun mimeOf(name: String) = if (name.endsWith(".wav", true)) "audio/x-wav" else "audio/mp4"
+    /** What this phone calls an .m4b; null — it does not know the extension (and would put «.m4a» after it). */
+    val M4B_MIME: String? by lazy { try { android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension("m4b") } catch (e: Exception) { null } }
+
+    private fun mimeOf(name: String) = when {
+        name.endsWith(".wav", true) -> "audio/x-wav"
+        name.endsWith(".m4b", true) -> M4B_MIME ?: "audio/mp4"
+        else -> "audio/mp4"
+    }
+
+    /**
+     * 3.28: a whole book in one file into Music/Supertonic Audio; on a phone that does not take an .m4b for
+     * sound (Music accepts nothing else) — into Download. Returns the path to show, or null.
+     */
+    fun publishBook(context: Context, tmp: File, name: String): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || M4B_MIME?.startsWith("audio/") == true)
+            publish(context, tmp, "Supertonic Audio", name)?.let { return it }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val resolver = context.contentResolver
+        var uri: android.net.Uri? = null
+        return try {
+            uri = resolver.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }) ?: throw IllegalStateException("MediaStore insert returned null")
+            (resolver.openOutputStream(uri) ?: throw IllegalStateException("no output stream")).use { out -> tmp.inputStream().use { it.copyTo(out, 1 shl 16) } }
+            if (resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) < 1)
+                throw IllegalStateException("the file was not finished")
+            val shown = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: name
+            "${Environment.DIRECTORY_DOWNLOADS}/$shown"
+        } catch (e: Throwable) {
+            Log.e(TAG, "cannot save $name into Download", e)
+            uri?.let { try { resolver.delete(it, null, null) } catch (_: Exception) { } }
+            null
+        }
+    }
 
     /** Is there already a file [name] in Music/[relDir] (saved before by this app)? */
     fun exists(context: Context, relDir: String, name: String): Boolean {

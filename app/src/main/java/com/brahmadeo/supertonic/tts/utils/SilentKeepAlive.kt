@@ -17,11 +17,14 @@ object SilentKeepAlive {
     private const val TAG = "SilentKeepAlive"
     @Volatile private var track: AudioTrack? = null
     @Volatile private var thread: Thread? = null
+    /** 3.28: how many savings need it now (a book into one file may go on beside another): the last one stops it. */
+    private var holders = 0
 
     fun needed(): Boolean = Build.MANUFACTURER.lowercase().let { it.contains("huawei") || it.contains("honor") }
 
     @Synchronized
     fun start() {
+        holders++
         if (!needed() || track != null) return
         try {
             val rate = 8000
@@ -61,6 +64,8 @@ object SilentKeepAlive {
 
     @Synchronized
     fun stop() {
+        if (holders > 0) holders--
+        if (holders > 0) return
         val t = track ?: return
         track = null
         // stop() lets a blocked write() return; the writing thread then leaves its loop and

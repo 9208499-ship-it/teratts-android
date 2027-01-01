@@ -7,12 +7,12 @@ import org.readium.r2.shared.publication.services.cover
 import java.io.ByteArrayOutputStream
 import java.io.File
 
-/** Title, author and cover of the book being read — for the tags of the saved audio files. */
+/** Title, author and cover of a book (the one being read, if none is named) — for the tags of the saved audio files. */
 object BookInfo {
     class Info(val title: String?, val author: String?, val coverJpeg: ByteArray?)
 
-    suspend fun load(context: Context): Info {
-        val path = BookSession.currentPath(context) ?: return Info(null, null, null)
+    suspend fun load(context: Context, bookPath: String? = null): Info {
+        val path = bookPath ?: BookSession.currentPath(context) ?: return Info(null, null, null)
         val pub = try { EbookParser(context).openPublication(File(path)).getOrNull() } catch (e: Throwable) { null }
             ?: return Info(null, null, null)
         return try {

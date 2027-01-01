@@ -77,10 +77,15 @@ object AudioFolder {
             ?: if (create) DocumentsContract.createDocument(c.contentResolver, r, DocumentsContract.Document.MIME_TYPE_DIR, name) else null
     }
 
-    private fun mimeOf(name: String) = if (name.endsWith(".wav", true)) "audio/x-wav" else "audio/mp4"
+    // (an .m4b: a type of no extension, or some storages would name it «….m4b.m4a»)
+    private fun mimeOf(name: String) = when {
+        name.endsWith(".wav", true) -> "audio/x-wav"
+        name.endsWith(".m4b", true) -> AudioPublisher.M4B_MIME ?: "application/octet-stream"
+        else -> "audio/mp4"
+    }
 
     /** Shown to the user: "<folder>/<book>/<name>". */
-    fun shown(c: Context, book: String, name: String? = null) = listOfNotNull(label(c), book, name).joinToString("/")
+    fun shown(c: Context, book: String?, name: String? = null) = listOfNotNull(label(c), book, name).joinToString("/")
 
     /** Is [name] of [book] saved already (in the finished folder or the hidden one)? */
     fun exists(c: Context, book: String, name: String): Boolean {
@@ -112,11 +117,12 @@ object AudioFolder {
      * saved ([hidden]), else the book's own. Returns what to show, or null (the reason in the log).
      * 3.5: written under a temporary name (a copy cut short is never taken for a chapter); the file saved
      * before — here, as .wav, in the other folder — goes only when the new one is whole.
+     * 3.28: no [book] — into the chosen folder itself (a whole book in one file).
      */
-    fun publish(c: Context, tmp: File, book: String, name: String, hidden: Boolean): String? {
+    fun publish(c: Context, tmp: File, book: String?, name: String, hidden: Boolean): String? {
         val t = tree(c) ?: return null
         return try {
-            val d = dir(c, t, if (hidden) ".$book" else book, true) ?: throw IllegalStateException("no folder")
+            val d = (if (book == null) root(t) else dir(c, t, if (hidden) ".$book" else book, true)) ?: throw IllegalStateException("no folder")
             if (hidden && child(c, t, d, NOMEDIA) == null)
                 try { DocumentsContract.createDocument(c.contentResolver, d, "application/octet-stream", NOMEDIA) } catch (_: Exception) { }
             val temp = AudioPublisher.tempName(name)
@@ -126,7 +132,7 @@ object AudioFolder {
             val variants = AudioPublisher.variants(name)
             for (n in variants) child(c, t, d, n)?.let { delete(c, it) }
             // the new one is whole: the same chapter in the book's other folder is out of date
-            if (!hidden) dir(c, t, ".$book", false)?.let { o -> for (n in variants) child(c, t, o, n)?.let { delete(c, it) } }
+            if (!hidden && book != null) dir(c, t, ".$book", false)?.let { o -> for (n in variants) child(c, t, o, n)?.let { delete(c, it) } }
             val renamed = try { DocumentsContract.renameDocument(c.contentResolver, f, name) } catch (e: Exception) { null }
             // a storage that cannot rename: copied once more under its own name (the first copy goes only then)
             if (renamed == null) {

@@ -353,6 +353,7 @@ class EbookLibraryActivity : ComponentActivity() {
                 dismissButton = { TextButton(onClick = { renaming = null }) { Text(getString(R.string.cancel_action)) } }
             )
         }
+        com.brahmadeo.supertonic.tts.ui.BookFileDialog { path -> recentBooks.firstOrNull { it.path == path }?.let { titleOf(it) } ?: untitled }
         deleting?.let { book ->
             AlertDialog(
                 onDismissRequest = { deleting = null },
@@ -569,6 +570,10 @@ class EbookLibraryActivity : ComponentActivity() {
                                         Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary)
                                     }
+                                    com.brahmadeo.supertonic.tts.ui.bookFileStatus(book.path)?.let {
+                                        Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary)
+                                    }
                                     share?.let { s ->
                                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                                             LinearProgressIndicator(progress = { s }, modifier = Modifier.weight(1f).height(3.dp))
@@ -602,6 +607,7 @@ class EbookLibraryActivity : ComponentActivity() {
                                         }
                                         DropdownMenu(expanded = menuFor == book.path, onDismissRequest = { menuFor = null }) {
                                             com.brahmadeo.supertonic.tts.ui.VoiceAheadItem(book.path) { menuFor = null }
+                                            com.brahmadeo.supertonic.tts.ui.BookFileItem(book.path) { menuFor = null }
                                             DropdownMenuItem(text = { Text(getString(R.string.library_rename)) },
                                                 onClick = { menuFor = null; renaming = book })
                                             DropdownMenuItem(text = { Text(getString(R.string.delete)) },

@@ -919,4 +919,27 @@
     <string name="library_voice_started">Making the audio in the background. Ready chapters play without pauses.</string>
     <string name="library_voice_waits">The book is in the queue. It cannot start now: %1$s. It will start by itself.</string>
     <string name="library_voice_queued">Waiting for its audio to be made</string>
+    <string name="book_file_item">Save audiobook (M4B)</string>
+    <string name="book_file_stop_item">Stop saving the M4B</string>
+    <string name="book_file_title">Audiobook in one file</string>
+    <string name="book_file_looking">Looking which chapters have their audio…</string>
+    <string name="book_file_unread">The book could not be read.</string>
+    <string name="book_file_all">All chapters have their audio: %1$d. Nothing will be voiced again.</string>
+    <string name="book_file_part">Chapters with audio: %1$d of %2$d. Only these go into the file.</string>
+    <string name="book_file_size">Length: %1$d h %2$d min. File size: about %3$d MB.</string>
+    <string name="book_file_pace">Pace ×%1$s, as this book is read.</string>
+    <string name="book_file_voice">Voiced in another voice than the one chosen now.</string>
+    <string name="book_file_where">Folder: %1$s</string>
+    <string name="book_file_save">Save</string>
+    <string name="book_file_channel">Audiobook in one file</string>
+    <string name="book_file_progress">Making the M4B: chapter %1$d of %2$d</string>
+    <string name="book_file_stop">Stop</string>
+    <string name="book_file_busy">Another book is being saved now. Wait until it is done.</string>
+    <string name="book_file_nothing">This book has no ready audio on the phone. Make its audio ahead first.</string>
+    <string name="book_file_cut">Saving the M4B was interrupted. Start it again: the audio is still there.</string>
+    <string name="book_file_failed">The audiobook was not saved: %1$s</string>
+    <string name="book_file_no_space">The audiobook was not saved: not enough space. %1$d MB must be free.</string>
+    <string name="book_file_bad_chapter">The audiobook was not saved: the file of chapter “%1$s” cannot be read whole. Make this chapter again.</string>
+    <string name="book_file_not_written">The audiobook was not saved: the phone could not write the file.</string>
+    <string name="book_file_not_put">The audiobook was not saved: the file could not be written into the folder %1$s.</string>
 </resources>

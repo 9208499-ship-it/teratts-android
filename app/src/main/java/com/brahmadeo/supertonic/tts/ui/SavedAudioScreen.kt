@@ -41,7 +41,7 @@ fun SavedAudioScreen(
         if (appDir.exists()) {
             // a saved book is a folder of chapters: those too
             files = appDir.walkTopDown().maxDepth(2)
-                .filter { it.isFile && (it.name.endsWith(".wav") || it.name.endsWith(".m4a")) }
+                .filter { it.isFile && (it.name.endsWith(".wav") || it.name.endsWith(".m4a") || it.name.endsWith(".m4b")) }
                 .sortedWith(compareByDescending<File> { it.parentFile?.lastModified() ?: 0L }.thenBy { it.name })
                 .toList()
         } else {

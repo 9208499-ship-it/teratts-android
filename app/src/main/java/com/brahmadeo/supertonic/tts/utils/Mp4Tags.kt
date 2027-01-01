@@ -17,7 +17,9 @@ import java.io.RandomAccessFile
 object Mp4Tags {
     class Tags(
         val title: String? = null, val album: String? = null, val artist: String? = null,
-        val track: Int = 0, val tracks: Int = 0, val coverJpeg: ByteArray? = null
+        val track: Int = 0, val tracks: Int = 0, val coverJpeg: ByteArray? = null,
+        /** 3.28: a whole book in one file (.m4b): players put it among audiobooks. */
+        val audiobook: Boolean = false
     )
 
     private class Box(val type: String, val start: Long, val size: Long, val header: Int)
@@ -52,7 +54,8 @@ object Mp4Tags {
     private fun item(type: String, kind: Int, payload: ByteArray) =
         box(type, box("data", int32(kind), int32(0), payload))
 
-    private fun udta(t: Tags): ByteArray {
+    /** The udta box of [t]; [extra] — boxes put beside the tags (the chapters of an .m4b). */
+    internal fun udta(t: Tags, extra: ByteArray = ByteArray(0)): ByteArray {
         val items = ByteArrayOutputStream()
         t.title?.takeIf { it.isNotBlank() }?.let { items.write(item("©nam", 1, it.toByteArray(Charsets.UTF_8))) }
         t.album?.takeIf { it.isNotBlank() }?.let { items.write(item("©alb", 1, it.toByteArray(Charsets.UTF_8))) }
@@ -65,11 +68,12 @@ object Mp4Tags {
             items.write(item("trkn", 0, p))
         }
         items.write(item("©gen", 1, "Audiobook".toByteArray(Charsets.UTF_8)))
+        if (t.audiobook) items.write(item("stik", 21, byteArrayOf(2)))
         t.coverJpeg?.let { items.write(item("covr", 13, it)) }
         val hdlr = box("hdlr", int32(0), int32(0), "mdir".toByteArray(Charsets.ISO_8859_1),
             "appl".toByteArray(Charsets.ISO_8859_1), int32(0), int32(0), byteArrayOf(0))
         val meta = box("meta", int32(0), hdlr, box("ilst", items.toByteArray()))
-        return box("udta", meta)
+        return box("udta", meta, extra)
     }
 
     /** Adds [t] to the .m4a [file] in place; false (file unchanged) if it is not an MP4 it understands. */

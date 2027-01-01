@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- a book's ready audio put into one .m4b (BookFileService) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- the job that makes a book's audio beforehand stays scheduled after a restart -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -172,6 +174,10 @@
 
         <service android:name=".service.PlaybackService"
             android:foregroundServiceType="mediaPlayback"
+            android:exported="false" />
+
+        <service android:name=".service.BookFileService"
+            android:foregroundServiceType="dataSync"
             android:exported="false" />
 
         <service android:name=".service.SupertonicTextToSpeechService"

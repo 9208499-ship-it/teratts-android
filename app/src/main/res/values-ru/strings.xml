@@ -919,4 +919,27 @@
     <string name="library_voice_started">Озвучиваю в фоне. Готовые главы будут играть без пауз.</string>
     <string name="library_voice_waits">Книга в очереди на озвучку. Сейчас начать нельзя: %1$s. Начнётся само.</string>
     <string name="library_voice_queued">Ждёт озвучки</string>
+    <string name="book_file_item">Сохранить аудиокнигу (M4B)</string>
+    <string name="book_file_stop_item">Остановить сохранение M4B</string>
+    <string name="book_file_title">Аудиокнига одним файлом</string>
+    <string name="book_file_looking">Смотрю, какие главы уже озвучены…</string>
+    <string name="book_file_unread">Не удалось прочитать книгу.</string>
+    <string name="book_file_all">Озвучены все главы: %1$d. Заново ничего озвучиваться не будет.</string>
+    <string name="book_file_part">Озвучено глав: %1$d из %2$d. В файл попадут только они.</string>
+    <string name="book_file_size">Длительность: %1$d ч %2$d мин. Размер файла: около %3$d МБ.</string>
+    <string name="book_file_pace">Темп речи ×%1$s, как при чтении этой книги.</string>
+    <string name="book_file_voice">Озвучено не тем голосом, который выбран сейчас.</string>
+    <string name="book_file_where">Папка: %1$s</string>
+    <string name="book_file_save">Сохранить</string>
+    <string name="book_file_channel">Аудиокнига одним файлом</string>
+    <string name="book_file_progress">Собираю M4B: глава %1$d из %2$d</string>
+    <string name="book_file_stop">Остановить</string>
+    <string name="book_file_busy">Сейчас сохраняется другая книга. Дождитесь её окончания.</string>
+    <string name="book_file_nothing">Готовой озвучки этой книги на телефоне нет. Сначала озвучьте её заранее.</string>
+    <string name="book_file_cut">Сохранение M4B прервалось. Запустите его ещё раз: озвучка на месте.</string>
+    <string name="book_file_failed">Аудиокнига не сохранена: %1$s</string>
+    <string name="book_file_no_space">Аудиокнига не сохранена: не хватает места. Нужно свободных %1$d МБ.</string>
+    <string name="book_file_bad_chapter">Аудиокнига не сохранена: файл главы «%1$s» не читается целиком. Озвучьте эту главу заново.</string>
+    <string name="book_file_not_written">Аудиокнига не сохранена: телефон не смог записать файл.</string>
+    <string name="book_file_not_put">Аудиокнига не сохранена: не удалось записать файл в папку %1$s.</string>
 </resources>

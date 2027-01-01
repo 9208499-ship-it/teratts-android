@@ -315,6 +315,7 @@ private fun ShelfBook(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             DropdownMenuItem(text = { Text(labels.toc) }, onClick = { menu = false; onToc(book) })
             VoiceAheadItem(book.path) { menu = false }
+            BookFileItem(book.path) { menu = false }
             DropdownMenuItem(text = { Text(labels.rename) }, onClick = { menu = false; onRename(book) })
             DropdownMenuItem(text = { Text(labels.delete) }, onClick = { menu = false; onDelete(book) })
         }

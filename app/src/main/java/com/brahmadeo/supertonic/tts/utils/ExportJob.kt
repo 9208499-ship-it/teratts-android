@@ -159,6 +159,9 @@ object ExportJob {
     /** A continued saving has finished (nobody may be looking at the player). */
     fun notifyDone(c: Context, where: String) = post(c, c.getString(R.string.export_job_done, where), null)
 
+    /** 3.28: how another saving ended ([BookFile]). */
+    fun notifyText(c: Context, text: String) = post(c, text, null)
+
     fun cancelNotification(c: Context) {
         try { NotificationManagerCompat.from(c).cancel(NOTIFY_ID) } catch (_: Exception) { }
     }

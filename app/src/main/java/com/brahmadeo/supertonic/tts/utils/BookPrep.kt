@@ -594,11 +594,19 @@ object BookPrep {
         return try {
             val o = JSONObject(json.readText())
             if (!fits(o, fps, now) || o.getInt("phrases") != phrases) return null
+            open(dir, o)
+        } catch (e: Exception) { Log.w(TAG, "index: ${e.message}"); null }
+    }
+
+    /** The chapter an index [o] in [dir] describes; null — its audio is not there whole. [anyFile]: read from end to end only. */
+    private fun open(dir: File, o: JSONObject, anyFile: Boolean = false): Index? {
+        return try {
+            val phrases = o.getInt("phrases")
             val audio = File(dir, o.getString("file"))
             if (!audio.isFile) return null
             // 2.12: Opus in WebM (2.08–2.11) seeks badly on some phones (silence): read live; the server's
             // Opus now comes in MP4, which seeks as AAC does
-            if (audio.extension == "webm") return null
+            if (audio.extension == "webm" && !anyFile) return null
             val st = o.getJSONArray("starts")
             val starts = LongArray(st.length()) { st.getLong(it) }
             val sb = o.getJSONArray("subs")
@@ -608,6 +616,41 @@ object BookPrep {
             }
             if (starts.size != phrases + 1) null else Index(audio, o.getInt("rate"), starts, subs)
         } catch (e: Exception) { Log.w(TAG, "index: ${e.message}"); null }
+    }
+
+    /** The chapters of a book that have their audio on the phone ([chapters]: null — has none); [otherVoice]: not in today's voice. */
+    class Ready(val chapters: List<Index?>, val otherVoice: Boolean) {
+        val count get() = chapters.count { it != null }
+        val seconds get() = chapters.sumOf { x -> if (x == null) 0.0 else x.starts.last().toDouble() / x.pcmRate }
+    }
+
+    /**
+     * 3.28: the audio there is of the chapters [raws] (their texts as the book gives them), all in one voice: the one that
+     * has the most of them, today's if it has as many. Settings changed since (pauses, the dictionary…) do not matter:
+     * the book is saved as it was made, nothing is voiced again.
+     */
+    fun ready(context: Context, bookPath: String, raws: List<String>, voicePath: String): Ready {
+        val dir = bookDir(context, bookPath)
+        // chapter → voice → its index (a chapter's notes read aloud: «n» before the voice's tag, the same voice)
+        val files = HashMap<String, HashMap<String, File>>()
+        dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }?.sortedBy { it.name }?.forEach { f ->
+            val parts = f.name.split('.')
+            val tag = if (parts.size >= 3) parts[1]
+                else try { voiceTag(JSONObject(f.readText()).optJSONObject("settings")) } catch (e: Exception) { return@forEach }
+            val of = files.getOrPut(parts[0]) { HashMap() }
+            val voice = tag.removePrefix("n")
+            // (one from before 2.16 only if there is no newer one)
+            if (parts.size >= 3 || voice !in of) of[voice] = f
+        }
+        val keys = raws.map { raw -> raw.trim().let { t -> textKey(if (t.endsWith(" .")) t else "$t .") } }
+        val today = voiceTag(settings(context, voicePath))
+        fun of(voice: String) = keys.map { k ->
+            files[k]?.get(voice)?.let { f -> try { open(dir, JSONObject(f.readText()), anyFile = true) } catch (e: Exception) { null } }
+        }
+        val voices = keys.flatMap { files[it]?.keys.orEmpty() }.toSet()
+        val best = voices.map { v -> v to of(v) }
+            .maxWithOrNull(compareBy({ (_, l) -> l.count { it != null } }, { (v, _) -> if (v == today) 1 else 0 }))
+        return if (best == null) Ready(keys.map { null }, false) else Ready(best.second, best.first != today)
     }
 
     /** Writes the index of a chapter just made into [audio]. */
