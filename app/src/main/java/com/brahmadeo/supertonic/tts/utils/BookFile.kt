@@ -112,8 +112,10 @@ object BookFile {
             var samples = 0L
             val marks = ArrayList<M4bChapters.Chapter>()
             var whole = false
+            // where the time goes (for the log): reading, pace, colour, writing
+            val clock = LongArray(4)
             try {
-                fun put(pcm: ByteArray) { writer.write(pcm); samples += pcm.size / 2 }
+                fun put(pcm: ByteArray) { clock[3] += nanos { writer.write(pcm) }; samples += pcm.size / 2 }
                 val total = plan.ready.seconds
                 var before = 0.0
                 for ((n, k) in list.withIndex()) {
@@ -125,20 +127,29 @@ object BookFile {
                     try {
                         for (i in 0 until phrases) {
                             if (!go()) return null
-                            var pcm = phrase(reader, index, i)
+                            var pcm: ByteArray? = null
+                            clock[0] += nanos { pcm = phrase(reader, index, i) }
                             if (pcm == null) {
                                 // once more from a file opened anew: a busy phone may have given up too soon
                                 reader.close()
                                 reader = BookPrep.Reader(index)
                                 pcm = phrase(reader, index, i) ?: throw Trouble(c.getString(R.string.book_file_bad_chapter, titleOf(c, plan, k)))
                             }
-                            if (to != null) pcm = to.push(pcm, end = i == phrases - 1)
-                            if (pcm.isNotEmpty() && kotlin.math.abs(plan.speed - 1f) >= 0.01f) pcm = SupertonicTTS.stretch(pcm, plan.speed)
-                            if (pcm.isNotEmpty()) put(color?.process(pcm) ?: pcm)
+                            var out: ByteArray = pcm!!
+                            clock[1] += nanos {
+                                if (to != null) out = to.push(out, end = i == phrases - 1)
+                                if (out.isNotEmpty() && kotlin.math.abs(plan.speed - 1f) >= 0.01f) out = SupertonicTTS.stretch(out, plan.speed)
+                            }
+                            if (out.isNotEmpty()) {
+                                clock[2] += nanos { color?.let { out = it.process(out) } }
+                                put(out)
+                            }
                             if (i % 20 == 0) progress(n + 1, list.size,
                                 ((before + index.starts[i].toDouble() / index.pcmRate) / total.coerceAtLeast(1.0)).toFloat())
                         }
                     } finally { reader.close() }
+                    Log.i(TAG, "chapter ${n + 1}: ${samples / rate} s of sound; reading ${clock[0] / 1_000_000} ms, " +
+                        "pace ${clock[1] / 1_000_000}, colour ${clock[2] / 1_000_000}, writing ${clock[3] / 1_000_000}")
                     before += index.starts.last().toDouble() / index.pcmRate
                     put(ByteArray(rate * GAP_MS / 1000 * 2))
                 }
@@ -161,6 +172,8 @@ object BookFile {
             made.delete()
         }
     }
+
+    private inline fun nanos(what: () -> Unit): Long { val t = System.nanoTime(); what(); return System.nanoTime() - t }
 
     /** Phrase [i] whole, or null (the end of the file cut short, the phone too busy). */
     private fun phrase(r: BookPrep.Reader, index: BookPrep.Index, i: Int): ByteArray? {

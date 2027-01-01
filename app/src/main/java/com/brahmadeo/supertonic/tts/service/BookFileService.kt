@@ -60,7 +60,7 @@ class BookFileService : Service() {
             var shownAt = 0L
             val where = runBlocking {
                 BookFile.make(applicationContext, book, { go.get() }) { n, of, share ->
-                    val line = getString(R.string.book_file_progress, n, of)
+                    val line = getString(R.string.book_file_progress, n, of, (share * 100).toInt().coerceIn(0, 100))
                     BookFile.now.value = line
                     val t = System.currentTimeMillis()
                     if (t - shownAt > 1500) { shownAt = t; notify(line, (share * 100).toInt()) }

@@ -932,7 +932,7 @@
     <string name="book_file_where">Папка: %1$s</string>
     <string name="book_file_save">Сохранить</string>
     <string name="book_file_channel">Аудиокнига одним файлом</string>
-    <string name="book_file_progress">Собираю M4B: глава %1$d из %2$d</string>
+    <string name="book_file_progress">Собираю M4B: глава %1$d из %2$d, %3$d %%</string>
     <string name="book_file_stop">Остановить</string>
     <string name="book_file_busy">Сейчас сохраняется другая книга. Дождитесь её окончания.</string>
     <string name="book_file_nothing">Готовой озвучки этой книги на телефоне нет. Сначала озвучьте её заранее.</string>
