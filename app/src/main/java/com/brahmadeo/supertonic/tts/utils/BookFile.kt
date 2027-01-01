@@ -108,7 +108,8 @@ object BookFile {
 
     /** [today]: only what is in the voice the book is read in now (else the voice that has the most chapters). */
     suspend fun plan(c: Context, book: String, today: Boolean = false): Plan {
-        val chapters = BookSession.chaptersWithTitles(c, book)
+        // (one of signs alone, «* * *», has nothing to voice)
+        val chapters = BookSession.chaptersWithTitles(c, book).filter { ch -> ch.text.any { it.isLetterOrDigit() } }
         val raws = chapters.map { it.text }
         val voice = BookPrep.voicePathFor(c, book)
         val mine = BookPrep.ready(c, book, raws, voice, onlyToday = true)
@@ -184,6 +185,8 @@ object BookFile {
             val t0 = System.currentTimeMillis()
             var shownAt = 0L
             val plan = plan(c, book, today)
+            // (the voice changed or a chapter deleted a moment ago: a part of the book does not take the whole one's place)
+            if (today && plan.missing > 0) throw Trouble(c.getString(R.string.book_file_some_left, plan.ready.count, plan.chapters.size))
             val where = make(c, book, plan, BookInfo.load(c, book), { go.get() && active() }) { n, of, share ->
                 val percent = (share * 100).toInt().coerceIn(0, 100)
                 val line = c.getString(R.string.book_file_progress, n, of, percent)

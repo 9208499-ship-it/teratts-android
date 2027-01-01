@@ -455,6 +455,14 @@ object BookPrep {
      */
     private val KEEPS_MADE = setOf("словарь", "свой словарь", "слитное чтение")
 
+    /** 3.30: who reads whom: chapters that differ in it are not put into one file by «Озвучить и сохранить». */
+    private val WHO = setOf("голоса персонажей", "мужской голос", "женский голос", "голос рассказчика", "голос прочих", "число главных персонажей",
+        "голос главного героя", "голос главной героини", "повествование от первого лица", "только два голоса")
+    internal fun sameVoices(was: Map<String, String>, now: Map<String, String>): Boolean {
+        if (was["роли"] != now["роли"]) return false
+        return now["роли"] != "true" || WHO.all { was[it] == now[it] }
+    }
+
     /** A chapter's index [o] fits today's settings [now] (dictionary changes aside). */
     private fun fits(o: JSONObject, fps: Set<String>, now: List<Pair<String, String>>): Boolean {
         if (now.none { it.first == "сноски" } && o.optString("fp") in fps) return true
@@ -627,7 +635,7 @@ object BookPrep {
     /**
      * 3.28: the audio there is of the chapters [raws] (their texts as the book gives them), all in one voice: the one that
      * has the most of them, today's if it has as many. Settings changed since (pauses, the dictionary…) do not matter:
-     * the book is saved as it was made, nothing is voiced again. [onlyToday]: what there is in today's voice, no other.
+     * the book is saved as it was made, nothing is voiced again. [onlyToday]: what there is in today's voices, no other.
      */
     fun ready(context: Context, bookPath: String, raws: List<String>, voicePath: String, onlyToday: Boolean = false): Ready {
         val dir = bookDir(context, bookPath)
@@ -643,9 +651,15 @@ object BookPrep {
             if (parts.size >= 3 || voice !in of) of[voice] = f
         }
         val keys = raws.map { raw -> raw.trim().let { t -> textKey(if (t.endsWith(" .")) t else "$t .") } }
-        val today = voiceTag(settings(context, voicePath))
+        val nowSet = settings(context, voicePath)
+        val today = voiceTag(nowSet)
         fun of(voice: String) = keys.map { k ->
-            files[k]?.get(voice)?.let { f -> try { open(dir, JSONObject(f.readText()), anyFile = true) } catch (e: Exception) { null } }
+            files[k]?.get(voice)?.let { f -> try {
+                val o = JSONObject(f.readText())
+                val was = if (onlyToday) o.optJSONObject("settings") else null
+                if (was != null && !sameVoices(was.keys().asSequence().associateWith { was.optString(it) }, nowSet.toMap())) null
+                else open(dir, o, anyFile = true)
+            } catch (e: Exception) { null } }
         }
         if (onlyToday) return Ready(of(today), false)
         val voices = keys.flatMap { files[it]?.keys.orEmpty() }.toSet()
