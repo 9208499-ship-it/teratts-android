@@ -863,6 +863,7 @@ class PlaybackActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         watch?.cancel(); watch = null
+        PlayerWidget.refresh(this)     // (another book or chapter may have been opened)
     }
 
     /** The service moved on (the next chapter) while this screen did not hear of it: the screen follows. */

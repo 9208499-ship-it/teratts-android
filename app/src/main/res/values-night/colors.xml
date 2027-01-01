@@ -43,4 +43,10 @@
     <color name="text_primary">@color/md_theme_dark_onBackground</color>
     <color name="text_secondary">@color/md_theme_dark_onSurfaceVariant</color>
     <color name="accent_gold">@color/md_theme_dark_primary</color>
+    <color name="widget_back">#26211B</color>
+    <color name="widget_text">#EBE1D9</color>
+    <color name="widget_text_second">#CEC5B4</color>
+    <color name="widget_main">#F6BE48</color>
+    <color name="widget_on_main">#412D00</color>
+    <color name="widget_touched">#33F6BE48</color>
 </resources>

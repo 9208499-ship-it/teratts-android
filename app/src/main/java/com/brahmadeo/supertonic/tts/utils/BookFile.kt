@@ -62,7 +62,9 @@ object BookFile {
         val bytes get() = bytesOf(ready.seconds)
         private fun bytesOf(sec: Double) = (sec / speed * (BIT_RATE / 8) * 1.03).toLong()
         /** The [n] longest chapters as AAC: what lies ready beside the book while it is put together. */
-        fun longest(n: Int) = bytesOf(ready.chapters.filterNotNull().map { it.starts.last().toDouble() / it.pcmRate }.sortedDescending().take(n).sum())
+        fun longest(n: Int) = bytesOf(ready.chapters.filterNotNull()
+            // (the phone's own chapters at the pace 1 are copied from where they lie)
+            .filter { kotlin.math.abs(speed - 1f) >= 0.01f || it.file.extension != "m4a" }.map { it.starts.last().toDouble() / it.pcmRate }.sortedDescending().take(n).sum())
         // the chapters' files as they are now: one voiced anew meanwhile is not mixed with what is known of the old one
         private val stamps = ready.chapters.map { x -> x?.file?.let { it.length() to it.lastModified() } }
         fun same(k: Int) = ready.chapters[k]?.file?.let { it.length() to it.lastModified() } == stamps[k]

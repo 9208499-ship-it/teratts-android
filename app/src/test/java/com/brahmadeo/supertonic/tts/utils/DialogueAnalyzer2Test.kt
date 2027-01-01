@@ -169,7 +169,7 @@ class DialogueAnalyzer2Test {
     }
 
     @Test fun aStoryWithAQuoteStaysTheSpeakers() {
-        for (w in listOf("подумала я", "подумала про себя", "подумала про себя с тревогой", "невольно подумала")) {
+        for (w in listOf("подумала я", "подумала про себя", "подумала про себя с тревогой", "невольно подумала", "подумалось мне")) {
             val t = "– Иду я вчера домой, – сказала Полина. – Темно. «Всё, – $w. – Конец». И тут я услышала шаги."
             assertEquals(Role.FEMALE, roleAt(t, "Темно"))
             assertEquals(Role.FEMALE, roleAt(t, "И тут"))

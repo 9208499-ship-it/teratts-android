@@ -251,6 +251,13 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 22 /* USB headset */, 23 /* hearing aid */, 26)
         /** Say a phrase in a voice (the Characters window): extras "text", "voice" (style path), "speed". */
         const val ACTION_PREVIEW = "PREVIEW_VOICE"
+        // 3.30: the home screen widget's buttons
+        const val WIDGET_BACK = "WIDGET_BACK"
+        const val WIDGET_PLAY = "WIDGET_PLAY"
+        const val WIDGET_ON = "WIDGET_ON"
+        private const val WIDGET_STEP = 60
+        /** Is a book being read aloud now (for the widget)? */
+        fun reading(): Boolean = self?.get()?.let { it.isPlaying || it.starting } == true
         /** Going back this much when reading is resumed later (a minute, as audiobook players do). */
         const val RESUME_REWIND_SECONDS = 60f
 
@@ -519,6 +526,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             skipPhrase(1)
         } else if (intent?.action == "TERA_PREV") {
             skipPhrase(-1)
+        } else if (intent?.action == WIDGET_PLAY || intent?.action == WIDGET_BACK || intent?.action == WIDGET_ON) {
+            fromWidget(intent.action!!)
         } else if (intent?.action == "TERA_SLEEP15") {
             com.brahmadeo.supertonic.tts.utils.SleepTimer.extend(this, 15)
             try { updateNotification(getString(if (isPlaying) R.string.notif_playing else R.string.notif_paused)) } catch (_: Exception) { }
@@ -800,14 +809,55 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     /** Play from the lock screen / notification: continue a paused reading, or start the last one again. */
     fun playOrResume() {
         if (isSynthesizing) { play(); return }
-        val a = lastPlay ?: run {
-            val p = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-            val t = p.getString("last_text", "") ?: ""
-            if (t.isEmpty()) return
-            PlayArgs(t, p.getString("last_lang", "ru") ?: "ru", p.getString("last_voice_path", "") ?: "", p.getInt("last_steps", 5))
-        }
+        val a = lastPlay ?: storedPlay() ?: return
         synthesizeAndPlay(a.text, a.lang, a.style, liveSpeed, a.steps,
             if (lastPlay != null && currentSentenceIndex >= 0) currentSentenceIndex else RESUME_INDEX)
+    }
+
+    /** What was read last, when this service has read nothing yet (the app was closed); its pace too (it was 1× till 3.30). */
+    private fun storedPlay(): PlayArgs? {
+        val p = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
+        val t = p.getString("last_text", "") ?: ""
+        if (t.isEmpty()) return null
+        liveSpeed = p.getFloat("last_speed", 1f).coerceIn(0.5f, 2.5f)
+        return PlayArgs(t, p.getString("last_lang", "ru") ?: "ru", p.getString("last_voice_path", "") ?: "", p.getInt("last_steps", 5))
+    }
+
+    // ---- 3.30: the home screen widget ----
+    private var widgetSteps = 0
+    private var widgetJob: Job? = null
+
+    /** A button of the widget. It starts this service as a foreground one: the card is shown at once, whatever follows. */
+    private fun fromWidget(action: String) {
+        val busy = isServiceActive() || starting || cardKept || preparing || com.brahmadeo.supertonic.tts.utils.ExportJob.runningHere
+        if (!busy && nowBook.isEmpty()) storedPlay()?.let { nowBook = bookTitleFor(it.text) }
+        try { startForegroundService(getString(if (isPlaying) R.string.notif_playing else R.string.notif_synthesizing), true) }
+        catch (e: Exception) { Log.w(TAG, "widget: ${e.message}") }
+        if (action == WIDGET_PLAY) {
+            widgetSteps = 0; widgetJob?.cancel()
+            if (isPlaying || starting) pause() else playOrResume()
+            leaveIfIdle()
+            return
+        }
+        // taps one after another are one step: two taps — two minutes
+        widgetSteps += if (action == WIDGET_ON) 1 else -1
+        widgetJob?.cancel()
+        widgetJob = serviceScope.launch {
+            delay(450)
+            // (a reading just begun does not know its place yet)
+            var n = 0
+            while (starting && n++ < 100) delay(100)
+            val steps = widgetSteps
+            widgetSteps = 0
+            if (steps != 0) skipTime(if (steps > 0) 1 else -1, WIDGET_STEP * kotlin.math.abs(steps))
+            leaveIfIdle()
+        }
+    }
+
+    /** Nothing is read after a button of the widget (no book yet): the card does not stay. */
+    private fun leaveIfIdle() {
+        if (isServiceActive() || starting || cardKept || preparing || com.brahmadeo.supertonic.tts.utils.ExportJob.runningHere) return
+        stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     /** A phrase back / forward from the notification or the lock screen. */
@@ -825,11 +875,13 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     }
 
     /** 2.09: [d] steps of the chosen time (SkipStep); on past the chapter's end — the next chapter of the book. */
-    fun skipTime(d: Int) {
-        val a = lastPlay ?: return
+    fun skipTime(d: Int, step: Int? = null) {
+        // (3.30: nothing read by this service yet — from the place where the last book was left)
+        val cold = lastPlay == null
+        val a = lastPlay ?: storedPlay() ?: return
         val sentences = BookSpeech.split(this@PlaybackService, textNormalizer, a.text, autoDetectRussian(a.text, a.lang))
         val ss = com.brahmadeo.supertonic.tts.utils.SkipStep
-        val seconds = ss.seconds(this)
+        val seconds = step ?: ss.seconds(this)
         val recorded = preparedPlayback?.takeIf { it.generation == playGen.get() }
         val target = recorded?.let {
             val head = try { playbackHead() } catch (_: Exception) { return@let null }
@@ -840,7 +892,8 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             synthesizeAndPlay(a.text, a.lang, a.style, liveSpeed, a.steps, phrase, target)
             return
         }
-        val to = if (target == null) ss.byTime(sentences, currentSentenceIndex.coerceAtLeast(0), d, seconds, liveSpeed) else null
+        val to = if (target == null) ss.byTime(sentences,
+            if (cold) resumeIndex(this, a.text, sentences, liveSpeed) ?: 0 else currentSentenceIndex.coerceAtLeast(0), d, seconds, liveSpeed) else null
         when {
             to != null -> synthesizeAndPlay(a.text, a.lang, a.style, liveSpeed, a.steps, to)
             // (the chapter goes on until the next one is opened: starting it stops this one)
@@ -3967,6 +4020,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             .build()
         sessionState = state
         mediaSession.setPlaybackState(playbackState)
+        com.brahmadeo.supertonic.tts.PlayerWidget.refresh(this)
     }
 
     private fun startForegroundService(status: String, showControls: Boolean) {
@@ -4110,6 +4164,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
     override fun onDestroy() {
         super.onDestroy()
         if (self?.get() === this) self = null
+        com.brahmadeo.supertonic.tts.PlayerWidget.refresh(this)
         try { unregisterReceiver(noisyReceiver) } catch (_: Exception) { }
         try { audioManager.unregisterAudioDeviceCallback(headphonesWatch) } catch (_: Exception) { }
         musicHandler.removeCallbacks(musicFollower)

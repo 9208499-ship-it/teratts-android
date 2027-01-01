@@ -2251,7 +2251,7 @@ object DialogueAnalyzer2 {
         return ws.withIndex().any { (i, x) ->
             val l = x.lowercase()
             l !in prepositions && ws.getOrNull(i - 1)?.lowercase() !in prepositions && !THOUGHT_VERB.containsMatchIn(l) &&
-                l !in setOf("и", "тут", "тогда", "вдруг", "сразу", "ещё", "еще", "уже", "потом", "опять", "снова", "себе", "сама", "сам") &&
+                l !in setOf("и", "тут", "тогда", "вдруг", "сразу", "ещё", "еще", "уже", "потом", "опять", "снова", "себе", "сама", "сам", "мне", "меня") &&
                 (x.first().isUpperCase() || !l.endsWith("о"))
         }
     }

@@ -944,4 +944,17 @@
     <string name="book_file_not_put">Аудиокнига не сохранена: не удалось записать файл в папку %1$s.</string>
     <string name="book_file_refused">Аудиокнига не сохранена: телефон сейчас не разрешает долгую работу в фоне. Попробуйте позже.</string>
     <string name="book_file_changed">Аудиокнига не сохранена: глава «%1$s» в это время озвучивалась заново. Дождитесь конца озвучки и повторите.</string>
+    <string name="widget_name">TeraTTS: слушать книгу</string>
+    <string name="widget_description">Слушать книгу, пауза, минута назад и вперёд, не открывая программу</string>
+    <string name="widget_nothing">Откройте книгу в программе</string>
+    <string name="widget_play">Слушать</string>
+    <string name="widget_pause">Пауза</string>
+    <string name="widget_back">Минута назад</string>
+    <string name="widget_on">Минута вперёд</string>
+    <string name="widget_back_short">− 1 мин</string>
+    <string name="widget_on_short">+ 1 мин</string>
+    <string name="widget_row_desc">Обложка книги и кнопки: минута назад, слушать или пауза, минута вперёд. Программу открывать не нужно.</string>
+    <string name="widget_row_title">Виджет на рабочий стол</string>
+    <string name="widget_add">Добавить на рабочий стол</string>
+    <string name="widget_by_hand">Телефон не даёт добавить виджет отсюда. Удерживайте палец на пустом месте рабочего стола → «Виджеты» → TeraTTS.</string>
 </resources>

@@ -944,4 +944,17 @@
     <string name="book_file_not_put">The audiobook was not saved: the file could not be written into the folder %1$s.</string>
     <string name="book_file_refused">The audiobook was not saved: the phone does not allow long work in the background now. Try later.</string>
     <string name="book_file_changed">The audiobook was not saved: chapter “%1$s” was being voiced anew meanwhile. Wait until it is done and try again.</string>
+    <string name="widget_name">TeraTTS: listen to the book</string>
+    <string name="widget_description">Listen, pause, a minute back or forward without opening the app</string>
+    <string name="widget_nothing">Open a book in the app</string>
+    <string name="widget_play">Listen</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_back">A minute back</string>
+    <string name="widget_on">A minute forward</string>
+    <string name="widget_back_short">− 1 min</string>
+    <string name="widget_on_short">+ 1 min</string>
+    <string name="widget_row_desc">The book cover and buttons: a minute back, listen or pause, a minute forward. No need to open the app.</string>
+    <string name="widget_row_title">Home screen widget</string>
+    <string name="widget_add">Add to the home screen</string>
+    <string name="widget_by_hand">The phone does not let it be added from here. Hold a finger on an empty place of the home screen → Widgets → TeraTTS.</string>
 </resources>

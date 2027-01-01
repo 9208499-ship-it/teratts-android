@@ -74,4 +74,10 @@
     <color name="text_primary">@color/md_theme_light_onBackground</color>
     <color name="text_secondary">@color/md_theme_light_onSurfaceVariant</color>
     <color name="accent_gold">@color/md_theme_light_primary</color>
+    <color name="widget_back">#FFF8EE</color>
+    <color name="widget_text">#1F1B16</color>
+    <color name="widget_text_second">#5C5546</color>
+    <color name="widget_main">#7A5900</color>
+    <color name="widget_on_main">#FFFFFF</color>
+    <color name="widget_touched">#337A5900</color>
 </resources>

@@ -249,7 +249,7 @@ fun LexiconScreen(
           }
           "roles" -> { item { RolesSection() } }
           "prep" -> { item { PrepSection() }; item { AudioFolderRow() } }
-          "look" -> { item { AppLanguageRow() }; item { AppThemeSection() } }
+          "look" -> { item { AppLanguageRow() }; item { AppThemeSection() }; item { WidgetRow() } }
           "perf" -> {
             item { LibraryFirstRow() }
             item { KeepReadyRow() }
@@ -2484,6 +2484,21 @@ private fun AppThemeSection() {
             for ((v, label) in listOf(t.MODE_SYSTEM to AppR.string.theme_mode_system, t.MODE_DARK to AppR.string.theme_mode_dark, t.MODE_LIGHT to AppR.string.theme_mode_light))
                 FilterChip(selected = t.mode.value == v, onClick = { t.setMode(context, v) }, label = { Text(stringResource(label)) })
         }
+    }
+}
+
+/** 3.30: the widget put on the home screen from here. */
+@Composable
+private fun WidgetRow() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(stringResource(AppR.string.widget_row_title), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(AppR.string.widget_row_desc), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = {
+            if (!com.brahmadeo.supertonic.tts.PlayerWidget.pin(context))
+                android.widget.Toast.makeText(context, AppR.string.widget_by_hand, android.widget.Toast.LENGTH_LONG).show()
+        }) { Text(stringResource(AppR.string.widget_add)) }
     }
 }
 
