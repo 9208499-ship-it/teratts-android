@@ -57,7 +57,8 @@ object BookFile {
     }
 
     /** What there is to save: the book's chapters, their audio, the pace they will be saved at. */
-    class Plan(val chapters: List<BookSession.TitledChapter>, val ready: BookPrep.Ready, val speed: Float) {
+    class Plan(val chapters: List<BookSession.TitledChapter>, val ready: BookPrep.Ready, val speed: Float,
+               /** Chapters with no audio in the voice the book is read in now. */ val missing: Int) {
         val seconds get() = ready.seconds / speed
         val bytes get() = bytesOf(ready.seconds)
         private fun bytesOf(sec: Double) = (sec / speed * (BIT_RATE / 8) * 1.03).toLong()
@@ -105,23 +106,119 @@ object BookFile {
         return n
     }
 
-    suspend fun plan(c: Context, book: String): Plan {
+    /** [today]: only what is in the voice the book is read in now (else the voice that has the most chapters). */
+    suspend fun plan(c: Context, book: String, today: Boolean = false): Plan {
         val chapters = BookSession.chaptersWithTitles(c, book)
-        val ready = BookPrep.ready(c, book, chapters.map { it.text }, BookPrep.voicePathFor(c, book))
+        val raws = chapters.map { it.text }
+        val voice = BookPrep.voicePathFor(c, book)
+        val mine = BookPrep.ready(c, book, raws, voice, onlyToday = true)
+        val ready = if (today) mine else BookPrep.ready(c, book, raws, voice)
         val speed = BookVoice.get(c, File(book).name)?.speed
             ?: c.getSharedPreferences("SupertonicPrefs", Context.MODE_PRIVATE).getFloat("last_speed", 1f)
-        return Plan(chapters, ready, speed.coerceIn(0.5f, 2.5f))
+        return Plan(chapters, ready, speed.coerceIn(0.5f, 2.5f), chapters.size - mine.count)
     }
 
     /** Where the file goes, to show. */
     fun where(c: Context) = AudioFolder.label(c) ?: "Music/Supertonic Audio"
 
-    fun start(c: Context, book: String) {
-        if (nowBook.value != null) return
+    /** Not stopped by the user: the saving going on now looks at it. */
+    private val go = AtomicBoolean(true)
+
+    // ---- 3.30: books to be voiced first and saved when all their chapters are there ----
+    private const val WAIT = "wait"
+    /** Changed with the list below: the library looks at it again. */
+    val waitTick = androidx.compose.runtime.mutableIntStateOf(0)
+    /** book → how many times its voicing has ended with chapters missing. */
+    private fun waiting(c: Context) = try { org.json.JSONObject(prefs(c).getString(WAIT, "{}") ?: "{}") } catch (e: Exception) { org.json.JSONObject() }
+    fun waits(c: Context, book: String) = waiting(c).has(book)
+    @Synchronized private fun setWaiting(c: Context, book: String, tries: Int?) {
+        val o = waiting(c)
+        if (tries == null) o.remove(book) else o.put(book, tries)
+        prefs(c).edit().putString(WAIT, o.toString()).commit()
+        waitTick.intValue++
+    }
+    /** To be saved when voiced; the voicing itself is begun by the caller. */
+    fun await(c: Context, book: String) { setResult(c, book, null, keep = false); setWaiting(c, book, 0) }
+    /** Not to be saved after all ([book]: null — none of them). */
+    fun forget(c: Context, book: String? = null) =
+        (if (book != null) listOf(book) else waiting(c).keys().asSequence().toList()).forEach { if (waits(c, it)) setWaiting(c, it, null) }
+
+    /**
+     * The voicing of [book] has ended: waited for, it is saved here, in the service that voiced it (that one is in the
+     * foreground already; another could not be started from the background). [active]: that service's work is not cut
+     * short. True: chapters are still missing (the voicing was begun before the whole book was asked for) — once more.
+     */
+    suspend fun saveVoiced(c: Context, book: String, active: () -> Boolean, show: (String, Int) -> Unit): Boolean {
+        if (!waits(c, book)) return false
+        val p = plan(c, book, today = true)
+        if (p.missing > 0 || p.chapters.isEmpty()) {
+            if (waiting(c).optInt(book) == 0) { setWaiting(c, book, 1); return true }
+            notVoiced(c, book, c.getString(R.string.book_file_some_left, p.ready.count, p.chapters.size))
+            return false
+        }
+        while (nowBook.value != null) { if (!active() || !waits(c, book)) return false; kotlinx.coroutines.delay(1000) }
+        if (!active() || !waits(c, book)) return false
+        begin(c, book)
+        val (text, failed) = work(c, book, today = true, active, show)
+        // (cut short by the reading or by the system: stays waited for, and is saved when the voicing is looked at again)
+        if (active() || text != null) setWaiting(c, book, null)
+        done(c, book, text, failed)
+        return false
+    }
+
+    /** The voicing failed: the book is not waited for any more, and the library says why. */
+    fun notVoiced(c: Context, book: String, why: String) {
+        if (!waits(c, book)) return
+        setWaiting(c, book, null)
+        setResult(c, book, why, keep = true)
+        ExportJob.notifyText(c, why)
+    }
+
+    /** The saving itself, in the caller's thread: what to say of it (null — stopped), and whether it failed. */
+    suspend fun work(c: Context, book: String, today: Boolean, active: () -> Boolean, show: (String, Int) -> Unit): Pair<String?, Boolean> {
+        val lock = (c.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "TeraTTS:bookfile").apply { setReferenceCounted(false) }
+        var failed = false
+        val text: String? = try {
+            lock.acquire(6 * 60 * 60_000L)
+            val t0 = System.currentTimeMillis()
+            var shownAt = 0L
+            val plan = plan(c, book, today)
+            val where = make(c, book, plan, BookInfo.load(c, book), { go.get() && active() }) { n, of, share ->
+                val percent = (share * 100).toInt().coerceIn(0, 100)
+                val line = c.getString(R.string.book_file_progress, n, of, percent)
+                now.value = line
+                val t = System.currentTimeMillis()
+                if (t - shownAt > 1500) { shownAt = t; show(line, percent) }
+            }
+            if (where != null) {
+                Log.i(TAG, "saved: $where, ${(System.currentTimeMillis() - t0) / 1000} s")
+                ExportJob.notifyDone(c, where)
+                c.getString(R.string.export_job_done, where)
+            } else null
+        } catch (e: kotlinx.coroutines.CancellationException) { null
+        } catch (e: Trouble) { failed = true; e.message
+        } catch (e: Throwable) {
+            Log.e(TAG, "failed", e)
+            failed = true; c.getString(R.string.book_file_failed, e.message ?: e.javaClass.simpleName)
+        } finally {
+            try { if (lock.isHeld) lock.release() } catch (_: Exception) { }
+        }
+        if (failed) text?.let { ExportJob.notifyText(c, it) }
+        return text to failed
+    }
+
+    private fun begin(c: Context, book: String) {
+        go.set(true)
         nowBook.value = book
         now.value = c.getString(R.string.prep_starting)
         // (stays so if the app is killed midway)
         setResult(c, book, c.getString(R.string.book_file_cut), keep = true)
+    }
+
+    fun start(c: Context, book: String) {
+        if (nowBook.value != null) return
+        begin(c, book)
         try {
             androidx.core.content.ContextCompat.startForegroundService(c,
                 Intent(c, BookFileService::class.java).putExtra("book", book))
@@ -143,10 +240,7 @@ object BookFile {
         }
     }
 
-    fun stop(c: Context) {
-        try { c.startService(Intent(c, BookFileService::class.java).setAction(BookFileService.ACTION_STOP)) }
-        catch (e: Exception) { Log.w(TAG, "stop: ${e.message}") }
-    }
+    fun stop() = go.set(false)
 
     /** The end of it: [text] — what to say of it (null — stopped by the user). */
     fun done(c: Context, book: String, text: String?, failed: Boolean) {

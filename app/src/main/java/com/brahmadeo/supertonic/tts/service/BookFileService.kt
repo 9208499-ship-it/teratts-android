@@ -8,13 +8,11 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.brahmadeo.supertonic.tts.R
 import com.brahmadeo.supertonic.tts.utils.BookFile
-import com.brahmadeo.supertonic.tts.utils.ExportJob
 import com.brahmadeo.supertonic.tts.utils.SilentKeepAlive
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
@@ -28,14 +26,14 @@ class BookFileService : Service() {
         private const val TAG = "TeraBookFile"
     }
 
-    private val go = AtomicBoolean(true)
+    private val alive = AtomicBoolean(true)
     @Volatile private var worker: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            go.set(false)
+            BookFile.stop()
             if (worker == null) stopSelf()
             return START_NOT_STICKY
         }
@@ -52,47 +50,22 @@ class BookFileService : Service() {
         }
         if (book == null) { if (worker == null) end(); return START_NOT_STICKY }
         if (worker != null) return START_NOT_STICKY
-        go.set(true)
+        alive.set(true)
         worker = Thread { work(book) }.apply { name = "TeraBookFile"; start() }
         return START_NOT_STICKY
     }
 
     private fun work(book: String) {
-        val lock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TeraTTS:bookfile")
-        var text: String? = null
-        var failed = false
+        var end: Pair<String?, Boolean> = null to false
         SilentKeepAlive.start()
         try {
-            lock.acquire(6 * 60 * 60_000L)
-            val t0 = System.currentTimeMillis()
-            var shownAt = 0L
-            val (plan, info) = runBlocking {
-                BookFile.plan(applicationContext, book) to com.brahmadeo.supertonic.tts.utils.BookInfo.load(applicationContext, book)
-            }
-            val where = BookFile.make(applicationContext, book, plan, info, { go.get() }) { n, of, share ->
-                val line = getString(R.string.book_file_progress, n, of, (share * 100).toInt().coerceIn(0, 100))
-                BookFile.now.value = line
-                val t = System.currentTimeMillis()
-                if (t - shownAt > 1500) { shownAt = t; notify(line, (share * 100).toInt()) }
-            }
-            if (where != null) {
-                text = getString(R.string.export_job_done, where)
-                Log.i(TAG, "saved: $where, ${(System.currentTimeMillis() - t0) / 1000} s")
-                ExportJob.notifyDone(this, where)
-            }
-        } catch (e: BookFile.Trouble) {
-            failed = true; text = e.message
-        } catch (e: Throwable) {
-            Log.e(TAG, "failed", e)
-            failed = true; text = getString(R.string.book_file_failed, e.message ?: e.javaClass.simpleName)
+            end = runBlocking { BookFile.work(applicationContext, book, today = false, active = { alive.get() }) { line, percent -> notify(line, percent) } }
         } finally {
             SilentKeepAlive.stop()
-            try { if (lock.isHeld) lock.release() } catch (_: Exception) { }
-            if (failed) text?.let { ExportJob.notifyText(this, it) }
             // (on the main thread, in one go: another book's start comes after this stop, never under it)
             android.os.Handler(mainLooper).post {
                 worker = null
-                BookFile.done(applicationContext, book, text, failed)
+                BookFile.done(applicationContext, book, end.first, end.second)
                 end()
             }
         }
@@ -104,9 +77,9 @@ class BookFileService : Service() {
     }
 
     /** Android 15+: the time the system allows such work (6 hours a day) is over. */
-    override fun onTimeout(startId: Int, fgsType: Int) { go.set(false); end() }
+    override fun onTimeout(startId: Int, fgsType: Int) { alive.set(false); end() }
 
-    override fun onDestroy() { go.set(false); super.onDestroy() }
+    override fun onDestroy() { alive.set(false); super.onDestroy() }
 
     private fun build(text: String, percent: Int): android.app.Notification {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

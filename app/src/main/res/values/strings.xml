@@ -957,4 +957,12 @@
     <string name="widget_row_title">Home screen widget</string>
     <string name="widget_add">Add to the home screen</string>
     <string name="widget_by_hand">The phone does not let it be added from here. Hold a finger on an empty place of the home screen → Widgets → TeraTTS.</string>
+    <string name="book_file_voice_save">Make audio and save</string>
+    <string name="book_file_none_yet">This book has no audio yet. All chapters will be voiced first, then the file is made by itself.</string>
+    <string name="book_file_rest_first">Chapters with audio: %1$d of %2$d. The rest will be voiced first, then the file is made by itself. Ready chapters are not voiced again.</string>
+    <string name="book_file_only_ready">Save only the ready chapters: %1$d</string>
+    <string name="book_file_waits">The M4B will be made after the voicing</string>
+    <string name="book_file_forget_item">Do not make the M4B after the voicing</string>
+    <string name="book_file_some_left">The M4B was not made: %1$d of %2$d chapters are voiced, the rest failed. Tap “Save audiobook” again.</string>
+    <string name="book_file_voicing_failed">The M4B was not made: the voicing was interrupted. Tap “Save audiobook” again.</string>
 </resources>

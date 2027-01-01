@@ -957,4 +957,12 @@
     <string name="widget_row_title">Виджет на рабочий стол</string>
     <string name="widget_add">Добавить на рабочий стол</string>
     <string name="widget_by_hand">Телефон не даёт добавить виджет отсюда. Удерживайте палец на пустом месте рабочего стола → «Виджеты» → TeraTTS.</string>
+    <string name="book_file_voice_save">Озвучить и сохранить</string>
+    <string name="book_file_none_yet">Готовой озвучки этой книги пока нет. Сначала озвучатся все главы, потом файл соберётся сам.</string>
+    <string name="book_file_rest_first">Озвучено глав: %1$d из %2$d. Сначала озвучатся остальные, потом файл соберётся сам. Готовые главы заново не озвучиваются.</string>
+    <string name="book_file_only_ready">Сохранить только готовые главы: %1$d</string>
+    <string name="book_file_waits">После озвучки соберётся файл M4B</string>
+    <string name="book_file_forget_item">Не собирать M4B после озвучки</string>
+    <string name="book_file_some_left">M4B не собран: озвучено глав %1$d из %2$d, остальные не озвучились. Нажмите «Сохранить аудиокнигу» ещё раз.</string>
+    <string name="book_file_voicing_failed">M4B не собран: озвучка прервалась. Нажмите «Сохранить аудиокнигу» ещё раз.</string>
 </resources>

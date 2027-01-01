@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.brahmadeo.supertonic.tts.R
 import com.brahmadeo.supertonic.tts.utils.AssetManager
+import com.brahmadeo.supertonic.tts.utils.BookFile
 import com.brahmadeo.supertonic.tts.utils.BookPrep
 import com.brahmadeo.supertonic.tts.utils.RemotePrep
 
@@ -29,13 +30,7 @@ internal fun VoiceAheadItem(book: String, close: () -> Unit) {
             when {
                 mine -> RemotePrep.stop(c)
                 waits -> RemotePrep.dequeue(c, book)
-                AssetManager.engine(c) != AssetManager.ENGINE_SHTORM ->
-                    toast(c, "Сервер озвучивает только голосами Pocket. Выберите Pocket в настройках.")
-                else -> {
-                    val busy = RemotePrep.nowBook.value != null
-                    RemotePrep.start(c, book)
-                    toast(c, if (busy) "Книга поставлена в очередь на сервер" else "Книга отправляется на сервер")
-                }
+                else -> voiceAhead(c, book)
             }
         })
         return
@@ -46,20 +41,37 @@ internal fun VoiceAheadItem(book: String, close: () -> Unit) {
         close()
         if (asked) {
             BookPrep.ask(c, book, false)
+            BookFile.forget(c, book)     // (nor is it saved into one file then)
             if (BookPrep.nowBook.value == book) BookPrep.stop(c, next = true)
         } else {
-            BookPrep.ask(c, book, true)
-            val why = BookPrep.why(c)
-            if (why == null) {
-                BookPrep.kick(c, byHand = true)
-                toast(c, c.getString(R.string.library_voice_started))
-            } else {
-                toast(c, c.getString(R.string.library_voice_waits, why))
-                // it begins later by itself: Android must let the app start work in the background
-                if (!BookPrep.mayRunInBackground(c)) BookPrep.askBackground(c)
-            }
+            voiceAhead(c, book)
         }
     })
+}
+
+/** Begins making [book]'s audio (or puts it in the queue) and says so; false — it cannot be made now at all. */
+internal fun voiceAhead(c: Context, book: String): Boolean {
+    if (RemotePrep.configured(c)) {
+        if (AssetManager.engine(c) != AssetManager.ENGINE_SHTORM) {
+            toast(c, "Сервер озвучивает только голосами Pocket. Выберите Pocket в настройках.")
+            return false
+        }
+        val busy = RemotePrep.nowBook.value != null
+        RemotePrep.start(c, book)
+        toast(c, if (busy) "Книга поставлена в очередь на сервер" else "Книга отправляется на сервер")
+        return true
+    }
+    BookPrep.ask(c, book, true)
+    val why = BookPrep.why(c)
+    if (why == null) {
+        BookPrep.kick(c, byHand = true)
+        toast(c, c.getString(R.string.library_voice_started))
+    } else {
+        toast(c, c.getString(R.string.library_voice_waits, why))
+        // it begins later by itself: Android must let the app start work in the background
+        if (!BookPrep.mayRunInBackground(c)) BookPrep.askBackground(c)
+    }
+    return true
 }
 
 /** How the book's making goes, for its line in the library; null — nothing is asked for. */

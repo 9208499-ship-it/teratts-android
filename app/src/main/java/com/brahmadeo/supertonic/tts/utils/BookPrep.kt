@@ -627,9 +627,9 @@ object BookPrep {
     /**
      * 3.28: the audio there is of the chapters [raws] (their texts as the book gives them), all in one voice: the one that
      * has the most of them, today's if it has as many. Settings changed since (pauses, the dictionary…) do not matter:
-     * the book is saved as it was made, nothing is voiced again.
+     * the book is saved as it was made, nothing is voiced again. [onlyToday]: what there is in today's voice, no other.
      */
-    fun ready(context: Context, bookPath: String, raws: List<String>, voicePath: String): Ready {
+    fun ready(context: Context, bookPath: String, raws: List<String>, voicePath: String, onlyToday: Boolean = false): Ready {
         val dir = bookDir(context, bookPath)
         // chapter → voice → its index (a chapter's notes read aloud: «n» before the voice's tag, the same voice)
         val files = HashMap<String, HashMap<String, File>>()
@@ -647,6 +647,7 @@ object BookPrep {
         fun of(voice: String) = keys.map { k ->
             files[k]?.get(voice)?.let { f -> try { open(dir, JSONObject(f.readText()), anyFile = true) } catch (e: Exception) { null } }
         }
+        if (onlyToday) return Ready(of(today), false)
         val voices = keys.flatMap { files[it]?.keys.orEmpty() }.toSet()
         val best = voices.map { v -> v to of(v) }
             .maxWithOrNull(compareBy({ (_, l) -> l.count { it != null } }, { (v, _) -> if (v == today) 1 else 0 }))
