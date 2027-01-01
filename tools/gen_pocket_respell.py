@@ -19,6 +19,8 @@ COMMON = 2.3  # Zipf: ~5 per 10 million words and more
 # 3.14 (owner, 26.12.2026: «спо́ртсмен»): not homographs, but the voice has its own habit of stressing the
 # beginning. Measured on the voice itself: only words that it really gets wrong are listed.
 EXTRA_MEN = ['спортсмен', 'бизнесмен', 'рекордсмен', 'шоумен']
+# 3.28 (owner, 01.01.2027: «не го́дился»): the same habit in one form; its other forms are said right (measured).
+EXTRA_WORDS = ['год+ился']
 MEN_ENDINGS = ['', 'а', 'у', 'ом', 'е', 'ы', 'ов', 'ам', 'ами', 'ах']
 WOMEN_ENDINGS = ['ка', 'ки', 'ке', 'ку', 'кой', 'кою', 'ок', 'кам', 'ками', 'ках']
 SKIY_ENDINGS = ['ский', 'ского', 'скому', 'ским', 'ском', 'ская', 'ской', 'скую', 'ское', 'ские', 'ских', 'скими']
@@ -63,6 +65,10 @@ def main():
             plain = w + e
             r = respell(plain, k)
             rows.append((plain[:k] + '+' + plain[k:], r[:k] + '+' + r[k:]))
+    for v in EXTRA_WORDS:
+        k, plain = v.index('+'), v.replace('+', '')
+        r = respell(plain, k)
+        rows.append((v, r[:k] + '+' + r[k:]))
     rows = sorted(set(rows))
     with open(os.path.join(ROOT, 'rust/src/pocket_respell.txt'), 'w', encoding='utf-8') as f:
         for v, r in rows:
