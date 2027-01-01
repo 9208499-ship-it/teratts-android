@@ -773,7 +773,7 @@
     <string name="shtorm_fast_delete">Удалить быстрый движок (%1$d МБ)</string>
     <!-- 1.84: варианты голоса из всей записи; что влияет на качество клона -->
     <string name="voice_variants_title">Лучшие куски записи — нажмите и послушайте, выберите, какой звучит лучше:</string>
-    <string name="voice_variant_best">Вариант %1$d — самый чистый (с %2$s)</string>
+    <string name="voice_variant_best">Вариант %1$d — самый подходящий (с %2$s)</string>
     <string name="voice_variant_n">Вариант %1$d (с %2$s)</string>
     <string name="voice_import_progress">Ищу лучшие куски записи… %1$d %% — можно уйти с экрана, импорт не прервётся</string>
     <string name="voice_import_ready">Голос «%1$s» готов: варианты — в «Свои голоса», нажмите на него</string>

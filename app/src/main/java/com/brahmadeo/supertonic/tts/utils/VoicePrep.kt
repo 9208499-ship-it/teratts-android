@@ -273,7 +273,7 @@ object VoicePrep {
 
     // ---- 1.84: the best pieces of the whole recording (owner's idea: choose the voice by ear) ----
 
-    /** A piece of the recording: from window [s] to [e] (20 ms windows), how good it is. */
+    /** A piece of the recording: from window [s] to [e] (20 ms windows), how good it is (see [candidates]). */
     class Piece(val s: Int, val e: Int, val score: Float) {
         val startSec get() = s / 50f
         val seconds get() = (e - s) / 50f
@@ -284,14 +284,20 @@ object VoicePrep {
      * given only its 20 ms windows: loudness [w] (RMS) and loudest sample [pk] — so an hour-long file
      * need not be held in memory. Best first; they do not overlap and lie at least [gapSec] apart, so
      * the choice is between different places of the recording, not the same phrase shifted.
+     * 3.31: [timbre] (VoiceTimbre.result) given: half by how typical the voice of the piece is of the recording, half by
+     * how clean it is — and over 30 dB cleaner is no better. Without it (or in a recording under a minute): the cleanest.
      */
-    fun candidates(w: FloatArray, pk: FloatArray, n: Int = 6, gapSec: Float = 5f): List<Piece> {
+    fun candidates(w: FloatArray, pk: FloatArray, timbre: FloatArray? = null, n: Int = 6, gapSec: Float = 5f): List<Piece> {
         if (w.isEmpty() || (w.maxOrNull() ?: 0f) < 1e-3f) return emptyList()
         val thr = threshold(w)
         val floor = percentile(w, 0.1f)
+        val centre = timbre?.let { VoiceTimbre.Centre.of(it, BooleanArray(w.size) { i -> w[i] >= thr }) }
         val all = starts(w, thr).filter { it + MIN_WIN * 4 / 5 <= w.size }.mapNotNull { b ->
             val e = endOf(w, thr, b)
-            if (e - b < MIN_WIN * 4 / 5) null else Piece(b, e, score(pk, w, thr, b, e, floor))
+            if (e - b < MIN_WIN * 4 / 5) return@mapNotNull null
+            val clean = score(pk, w, thr, b, e, floor)
+            Piece(b, e, if (centre == null) clean
+                else centre.typical(b, e) + ((clean - 0.5f * (e - b) / 50 - 20) / 10).coerceIn(0f, 1f))
         }.sortedByDescending { it.score }
         val gap = (gapSec * 50).toInt()
         val out = ArrayList<Piece>()

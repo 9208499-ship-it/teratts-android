@@ -124,25 +124,26 @@ object VoiceImport {
         }
     }
 
-    /** Pass 1: the 20 ms windows of the whole recording (loudness and loudest sample), its rate. */
-    private class Scan(val w: FloatArray, val pk: FloatArray, val rate: Int)
+    /** Pass 1: the 20 ms windows of the whole recording (loudness, loudest sample; 3.31: how the voice sounds), its rate. */
+    private class Scan(val w: FloatArray, val pk: FloatArray, val rate: Int, val timbre: FloatArray?)
 
     private fun scan(context: Context, uri: Uri, progress: (Float) -> Unit): Scan {
         val w = ArrayList<Float>(); val pk = ArrayList<Float>()
         var rate = 0; var win = 0; var acc = 0.0; var m = 0f; var k = 0; var total = 0L
+        var timbre: VoiceTimbre? = null; var buf = FloatArray(0)
         var len = SCAN_SEC.toDouble(); var shown = -1
         stream(context, uri, { d -> if (d > 1) len = minOf(d, SCAN_SEC.toDouble()) }) { x, r ->
-            if (rate == 0) { rate = r; win = (r / 50).coerceAtLeast(1) }
+            if (rate == 0) { rate = r; win = (r / 50).coerceAtLeast(1); timbre = VoiceTimbre(r); buf = FloatArray(win) }
             for (v in x) {
-                acc += v * v.toDouble(); m = maxOf(m, kotlin.math.abs(v)); k++
-                if (k == win) { w.add(kotlin.math.sqrt(acc / win).toFloat()); pk.add(m); acc = 0.0; m = 0f; k = 0 }
+                acc += v * v.toDouble(); m = maxOf(m, kotlin.math.abs(v)); buf[k] = v; k++
+                if (k == win) { w.add(kotlin.math.sqrt(acc / win).toFloat()); pk.add(m); timbre!!.add(buf); acc = 0.0; m = 0f; k = 0 }
             }
             total += x.size
             val pc = (100 * total / rate / len).toInt().coerceIn(0, 100)
             if (pc != shown) { shown = pc; progress(0.75f * pc / 100f) }
             total < SCAN_SEC.toLong() * rate
         }
-        return Scan(w.toFloatArray(), pk.toFloatArray(), rate)
+        return Scan(w.toFloatArray(), pk.toFloatArray(), rate, timbre?.result())
     }
 
     /** Pass 2: the pieces [ps] (with 0.2 s around each) cut out of the recording, at its own rate. */
@@ -173,7 +174,7 @@ object VoiceImport {
     private fun pieces(context: Context, uri: Uri, progress: (Float) -> Unit): Pieces? {
         val sc = scan(context, uri, progress)
         if (sc.rate <= 0) return null
-        val ps = VoicePrep.candidates(sc.w, sc.pk)
+        val ps = VoicePrep.candidates(sc.w, sc.pk, sc.timbre)
         if (ps.isEmpty()) return null
         val raw = extract(context, uri, ps, sc.rate, progress)
         val clips = ArrayList<FloatArray>(); val at = ArrayList<Float>(); var report: VoicePrep.Report? = null

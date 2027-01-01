@@ -773,7 +773,7 @@
     <string name="shtorm_fast_delete">Delete the fast engine (%1$d MB)</string>
     <!-- 1.84: voice variants from the whole recording; what makes a good voice clone -->
     <string name="voice_variants_title">The best pieces of the recording — tap to listen, choose the one that sounds best:</string>
-    <string name="voice_variant_best">Variant %1$d — the cleanest (from %2$s)</string>
+    <string name="voice_variant_best">Variant %1$d — the best match (from %2$s)</string>
     <string name="voice_variant_n">Variant %1$d (from %2$s)</string>
     <string name="voice_import_progress">Looking for the best pieces of the recording… %1$d %% — you may leave the screen, the import goes on</string>
     <string name="voice_import_ready">The voice “%1$s” is ready: its variants are in “Own voices”, tap it</string>
