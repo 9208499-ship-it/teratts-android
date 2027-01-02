@@ -1412,3 +1412,102 @@ mod hail_tests {
         assert_eq!(hail("— Здорово! Это здорово."), "— Зд+орово! Это здорово.");
     }
 }
+
+// ---- 3.33: the homographs RUAccent 2.0 does not know ----
+//
+// Sixteen words of the built-in list are missing from RUAccent 2.0; they came to the built-in network, which
+// has hardly an example of them («повода для слухов не давал» was read «повода́», the reins). Their rare
+// reading needs a clear sign beside it, otherwise it is the common one.
+
+const REIN_VERBS: &[&str] = &["натян", "натяг", "отпуст", "брос", "подобра", "подбира", "перехват", "выпуст", "выпуск", "ослаб", "дерн", "дерг",
+    "схват", "намот", "держ", "потян", "привяз", "отвяз", "перекин", "накин", "сжима", "сжал", "перебир", "разобра", "тряхн", "мотал", "рвал", "взял", "взяв", "взять"];
+const HORSE: &[&str] = &["лошад", "кобыл", "жеребц", "жеребец", "жеребен", "жеребя", "всадни", "наездни", "узд", "седл", "седел",
+    "стремен", "стремя", "возниц", "верхом", "копыт", "скакун", "мерин", "ямщик", "коновяз", "шпоры", "шпорам", "конюх"];
+const HORSE_WORDS: &[&str] = &["конь", "коня", "коню", "конем", "кони", "коней", "коням", "конями", "кучер", "кучера", "кучеру", "грива", "гривы", "гриву", "гриве"];
+const BOOKS: &[&str] = &["бухгалт", "банковск", "денеж", "финанс", "дебет", "кредит", "фиктивн", "сумм", "платеж"];
+const WIRES: &[&str] = &["торча", "тянул", "оборва", "перерез", "перекус", "соедин", "скрут", "скруч", "зачист", "клемм", "детонат", "припая", "лампочк", "висе", "болта", "кача"];
+const MANY: &[&str] = &["пять", "шесть", "семь", "восемь", "девять", "десять", "двадцать", "тридцать", "сорок", "сто", "много", "немного", "несколько", "сколько", "столько", "мало", "немало", "десяток", "десятки", "пару", "пара", "без"];
+
+pub fn rare_rule(text: &str, c: &Candidate, vars: &[String]) -> Option<String> {
+    let w = c.word_lower.as_str();
+    if !["повода", "поводами", "поводах", "проводка", "проводке", "проводки", "проводками", "проводок", "равно", "газам", "терему", "власа",
+        "градской", "дедка", "коробочек", "лихача"].contains(&w) { return None }
+    let at = |stressed: &str| vars.iter().find(|v| *v == stressed).cloned();
+    let ends_sentence = |ch: char| matches!(ch, '.' | '!' | '?' | '…' | '\n');
+    let from = text[..c.start].rfind(ends_sentence).map_or(0, |i| i + text[i..].chars().next().map_or(1, char::len_utf8));
+    let to = text[c.end..].find(ends_sentence).map_or(text.len(), |i| c.end + i);
+    let list = |t: &str| -> Vec<String> { t.split(|ch: char| !is_word_char(ch) && ch != '+' && ch != '\u{301}').filter(|x| !x.is_empty()).map(bare_word).collect() };
+    let (left, right) = (list(&text[from..c.start]), list(&text[c.end..to]));
+    let back = |n: usize| left.iter().rev().nth(n).map(String::as_str).unwrap_or("");
+    let (p, pp, a, aa) = (back(0), back(1), right.first().map(String::as_str).unwrap_or(""), right.get(1).map(String::as_str).unwrap_or(""));
+    let starts = |x: &str, l: &[&str]| l.iter().any(|s| x.starts_with(s));
+    let any = |l: &[&str]| left.iter().chain(&right).any(|x| starts(x, l));
+    let horse = any(HORSE) || left.iter().chain(&right).any(|x| HORSE_WORDS.contains(&x.as_str()));
+    let (to_do, wire) = (ends_any(a, &["ть", "ться", "ти", "тись"]), starts(p, WIRES) || (starts(a, WIRES) && !a.starts_with("тян")));
+    let many = MANY.contains(&p) || (p.chars().count() >= 4 && ends_any(p, &["ых", "их"]));
+    let plural = p.chars().count() >= 4 && ends_any(p, &["ые", "ие"]);
+    let two = ["два", "три", "четыре", "оба", "полтора"].contains(if many { &pp } else { &p });
+    match w {
+        "равно" => at("равн+о"),
+        "лихача" => at("лихач+а"),
+        "градской" => at("градск+ой"),
+        "власа" => at(if c.word.chars().next().is_some_and(char::is_uppercase) { "вл+аса" } else { "влас+а" }),
+        "повода" => {
+            // the reins are only «many»: nobody lacks them, gives them or looks for them
+            let verb = starts(p, REIN_VERBS) || ["руки", "руку", "руках", "руке"].contains(&p) || (starts(a, REIN_VERBS) && !to_do) || (a == "не" && starts(aa, REIN_VERBS)) || (ends_any(p, &["ые", "ие"]) && starts(pp, REIN_VERBS));
+            let genitive = GEN_PREPS.contains(&p) || of_one(p) || two || many || to_do || ["нет", "ни", "не", "было", "будет"].contains(&p)
+                || starts(p, &["иска", "ищ", "дал", "дава", "дает", "дать", "жда", "ждет", "наш", "наход", "име", "подал", "подава", "лиш", "хват", "хоте"])
+                || a == "для" || (!verb && right.iter().any(|x| ["нет", "не", "нету"].contains(&x.as_str())));
+            at(if !genitive && (verb || horse) { "повод+а" } else { "п+овода" })
+        }
+        "поводами" | "поводах" => {
+            let reins = (starts(p, REIN_VERBS) || horse) && a != "для";
+            at(match (w, reins) { ("поводами", true) => "повод+ами", ("поводами", _) => "п+оводами", (_, true) => "повод+ах", _ => "п+оводах" })
+        }
+        "проводка" => at(if two || (of_one(p) && p != "самого") { "проводк+а" } else { "пров+одка" }),
+        "проводке" => at(if ends_any(p, &["ом", "ем"]) && p.chars().count() >= 4 || (p == "на" && any(WIRES)) { "проводк+е" } else { "пров+одке" }),
+        "проводки" => {
+            if any(BOOKS) || starts(p, &["электрич"]) || (p.chars().count() >= 4 && ends_any(p, &["ой", "ей"])) { at("пров+одки") }
+            else if plural || wire { at("проводк+и") } else { None }
+        }
+        "проводками" => if any(BOOKS) { at("пров+одками") } else if wire || (p.chars().count() >= 4 && ends_any(p, &["ыми", "ими"])) { at("проводк+ами") } else { None },
+        "проводок" => at(if many || (any(BOOKS) && !ends_any(p, &["ый", "ий", "ой"])) { "пров+одок" } else { "провод+ок" }),
+        // «дал по газа́м» — of the car's pedal
+        "газам" => at(if p == "по" { "газ+ам" } else { "г+азам" }),
+        "терему" => at(if ["в", "во", "на"].contains(&p) || (ends_any(p, &["ом", "ем"]) && ["в", "во", "на"].contains(&pp)) { "терем+у" } else { "т+ерему" }),
+        "дедка" => at(if left.is_empty() || any(&["репк", "бабка", "внучка"]) { "д+едка" } else { "дедк+а" }),
+        "коробочек" => if many { at("кор+обочек") } else if ends_any(p, &["ый", "ий", "ой"]) || ["один", "этот", "тот", "мой", "свой"].contains(&p) { at("короб+очек") } else { None },
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod rare_tests {
+    use super::*;
+
+    /// «*» stands before the word; the wanted stress is written with «+».
+    #[test]
+    fn the_common_reading_unless_a_sign() {
+        let d: std::collections::HashMap<String, Vec<String>> =
+            serde_json::from_str(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../app/src/main/assets/homosolver/homodict.json")).unwrap()).unwrap();
+        for t in ["Он всё это понимал и *п+овода для подобных слухов не давал.", "Для тревоги не было никакого *п+овода.", "Без *п+овода он не звонил.",
+            "Он искал *п+овода уйти.", "*П+овода не было.", "Конь стоял смирно, и *п+овода для тревоги не было.", "Ни одного *п+овода!", "Всадник не дал *п+овода к ссоре.",
+            "Два *п+овода для радости.", "*П+овода придраться он не нашёл.",
+            "Конечно, *п+овода волноваться у него не было.", "Она не видела *п+овода бросать работу.", "*П+овода у всадника не было.", "Он взял в руки *повод+а и тронулся с места.",
+            "У него *пров+одка сгорела.", "Из стены торчали два тонких *проводк+а.", "Из консервной банки торчали тонкие *проводк+и.", "Я решил дать по *газ+ам.",
+            "Всадник натянул *повод+а, и конь встал.", "Он бросил *повод+а конюху.", "Кучер подобрал *повод+а и свистнул.", "Он выпустил длинные *повод+а.", "Кони рвали *повод+а.",
+            "*П+оводами для ссор были пустяки.", "Лошадь мотала *повод+ами.", "В этих *п+оводах для ссоры не было смысла.",
+            "Ему было всё *равн+о.", "Дважды два *равн+о четыре.", "В доме сгорела *пров+одка.", "Два *проводк+а никак не сходились.", "Конец тонкого *проводк+а.",
+            "Из стены торчали тонкие *проводк+и.", "Запах горелой *пров+одки.", "Бухгалтер проверил все *пров+одки.", "Бухгалтерские *пров+одки.",
+            "Тонкий *провод+ок тянулся к двери.", "Он взял *провод+ок.", "Бухгалтер сделал десять *пров+одок.", "В *пров+одке случилось замыкание.", "Лампочка висела на *проводк+е.", "Из стены тянулись *проводк+и.",
+            "По редким *г+азам судили о смеси.", "Водитель дал по *газ+ам.", "По *газ+ам!", "К высокому *т+ерему вела дорога.", "Девица сидела в *терем+у.", "В высоком *терем+у было тихо.",
+            "Письмо от *Вл+аса.", "*Градск+ой голова вышел.", "*Д+едка вытащил репку.", "У старого *дедк+а.", "Встретили *дедк+а.", "Десять *кор+обочек.", "Спичечный *короб+очек.", "Остановил *лихач+а."] {
+            let plain = t.replace(['*', '+'], "");
+            let start = t.find('*').unwrap();
+            let word: String = t[start + 1..].chars().take_while(|&ch| is_word_char(ch) || ch == '+').collect();
+            let bare = word.replace('+', "");
+            let c = Candidate { start, end: start + bare.len(), word_lower: lower(&bare), word: bare, raw_mark: String::new(), phrase_choice: None };
+            assert_eq!(rare_rule(&plain, &c, &d[&c.word_lower]), Some(lower(&word)), "{t}");
+        }
+    }
+}
