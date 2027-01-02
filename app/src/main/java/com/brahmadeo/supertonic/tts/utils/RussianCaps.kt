@@ -5,9 +5,9 @@ package com.brahmadeo.supertonic.tts.utils
  * learnt ordinary text. A capitalised word is read as a word — lower case, a
  * capital only at the start of a sentence — when it is long, stands next to
  * other capitalised words, is a common word or is in the accent dictionary.
- * An abbreviation is spelled by letters: no vowels ("ФСБ" → "эф-эс-б+э"), or
+ * An abbreviation is spelled by letters: no vowels ("ФСБ" → "эфэсб+э"), or
  * one vowel at an end ("ФСО", "АКБ"), also with an ending ("БТРом" →
- * "бэ-тэ-+эром", "СБшники"). Other short ones ("США", "МИД", "ОМОН") are left
+ * "бэтэ-+эром", "СБшники"). Other short ones ("США", "МИД", "ОМОН") are left
  * as they are. (Abbreviation patterns: Lecron, 4PDA.)
  */
 object RussianCaps {
@@ -15,6 +15,9 @@ object RussianCaps {
     private val WORD = Regex("""(?<![\p{L}\p{M}+])[А-ЯЁ][А-ЯЁ́+]*(?:-[А-ЯЁ][А-ЯЁ́+]*)*(?![\p{L}\p{M}])""")
     /** An abbreviation with a lower-case ending: "БТРом", "СБшники", "ТВ-шоу". */
     private val WITH_TAIL = Regex("""(?<![\p{L}\p{M}+])([А-ЯЁ]{2,5})(-?)([а-яё]+)(?![\p{L}\p{M}])""")
+    private const val SMALL_VOWELS = "аеиоуыэюя"
+    /** 3.32: abbreviations read as words that the voices garble in capitals. */
+    private val AS_WORDS = mapOf("МИД" to "мид", "НИИ" to "ни+и", "НАТО" to "н+ато", "ЧОП" to "чоп", "ЗАГС" to "загс")
     private val CONS = "БВГДЖЗКЛМНПРСТФХЦЧШЩ"
     private val GAP = Regex("""[\s,;:—–\-«»"'“”„()]*""")
     private val LETTER = mapOf(
@@ -32,7 +35,7 @@ object RussianCaps {
         "ещё", "очень", "надо", "нужно", "можно", "нельзя", "конец", "глава", "часть", "том", "пролог")
 
     fun fix(text0: String, known: (String) -> Boolean = { false }): String {
-        // "БТРом" → "бэ-тэ-+эром" first: the capitals of such a word are an abbreviation
+        // "БТРом" → "бэтэ-+эром" first: the capitals of such a word are an abbreviation
         val text = WITH_TAIL.replace(text0) { m ->
             val caps = m.groupValues[1]
             if (isAbbreviation(caps) && !known(m.value.lowercase())) spell(caps) + m.groupValues[2] + m.groupValues[3] else m.value
@@ -79,6 +82,7 @@ object RussianCaps {
         val plain = v.filter { it.isLetter() || it == '-' }.lowercase()
         // no vowels at all: cannot be read as a word ("ВЧК ОГПУ" side by side are still letters)
         if (letters.none { it in VOWELS } && letters.all { it in CONS } && letters.any { it != 'Х' }) return spell(letters)
+        AS_WORDS[v]?.let { return it }
         val asWord = letters.length >= 5 || adjacent(text, prev, m) || adjacent(text, m, next) ||
             plain in COMMON || known(plain)
         if (asWord) {
@@ -100,12 +104,25 @@ object RussianCaps {
         return inner.length >= 2 && inner.all { it in CONS } && caps.any { it != 'Х' }
     }
 
-    /** Letter names, stress on the last one: "БТР" → "бэ-тэ-+эр". */
+    /**
+     * Letter names, stress on the last one. 3.32: written as one word, with a hyphen only where two vowels meet
+     * or the name is a vowel by itself: "МВД" → "эмвэд+э", "БТР" → "бэтэ-+эр", "ЦРУ" → "цэ-эр-+у". With a hyphen
+     * after every letter the voices lost letters of the longer ones ("СССР", "ВДВ"); tried by ear of the
+     * recogniser on 60 abbreviations.
+     */
     private fun spell(caps: String): String {
         val names = caps.map { LETTER.getValue(it) }
         val last = names.last()
         val vi = last.indexOfFirst { it.lowercaseChar() in "аеиоуыэюя" }.coerceAtLeast(0)
         val stressed = last.substring(0, vi) + "+" + last.substring(vi)
-        return (names.dropLast(1) + stressed).joinToString("-")
+        val all = names.dropLast(1) + stressed
+        val sb = StringBuilder(all.first())
+        for (k in 1 until all.size) {
+            val lone = names[k].length == 1
+            val vowels = names[k - 1].last() in SMALL_VOWELS && names[k].first() in SMALL_VOWELS
+            if (lone || vowels) sb.append('-')
+            sb.append(all[k])
+        }
+        return sb.toString()
     }
 }
