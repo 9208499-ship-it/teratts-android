@@ -1309,7 +1309,14 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         val now = heard()
                         if (now < 0) continue
                         var at = now
-                        while (isActive && (at == now || at < 0)) { delay(15); at = heard() }
+                        // the voice has fallen behind: this phrase is still being made and nothing of it is heard — no need to
+                        // wait for it, the file has it
+                        fun silent(): Boolean {
+                            val last = timeline.toList().lastOrNull() ?: return false
+                            return last.size == 2 && last[0].toInt() == now && last[1] >= framesWritten
+                        }
+                        while (isActive && (at == now || at < 0) && !silent()) { delay(15); at = heard() }
+                        if (at < 0) continue
                         withContext(Dispatchers.Main) {
                             if (!turning && gen == playGen.get() && isPlaying && isSynthesizing && !starting && lastPlay?.text == text) {
                                 com.brahmadeo.supertonic.tts.utils.BookSession.log(this@PlaybackService,
