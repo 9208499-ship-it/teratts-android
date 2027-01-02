@@ -376,19 +376,20 @@ object BookPrep {
     fun chapterAudio(context: Context, bookPath: String, text: String, made: List<Pair<String, String>>, ext: String): File =
         File(bookDir(context, bookPath), textKey(text) + "." + voiceTag(made) + "." + ext)
     /** The chapter's indexes that may be for [voicePath]: its own first, then one from before 2.16. */
-    private fun indexFiles(context: Context, bookPath: String, text: String, voicePath: String): List<File> {
+    private fun indexFiles(context: Context, bookPath: String, text: String, voicePath: String): Sequence<File> = sequence {
         val dir = bookDir(context, bookPath)
         val key = textKey(text)
         val notes = BookSpeech.hasNotes(context, File(bookPath).name, text)
         val now = settings(context, voicePath, notes)
         val tag = voiceTag(now)
         val own = listOfNotNull(File(dir, "$key.$tag.json"), if (notes) null else File(dir, "$key.json")).filter { it.isFile }
-        if (own.isNotEmpty() && own[0].name != "$key.json") return own
+        val named = own.filter { it.name != "$key.json" }
+        yieldAll(named)
         // 3.32: up to 3.31 the name was by the main voice, whoever read the narration: found by what is written inside
-        if (now.toMap()["роли"] != "true") return own
-        val old = dir.listFiles { f -> f.name.startsWith("$key.") && f.name.endsWith(".json") && f.name != "$key.json" }.orEmpty()
-            .filter { heardTag(it) == tag }
-        return old.sortedByDescending { it.lastModified() } + own
+        // (looked for only when its own does not fit: the caller goes on to the next)
+        if (now.toMap()["роли"] == "true") yieldAll(dir.listFiles { f -> f.name.startsWith("$key.") && f.name.endsWith(".json") && f.name != "$key.json" }.orEmpty()
+            .filter { it !in named && heardTag(it) == tag }.sortedByDescending { it.lastModified() })
+        yieldAll(own - named.toSet())
     }
 
     /** The voice's tag of the index [f] by the voices heard in it (3.32); null — not told. */
@@ -491,7 +492,8 @@ object BookPrep {
         val v = s[k]
         if (k != "голос рассказчика") return v
         // (3.32: the voice itself, not «as the main one»: the main voice changed is another narrator)
-        return (if (v.isNullOrEmpty() || s["роли"] == "false") s["голос"] else v)?.substringBeforeLast('.') ?: ""
+        val two = s["только два голоса"]?.substringBefore('/')       // «Только два голоса»: the first of them
+        return (if (s["роли"] == "false") s["голос"] else if (two != null) two.ifEmpty { s["голос"] } else if (v.isNullOrEmpty()) s["голос"] else v)?.substringBeforeLast('.') ?: ""
     }
 
     /** 3.31: who reads now: the player's screen, come back from the settings, goes on in the voices chosen there. */
@@ -531,7 +533,8 @@ object BookPrep {
             if (audio.isNotEmpty()) File(dir, audio).delete()
         }
         // (3.32: and one named by the main voice of its day, read by these same voices)
-        if (made != null) dir.listFiles { f -> f.name.startsWith("$key.") && f.name.endsWith(".json") && f.name != "$key.json" }
+        val own = made != null && File(dir, "$key.${voiceTag(made)}.json").isFile
+        if (made != null && !own && !legacyMine) dir.listFiles { f -> f.name.startsWith("$key.") && f.name.endsWith(".json") && f.name != "$key.json" }
             ?.filter { heardTag(it) == voiceTag(heard(made)) }?.forEach { f ->
                 had = true
                 val stem = f.name.removeSuffix("json")
@@ -711,13 +714,13 @@ object BookPrep {
         val dir = bookDir(context, bookPath)
         val nowSet = settings(context, voicePath)
         val today = voiceTag(nowSet)
-        val byHeard = nowSet.toMap()["роли"] == "true"      // 3.32: see heard()
+        // (3.32: the voice by what is written inside, see heard(): up to 3.31 the file's name was by the main voice)
         // chapter → voice → its index (a chapter's notes read aloud: «n» before the voice's tag, the same voice)
         val files = HashMap<String, HashMap<String, File>>()
         val every = HashMap<Pair<String, String>, ArrayList<File>>()     // (with notes and without)
         dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }?.sortedBy { it.name }?.forEach { f ->
             val parts = f.name.split('.')
-            val tag = if (parts.size >= 3) (if (byHeard && parts[1].removePrefix("n") != today) heardTag(f) else null) ?: parts[1]
+            val tag = if (parts.size >= 3) heardTag(f) ?: parts[1]
                 else try { voiceTag(JSONObject(f.readText()).optJSONObject("settings")) } catch (e: Exception) { return@forEach }
             val of = files.getOrPut(parts[0]) { HashMap() }
             val voice = tag.removePrefix("n")

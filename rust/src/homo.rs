@@ -1356,7 +1356,7 @@ const NOT_HAILED: &[&str] = &["что", "когда", "если", "как", "п�
 /// The stress written into every «здорово» that stands at the beginning of what is said.
 pub fn hail(text: &str) -> String {
     let low = lower(text);
-    if low.len() != text.len() || !low.contains("здорово") { return text.to_string() }
+    if !low.contains("здорово") || !text.char_indices().map(|c| c.0).eq(low.char_indices().map(|c| c.0)) { return text.to_string() }
     let mut out = String::with_capacity(text.len() + 4);
     let mut done = 0;
     for (at, w) in low.match_indices("здорово") {

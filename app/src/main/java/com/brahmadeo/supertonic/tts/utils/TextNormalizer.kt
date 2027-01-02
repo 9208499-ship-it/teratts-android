@@ -373,6 +373,8 @@ class TextNormalizer {
                 // English words inside Russian text → Russian letters (after the user's rules,
                 // so a rule for "Windows" still wins)
                 t = EnglishTranscriber.apply(t)
+                // 3.32: «изделие М», «план Б», «Т-34»: a letter alone is read by its name
+                t = RussianLetters.apply(t)
                 // Russian words in CAPITALS are read as words (after the user's rules,
                 // so a rule for "МВД" still wins)
                 t = RussianCaps.fix(t) { AccentDictionaryManager.has(it) }
