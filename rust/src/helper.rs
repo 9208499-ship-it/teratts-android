@@ -739,6 +739,7 @@ impl TextToSpeech {
 
     /// Context-dependent stress on the homographs of a Russian text (stress already written stays).
     fn homographs(&mut self, mut source: String) -> String {
+        source = crate::homo::hail(&source);      // 3.32: before the networks: they take every «Здорово!» for a greeting
         if let Some(crate::ruaccent::Rua::V2(ra)) = self.rua.as_mut() {
             // 3.20: version 2.0 is right more often than the rules written for 1.6 («Берег+а рек+и»,
             // «потер р+уки»), so it goes first; the rules and silero's network take what it does not know

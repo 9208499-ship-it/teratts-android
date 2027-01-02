@@ -1336,3 +1336,79 @@ mod ask_as_tests {
         assert_eq!(bad, 0);
     }
 }
+
+// ---- «Здорово!» — great, or hello? ----
+//
+// 3.32: RUAccent takes a line that begins with «Здорово» for a greeting whatever follows, and is sure of it
+// («— Здорово! — засмеялся он» was read «здоро́во»). A greeting has somebody greeted after a comma, or is said to be
+// one by the author's words; the rest is «зд+орово». Inside a sentence («это здорово») the network is right.
+
+const HAILED: &[&str] = &[
+    "братцы", "братва", "братишка", "братан", "брат", "братья", "братец", "ребята", "ребятки", "ребятушки", "мужики", "мужик", "мужички", "отец", "батя",
+    "старик", "старина", "старче", "дед", "дедушка", "дедуля", "бабка", "бабуля", "бабы", "девки", "девчата", "девчонки", "девушки", "хлопцы", "хлопец", "орлы", "парни", "парень",
+    "друг", "дружище", "друзья", "дружок", "приятель", "сосед", "соседка", "соседи", "дядя", "дядька", "дядь", "тетя", "тетка", "кум", "кума", "сват", "командир",
+    "начальник", "хозяин", "хозяйка", "хозяева", "бойцы", "боец", "молодцы", "землячок", "земляк", "земляки", "служивый", "служивые", "пацаны", "пацан", "сынок", "сын",
+    "мать", "мамаша", "папаша", "товарищ", "товарищи", "казаки", "коли",
+];
+const HAILING: &[&str] = &["поздоров", "приветств", "поприветств", "здоровал", "протянул руку", "протянула руку", "протягивая руку", "подал руку", "пожал руку", "пожимая руку", "обменялись рукопожат"];
+const NOT_HAILED: &[&str] = &["что", "когда", "если", "как", "правда", "но", "а", "и", "да", "нет", "не", "хоть", "только", "ничего", "я", "мы", "ты", "он", "она", "они", "это", "все", "спасибо", "ведь", "значит", "конечно"];
+
+/// The stress written into every «здорово» that stands at the beginning of what is said.
+pub fn hail(text: &str) -> String {
+    let low = lower(text);
+    if low.len() != text.len() || !low.contains("здорово") { return text.to_string() }
+    let mut out = String::with_capacity(text.len() + 4);
+    let mut done = 0;
+    for (at, w) in low.match_indices("здорово") {
+        let end = at + w.len();
+        if low[..at].chars().last().is_some_and(|c| is_word_char(c) || c == '+') || low[end..].chars().next().is_some_and(|c| is_word_char(c) || c == '+' || c == '\u{301}') { continue }
+        // only what begins the line, the sentence or the speech
+        let before = low[..at].trim_end_matches(|c: char| c.is_whitespace() || "«\"“„—–-(".contains(c));
+        let begins = before.is_empty() || before.ends_with(['.', '!', '?', '…', ':', '\n']) || (before.len() < at && low[before.len()..at].contains(['«', '“', '„', '—', '–']));
+        if !begins { continue }
+        let rest = low[end..].trim_start();
+        let (after, _) = words_after(&low, end);
+        let first = after.first().map(String::as_str).unwrap_or("");
+        let hello = if let Some(r) = rest.strip_prefix(',') {
+            // who is greeted: «Здорово, Петя!», «Здорово, мужики», but not «Здорово, что ты приехал»
+            let from = text.len() - r.len();
+            let (who, _) = words_after(&low, from);
+            let w0 = who.first().map(String::as_str).unwrap_or("");
+            let name = text[from..].trim_start().chars().next().is_some_and(|c| c.is_uppercase());
+            !NOT_HAILED.contains(&w0) && (HAILED.contains(&w0) || (name && who.len() <= 3))
+        } else if !first.is_empty() && rest.starts_with(is_cyr_letter) {
+            ["живешь", "живете", "ночевали", "дневали", "коли"].contains(&first) || (HAILED.contains(&first) && after.len() == 1)
+        } else {
+            // the author's words, up to the end of the paragraph
+            let line = &low[end..]; let line = &line[..line.find('\n').unwrap_or(line.len())];
+            HAILING.iter().any(|h| line.contains(h))
+        };
+        let v = if hello { "здор+ово" } else { "зд+орово" };
+        out.push_str(&text[done..at]);
+        out.push_str(&HomoData::render(&text[at..end], v));
+        done = end;
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
+#[cfg(test)]
+mod hail_tests {
+    use super::*;
+
+    #[test]
+    fn great_or_hello() {
+        for t in ["Здорово! — громко засмеялся он.", "— Здорово! — воскликнула Марина.", "Здорово!", "— Здорово, — сказала она. — Мне нравится.",
+            "— Здорово, правда?", "— Здорово, что ты приехал!", "— Здорово придумано, — кивнул старик.", "«Здорово!» — подумал он.",
+            "Он оглянулся. Здорово, ничего не скажешь.", "— Здорово получилось!"] {
+            assert!(lower(&hail(t)).contains("зд+орово"), "{}", hail(t));
+        }
+        for t in ["— Здорово, братцы!", "— Здорово, Петя! — сказал он.", "— Здорово, мужики, — буркнул вошедший.", "— Здорово! — сказал он и протянул руку.",
+            "— Здорово! — поздоровался сосед.", "— Здорово, отец. Как живёшь?", "Здорово живёшь, хозяйка!", "— Здорово, Иван Петрович!", "ЗДОРОВО, ОРЛЫ!"] {
+            assert!(lower(&hail(t)).contains("здор+ово"), "{}", hail(t));
+        }
+        // left to the network, or already marked
+        for t in ["Это здорово!", "— Ну, здорово, коли не шутишь.", "Мы здорово устали.", "— Здор+ово!", "Он поздоровался.", "Нездорово это."] { assert_eq!(hail(t), t); }
+        assert_eq!(hail("— Здорово! Это здорово."), "— Зд+орово! Это здорово.");
+    }
+}

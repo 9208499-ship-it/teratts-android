@@ -598,7 +598,9 @@ fun PlaybackScreen(
     // how the chapter is voiced: from the prepared file or now (only when preparing is in play)
     val source = com.brahmadeo.supertonic.tts.utils.BookPrep.source.value
     val sourceShort = source?.let {
-        if (it == stringResource(AppR.string.src_file)) stringResource(AppR.string.src_file_short) else stringResource(AppR.string.src_live_short)
+        if (it == stringResource(AppR.string.src_file)) stringResource(AppR.string.src_file_short)
+        else if (it == stringResource(AppR.string.src_live, stringResource(AppR.string.src_other_voice))) stringResource(AppR.string.src_live_voice_short)
+        else stringResource(AppR.string.src_live_short)
     }
     val placeLabel = listOfNotNull(
         voiceChapterNo?.let { stringResource(AppR.string.player_voice_in, it) },

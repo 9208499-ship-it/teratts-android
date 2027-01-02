@@ -657,6 +657,8 @@
     <string name="src_file">Из подготовленного файла</string>
     <string name="src_live">Синтез сейчас: %1$s</string>
     <string name="src_not_made">глава ещё не подготовлена</string>
+    <string name="src_other_voice">глава озвучена другими голосами</string>
+    <string name="src_live_voice_short">синтез: другой голос</string>
     <string name="src_other_settings">глава подготовлена с другими настройками</string>
     <string name="src_other_settings_list">глава подготовлена с другими настройками (%1$s)</string>
     <string name="src_other_text">текст главы изменился</string>

@@ -380,8 +380,27 @@ object BookPrep {
         val dir = bookDir(context, bookPath)
         val key = textKey(text)
         val notes = BookSpeech.hasNotes(context, File(bookPath).name, text)
-        val current = File(dir, "$key.${voiceTag(settings(context, voicePath, notes))}.json")
-        return listOfNotNull(current, if (notes) null else File(dir, "$key.json")).filter { it.isFile }
+        val now = settings(context, voicePath, notes)
+        val tag = voiceTag(now)
+        val own = listOfNotNull(File(dir, "$key.$tag.json"), if (notes) null else File(dir, "$key.json")).filter { it.isFile }
+        if (own.isNotEmpty() && own[0].name != "$key.json") return own
+        // 3.32: up to 3.31 the name was by the main voice, whoever read the narration: found by what is written inside
+        if (now.toMap()["роли"] != "true") return own
+        val old = dir.listFiles { f -> f.name.startsWith("$key.") && f.name.endsWith(".json") && f.name != "$key.json" }.orEmpty()
+            .filter { heardTag(it) == tag }
+        return old.sortedByDescending { it.lastModified() } + own
+    }
+
+    /** The voice's tag of the index [f] by the voices heard in it (3.32); null — not told. */
+    private fun heardTag(f: File): String? = try {
+        val o = JSONObject(f.readText()).optJSONObject("settings")
+        if (o == null) null else voiceTag(heard(o.keys().asSequence().map { it to o.optString(it) }.toList()))
+    } catch (_: Exception) { null }
+
+    /** 3.32: whether any audio of the chapter [text] is there at all (a quick look, before [find]). */
+    fun anyMade(context: Context, bookPath: String, text: String): Boolean {
+        val key = textKey(text)
+        return bookDir(context, bookPath).listFiles { f -> f.name.startsWith("$key.") && f.name.endsWith(".json") }.orEmpty().isNotEmpty()
     }
 
     /**
@@ -470,8 +489,9 @@ object BookPrep {
      */
     internal fun whoReads(k: String, s: Map<String, String>): String? {
         val v = s[k]
-        if (k != "голос рассказчика" || v.isNullOrEmpty()) return v
-        return if (v.substringBeforeLast('.') == s["голос"]?.substringBeforeLast('.')) "" else v
+        if (k != "голос рассказчика") return v
+        // (3.32: the voice itself, not «as the main one»: the main voice changed is another narrator)
+        return (if (v.isNullOrEmpty() || s["роли"] == "false") s["голос"] else v)?.substringBeforeLast('.') ?: ""
     }
 
     /** 3.31: who reads now: the player's screen, come back from the settings, goes on in the voices chosen there. */
@@ -482,11 +502,13 @@ object BookPrep {
     private fun fits(o: JSONObject, fps: Set<String>, now: List<Pair<String, String>>): Boolean {
         if (now.none { it.first == "сноски" } && o.optString("fp") in fps) return true
         val was = o.optJSONObject("settings") ?: return false
-        val wasKeys = was.keys().asSequence().filter { it !in KEEPS_MADE }.toSet()
-        val cur = now.filter { it.first !in KEEPS_MADE }
-        val before = wasKeys.associateWith { was.optString(it, "\u0000") }
-        val today = cur.toMap()
-        return wasKeys == today.keys && today.keys.all { whoReads(it, before) == whoReads(it, today) }
+        return fits(was.keys().asSequence().associateWith { was.optString(it, "\u0000") }, now.toMap())
+    }
+
+    internal fun fits(was: Map<String, String>, now: Map<String, String>): Boolean {
+        val before = heard(was.toList()).filter { it.first !in KEEPS_MADE }.toMap()
+        val today = heard(now.toList()).filter { it.first !in KEEPS_MADE }.toMap()
+        return before.keys == today.keys && today.keys.all { whoReads(it, before) == whoReads(it, today) }
     }
 
     /**
@@ -508,6 +530,14 @@ object BookPrep {
             for (x in listOf("m4a", "webm", "mp4")) File(dir, "$key.$x").delete()
             if (audio.isNotEmpty()) File(dir, audio).delete()
         }
+        // (3.32: and one named by the main voice of its day, read by these same voices)
+        if (made != null) dir.listFiles { f -> f.name.startsWith("$key.") && f.name.endsWith(".json") && f.name != "$key.json" }
+            ?.filter { heardTag(it) == voiceTag(heard(made)) }?.forEach { f ->
+                had = true
+                val stem = f.name.removeSuffix("json")
+                try { JSONObject(f.readText()).optString("file").takeIf { it.startsWith(key) }?.let { File(dir, it).delete() } } catch (_: Exception) { }
+                dir.listFiles { x -> x.name.startsWith(stem) }?.forEach { it.delete() }
+            }
         val prefix = if (made == null) "$key." else "$key.${voiceTag(made)}."
         dir.listFiles { f -> f.name.startsWith(prefix) && f.name.count { it == '.' } >= 2 }?.forEach { f ->
             if (f.name.endsWith(".json")) had = true
@@ -529,6 +559,28 @@ object BookPrep {
      * prepared chapter useless — read live again, the phone heating up).
      */
     fun settings(context: Context, voicePath: String, notes: Boolean = false): List<Pair<String, String>> {
+        val raw = settingsAsSet(context, voicePath, notes)
+        val n = RolePrefs.narratorVoice(context)
+        // (a narrator's voice no longer there: the main one reads, see PlaybackService.voicePlan)
+        return if (n.isEmpty() || RolePrefs.pathOf(context, n) == null) raw else heard(raw)
+    }
+
+    /**
+     * 3.32: with roles on and the narrator's voice chosen apart, the main voice is heard nowhere — but it was in a
+     * chapter's settings and in its file's name: another main voice chosen, and the book lay ready and was voiced
+     * live. In the settings the main voice is now the one that reads the narration.
+     */
+    internal fun heard(s: List<Pair<String, String>>): List<Pair<String, String>> {
+        val m = s.toMap()
+        val n = m["голос рассказчика"]
+        if (m["роли"] != "true" || n.isNullOrEmpty() || "только два голоса" in m) return s
+        val ext = m["голос"]?.substringAfterLast('.', "").orEmpty()
+        val file = if (ext.isEmpty()) n else n.substringBeforeLast('.') + "." + ext
+        return s.map { (k, v) -> k to when (k) { "голос" -> file; "голос рассказчика" -> ""; else -> v } }
+    }
+
+    /** The settings as they stand on the screens (up to 3.31 chapters were named and kept by them). */
+    private fun settingsAsSet(context: Context, voicePath: String, notes: Boolean = false): List<Pair<String, String>> {
         val p = PunctuationPrefs
         val r = RolePrefs
         val lex = File(context.filesDir, "user_lexicon.json").let { "${it.length()}:${it.lastModified()}" }
@@ -576,15 +628,16 @@ object BookPrep {
      */
     fun whyNot(context: Context, bookPath: String, text: String, phrases: Int, voicePath: String): String {
         val json = indexFiles(context, bookPath, text, voicePath).firstOrNull()
-            ?: return context.getString(com.brahmadeo.supertonic.tts.R.string.src_not_made)
+            ?: return context.getString(if (anyMade(context, bookPath, text)) com.brahmadeo.supertonic.tts.R.string.src_other_voice
+                else com.brahmadeo.supertonic.tts.R.string.src_not_made)
         return try {
             val o = JSONObject(json.readText())
             val now = settings(context, voicePath, BookSpeech.hasNotes(context, File(bookPath).name, text))
             if (!fits(o, fingerprints(context, voicePath), now)) {
-                val was = o.optJSONObject("settings")
+                val was = o.optJSONObject("settings")?.let { w -> heard(w.keys().asSequence().map { it to w.optString(it) }.toList()).toMap() }
                 val changed = if (was == null) emptyList() else now
-                    .filter { (k, v) -> k !in KEEPS_MADE && was.optString(k, "") != v }.map { it.first } +
-                    was.keys().asSequence().filter { k -> k !in KEEPS_MADE && now.none { it.first == k } }.toList()
+                    .filter { (k, v) -> k !in KEEPS_MADE && was[k].orEmpty() != v }.map { it.first } +
+                    was.keys.filter { k -> k !in KEEPS_MADE && now.none { it.first == k } }
                 if (changed.isEmpty()) context.getString(com.brahmadeo.supertonic.tts.R.string.src_other_settings)
                 else context.getString(com.brahmadeo.supertonic.tts.R.string.src_other_settings_list, changed.distinct().take(3).joinToString(", "))
             } else if (o.getInt("phrases") != phrases) context.getString(com.brahmadeo.supertonic.tts.R.string.src_other_text)
@@ -656,12 +709,15 @@ object BookPrep {
      */
     fun ready(context: Context, bookPath: String, raws: List<String>, voicePath: String, onlyToday: Boolean = false): Ready {
         val dir = bookDir(context, bookPath)
+        val nowSet = settings(context, voicePath)
+        val today = voiceTag(nowSet)
+        val byHeard = nowSet.toMap()["роли"] == "true"      // 3.32: see heard()
         // chapter → voice → its index (a chapter's notes read aloud: «n» before the voice's tag, the same voice)
         val files = HashMap<String, HashMap<String, File>>()
         val every = HashMap<Pair<String, String>, ArrayList<File>>()     // (with notes and without)
         dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }?.sortedBy { it.name }?.forEach { f ->
             val parts = f.name.split('.')
-            val tag = if (parts.size >= 3) parts[1]
+            val tag = if (parts.size >= 3) (if (byHeard && parts[1].removePrefix("n") != today) heardTag(f) else null) ?: parts[1]
                 else try { voiceTag(JSONObject(f.readText()).optJSONObject("settings")) } catch (e: Exception) { return@forEach }
             val of = files.getOrPut(parts[0]) { HashMap() }
             val voice = tag.removePrefix("n")
@@ -670,8 +726,6 @@ object BookPrep {
             if (parts.size >= 3 || voice !in of) of[voice] = f
         }
         val keys = raws.map { raw -> raw.trim().let { t -> textKey(if (t.endsWith(" .")) t else "$t .") } }
-        val nowSet = settings(context, voicePath)
-        val today = voiceTag(nowSet)
         fun index(f: File, mine: Boolean): Index? = try {
             val o = JSONObject(f.readText())
             val was = if (mine) o.optJSONObject("settings") else null

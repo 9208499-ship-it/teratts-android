@@ -657,6 +657,8 @@
     <string name="src_file">From the prepared file</string>
     <string name="src_live">Voiced now: %1$s</string>
     <string name="src_not_made">the chapter is not prepared yet</string>
+    <string name="src_other_voice">the chapter was prepared in other voices</string>
+    <string name="src_live_voice_short">live: another voice</string>
     <string name="src_other_settings">the chapter was prepared with other settings</string>
     <string name="src_other_settings_list">the chapter was prepared with other settings (%1$s)</string>
     <string name="src_other_text">the chapter text changed</string>
