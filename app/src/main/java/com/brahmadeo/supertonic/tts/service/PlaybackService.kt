@@ -959,7 +959,9 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         serviceScope.launch {
             // Cancel any in-flight synthesis, but keep the AudioTrack alive so the
             // next sentence can stream straight in without a re-init delay.
-            if (synthesisJob?.isActive == true) {
+            // (3.32: a job already told to stop but still finishing its phrase is waited for as well: a second start in
+            // that time did not wait, and the old job's end then stopped the new reading)
+            if (synthesisJob?.isCompleted == false) {
                 // (a chapter that played from its file did not use the engine: the book being prepared
                 // alongside keeps its phrase)
                 if (!(fromFile && preparing)) SupertonicTTS.setCancelled(true)
@@ -3923,7 +3925,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         pauseSeq++
         SupertonicTTS.onEngineWanted = null
         serviceScope.launch {
-            for (j in listOf(synthesisJob, prepJob)) if (j?.isActive == true) {
+            for (j in listOf(synthesisJob, prepJob)) if (j?.isCompleted == false) {
                 SupertonicTTS.setCancelled(true)
                 j.cancelAndJoin()
             }
